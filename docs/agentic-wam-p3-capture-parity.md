@@ -102,6 +102,7 @@ Purpose: show capture, guard traversal and arm parity on the staged
 - Not included: measured sessions, calibration, any spend, any change to the
   frozen set or specs.
 
-The runner that launches a staged graph with a controller-side worker does
-not exist yet; building it is the next engineering step and can be reviewed
-before any run.
+Preparation and closing of a chain exist (`aisle.harness.p3_chain_runner`,
+[ADR-p3-chain-runner](decisions/ADR-p3-chain-runner.md)). The launch step does
+not: it needs an owner decision on deadlines, because the 300-second host and
+link caps cannot cover the 420-second Genesis build budget.
