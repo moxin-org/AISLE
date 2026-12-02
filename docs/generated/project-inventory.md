@@ -46,9 +46,9 @@ stayed outside it).
 | Surface | Count |
 |---|---:|
 | Graphs | 29 |
-| Capability manifests | 46 |
+| Capability manifests | 47 |
 | CLI command entries | 39 |
-| ADR files | 101 |
+| ADR files | 102 |
 
 ## Graphs
 
@@ -139,6 +139,7 @@ stayed outside it).
 | [registry/manifests/ocr-label.yaml](../../registry/manifests/ocr-label.yaml) | label_text | franka | perception | hub | `src/aisle/nodes/label_reader.py` |
 | [registry/manifests/oracle-pose.yaml](../../registry/manifests/oracle-pose.yaml) | object_pose | franka, so101 | perception | hub | `src/aisle/nodes/oracle_pose.py` |
 | [registry/manifests/order-reader.yaml](../../registry/manifests/order-reader.yaml) | order_reading | franka, so101 | perception | hub | `src/aisle/nodes/order_reader.py` |
+| [registry/manifests/p3-task-host.yaml](../../registry/manifests/p3-task-host.yaml) | task_sequencing | franka, so101 | decision | agent-authored | `src/aisle/harness/p3_dora_host.py` |
 | [registry/manifests/patrol-planner.yaml](../../registry/manifests/patrol-planner.yaml) | patrol_planning | franka | decision | hub | `src/aisle/nodes/patrol_planner.py` |
 | [registry/manifests/pilot-policy-surface.yaml](../../registry/manifests/pilot-policy-surface.yaml) | pilot_public_observations | franka | decision | agent-authored | `src/aisle/harness/pilot_policy_surface.py` |
 | [registry/manifests/placement-controller.yaml](../../registry/manifests/placement-controller.yaml) | fine_placement | franka | decision | hub | `src/aisle/nodes/placement_controller.py` |
@@ -309,6 +310,7 @@ inference.
 | [docs/decisions/ADR-m3-protocol.md](../decisions/ADR-m3-protocol.md) | ADR-m3-protocol — M3: neural-env ranking agreement, v0 surrogate | ACCEPTED (CON-15 — protocol pre-registered before any scored |
 | [docs/decisions/ADR-p3-chain-completion.md](../decisions/ADR-p3-chain-completion.md) | ADR-p3-chain-completion — Require the recovery result before completion | implementation interpretation of HAR-1/2/4, TC-7 and ADR-32; |
 | [docs/decisions/ADR-p3-dora-task-transport.md](../decisions/ADR-p3-dora-task-transport.md) | ADR-p3-dora-task-transport — Public task RPC over lockstep Arrow transport | engineering implementation of TC-2/6/7 and VAL-2/6; no protocol freeze, |
+| [docs/decisions/ADR-p3-graph-stage.md](../decisions/ADR-p3-graph-stage.md) | ADR-p3-graph-stage — Source-bound offline staging of the P3 participant graph | implementation decision; runtime and measured P3 admission remain pending. |
 | [docs/decisions/ADR-p3-private-dora-host.md](../decisions/ADR-p3-private-dora-host.md) | ADR-p3-private-dora-host — Keep worker ownership outside blocking Dora callbacks | engineering interpretation of HAR-4 and TRT-5/6/7/9/10; no production |
 | [docs/decisions/ADR-p3-public-task-worker.md](../decisions/ADR-p3-public-task-worker.md) | ADR-p3-public-task-worker — Public T4 requests across an isolated worker boundary | implementation interpretation of TC-6/7/8, VAL-2/6 and the existing |
 | [docs/decisions/ADR-p3-recovery-sequencing.md](../decisions/ADR-p3-recovery-sequencing.md) | ADR-p3-recovery-sequencing — Wait for correlated executor completion | proposed implementation interpretation of TC-2/7, HAR-3 and ADR-32; |

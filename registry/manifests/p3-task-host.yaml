@@ -1,0 +1,24 @@
+id: p3-task-host
+kind: node
+provides: [task_sequencing]
+requires: [dialogue_human, episode_reset]
+inputs:
+  reset_done: {schema: reset_done_u32, rate_hz: 1}
+  human_msg: {schema: json_utf8, rate_hz: 1}
+  plan_done: {schema: json_utf8, rate_hz: 1, turn_edge: episodic}
+  violation: {schema: json_utf8, rate_hz: 1, turn_edge: episodic}
+  turn: {schema: sim_turn_u64, rate_hz: 100, is_clock: true}
+outputs:
+  robot_msg: {schema: json_utf8, latency_class: best_effort}
+  target_request: {schema: json_utf8, latency_class: best_effort}
+  return_request: {schema: json_utf8, latency_class: best_effort}
+  episode_feedback: {schema: json_utf8, latency_class: best_effort}
+  turn_done: {schema: sim_turn_u64, latency_class: hard_rt}
+embodiment:
+  arm: [franka, so101]
+  gripper: any
+safety_class: decision
+eval: null
+origin: agent-authored
+trust_tier: sandbox
+source: src/aisle/harness/p3_dora_host.py
