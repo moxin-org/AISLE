@@ -48,7 +48,7 @@ stayed outside it).
 | Graphs | 29 |
 | Capability manifests | 47 |
 | CLI command entries | 39 |
-| ADR files | 103 |
+| ADR files | 104 |
 
 ## Graphs
 
@@ -312,6 +312,7 @@ inference.
 | [docs/decisions/ADR-p3-chain-shutdown.md](../decisions/ADR-p3-chain-shutdown.md) | ADR-p3-chain-shutdown — Controller-owned P3 chain completion, shutdown and phase timing | implementation decision; live runtime and measured P3 admission remain pending. |
 | [docs/decisions/ADR-p3-dora-task-transport.md](../decisions/ADR-p3-dora-task-transport.md) | ADR-p3-dora-task-transport — Public task RPC over lockstep Arrow transport | engineering implementation of TC-2/6/7 and VAL-2/6; no protocol freeze, |
 | [docs/decisions/ADR-p3-graph-stage.md](../decisions/ADR-p3-graph-stage.md) | ADR-p3-graph-stage — Source-bound offline staging of the P3 participant graph | implementation decision; runtime and measured P3 admission remain pending. |
+| [docs/decisions/ADR-p3-guard-traversal.md](../decisions/ADR-p3-guard-traversal.md) | ADR-p3-guard-traversal — Guard traversal is concluded from evidence plus topology | implementation decision; not yet exercised on the staged graph. |
 | [docs/decisions/ADR-p3-private-dora-host.md](../decisions/ADR-p3-private-dora-host.md) | ADR-p3-private-dora-host — Keep worker ownership outside blocking Dora callbacks | engineering interpretation of HAR-4 and TRT-5/6/7/9/10; no production |
 | [docs/decisions/ADR-p3-public-task-worker.md](../decisions/ADR-p3-public-task-worker.md) | ADR-p3-public-task-worker — Public T4 requests across an isolated worker boundary | implementation interpretation of TC-6/7/8, VAL-2/6 and the existing |
 | [docs/decisions/ADR-p3-recovery-sequencing.md](../decisions/ADR-p3-recovery-sequencing.md) | ADR-p3-recovery-sequencing — Wait for correlated executor completion | proposed implementation interpretation of TC-2/7, HAR-3 and ADR-32; |

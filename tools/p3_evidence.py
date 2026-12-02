@@ -32,6 +32,9 @@ POLICY_ENDPOINTS = {
     "reset": {"reset_done"},
     "human-sim": {"human_msg"},
     "task-state-machine": {"robot_msg", "target_request", "return_request", "episode_feedback"},
+    # The staged participant graph replaces the task node with the trusted host
+    # (p3_graph_stage). Same public topics; a run contains one or the other.
+    "p3-task-host": {"robot_msg", "target_request", "return_request", "episode_feedback"},
     "segmented-pose": {"target_pose"},
     "grasp-planner-topdown": {"grasp_pose"},
     "return-planner": {"grasp_pose"},
