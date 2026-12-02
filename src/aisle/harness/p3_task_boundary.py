@@ -419,7 +419,8 @@ class TaskSession:
 
     def __exit__(self, exc_type, exc, traceback):
         self.closed = True
-        error = str(exc) if exc is not None else self.failure
+        # an exception without text (an interrupt, a bare timeout) is still named
+        error = (str(exc) or type(exc).__name__) if exc is not None else self.failure
         if error is None and not self.exhausted:
             error = "worker ended before task input exhaustion"
         self.log.close()

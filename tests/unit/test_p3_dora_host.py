@@ -416,3 +416,172 @@ def test_link_shutdown_of_a_dead_host_reports_no_acknowledgement(short_path):
             link.accept()
         assert link.shutdown("host-died") is False
         assert link.closed
+
+
+class _Slow:
+    """A host transport whose next event arrives after the controller's deadline."""
+
+    termination, discarded_after_cleanup, closed = "open", 0, False
+
+    def __init__(self, delay):
+        self.delay = delay
+
+    def next_event(self):
+        time.sleep(self.delay)
+        return ["human_msg", "late", {"t": 1}]
+
+
+def _host_thread(link, transport, receipts, *, deadline_s=3.0):
+    from aisle.harness.p3_dora_host import Channel, serve
+
+    def host():
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(link.path))
+            channel = Channel(sock, deadline=time.monotonic() + deadline_s)
+            try:
+                receipts.append(
+                    serve(
+                        channel,
+                        transport,
+                        session_id="fixture",
+                        source_sha256="a" * 64,
+                        token="b" * 64,
+                    )
+                )
+            except (OSError, ValueError) as exc:
+                receipts.append(dict(host_error=type(exc).__name__))
+
+    thread = threading.Thread(target=host)
+    thread.start()
+    return thread
+
+
+def test_link_timeout_ends_calls_but_still_delivers_the_controller_close(short_path):
+    """TC-6/7, TRT-9: after a real link timeout the host still learns the controller stopped."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    receipts = []
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.5,
+    ) as link:
+        thread = _host_thread(link, _Slow(1.2), receipts)
+        link.accept()
+        with pytest.raises(TimeoutError):
+            link.next_event()
+        # the timed-out link carries no further task traffic
+        with pytest.raises(ValueError, match="closed"):
+            link.next_event()
+        with pytest.raises(ValueError, match="closed"):
+            link.send("target_request", "x", {})
+        # the host's late reply to the abandoned call is not mistaken for the acknowledgement
+        assert link.shutdown("worker-timeout") is True
+        thread.join(3)
+        assert link.closed and not thread.is_alive()
+    assert receipts[0]["termination"] == "controller_closed"
+    assert receipts[0]["reason"] == "worker-timeout" and receipts[0]["ok"] is False
+
+
+def test_link_shutdown_after_timeout_is_bounded_when_the_host_stays_blocked(short_path):
+    """TRT-9, CON-5: a host that never returns yields no acknowledgement within the bound."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    receipts = []
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.2,
+    ) as link:
+        thread = _host_thread(link, _Slow(1.5), receipts, deadline_s=1.0)
+        link.accept()
+        with pytest.raises(TimeoutError):
+            link.next_event()
+        start = time.monotonic()
+        assert link.shutdown("worker-timeout", timeout_s=0.3) is False
+        assert time.monotonic() - start < 1.0 and link.closed
+        thread.join(4)
+    assert [set(r) for r in receipts] == [{"host_error"}]
+
+
+def test_attachment_times_out_without_a_peer_and_removes_the_socket(short_path):
+    """TRT-9, CON-5: a host that never attaches is a bounded, cleaned-up failure."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    link = TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.2,
+    )
+    with pytest.raises(TimeoutError):
+        link.accept()
+    assert link.closed and not link.path.exists()
+    with pytest.raises(ValueError, match="closed"):
+        link.accept()
+
+
+def test_a_second_attachment_is_refused(short_path):
+    """TC-6: one host per link; a second attach attempt is refused."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    receipts = []
+    with TaskLink(
+        short_path / "s", session_id="fixture", source_sha256="a" * 64, token="b" * 64, timeout_s=2
+    ) as link:
+        thread = _host_thread(link, _Ended(), receipts)
+        link.accept()
+        with pytest.raises(ValueError, match="already attached"):
+            link.accept()
+        assert link.shutdown("done") is True
+        thread.join(3)
+
+
+@pytest.mark.parametrize("fail,reason", [(False, "controller-exit"), (True, "controller-failure")])
+def test_leaving_an_open_link_tells_a_live_host_why(short_path, fail, reason):
+    """TC-6/7, TRT-9: a controller that stops first leaves a retained, named close at the host."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    receipts = []
+    try:
+        with TaskLink(
+            short_path / "s",
+            session_id="fixture",
+            source_sha256="a" * 64,
+            token="b" * 64,
+            timeout_s=2,
+        ) as link:
+            thread = _host_thread(link, _Ended(), receipts)
+            link.accept()
+            if fail:
+                raise RuntimeError("worker supervision failed")
+    except RuntimeError:
+        assert fail
+    thread.join(3)
+    assert link.closed and not link.path.exists()
+    assert receipts[0]["termination"] == "controller_closed" and receipts[0]["reason"] == reason
+
+
+def test_leaving_a_timed_out_link_reports_the_timeout_to_the_host(short_path):
+    """TRT-9: the with-block alone delivers the close after a link timeout."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    receipts = []
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.5,
+    ) as link:
+        thread = _host_thread(link, _Slow(1.2), receipts)
+        link.accept()
+        with pytest.raises(TimeoutError):
+            link.next_event()
+    thread.join(3)
+    assert receipts[0]["reason"] == "controller-timeout"

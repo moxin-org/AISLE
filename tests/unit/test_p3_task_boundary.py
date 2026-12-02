@@ -277,3 +277,20 @@ def test_task_call_budget_counts_refusals(tmp_path):
             assert service.call({"operation": "act", "arguments": {}})["ok"] is False
             service.call({"operation": "next", "arguments": {}})
     assert json.loads((tmp_path / "task/summary.json").read_text())["calls"] == 1
+
+
+@pytest.mark.parametrize("failure", [KeyboardInterrupt(), TimeoutError(), SystemExit(2)])
+def test_cancellation_is_retained_by_name_and_never_ok(tmp_path, failure):
+    """TRT-9, HAR-4: an interrupted session names its cause even when the exception has no text."""
+
+    class Interrupted(Transport):
+        def next_event(self):
+            raise failure
+
+    with pytest.raises(type(failure)):
+        with session(tmp_path, Interrupted()) as active:
+            active.call(dict(operation="next", arguments={}))
+    result = json.loads((tmp_path / "task/summary.json").read_text())
+    assert result["ok"] is False and result["input_exhausted"] is False
+    assert result["error"] == (str(failure) or type(failure).__name__)
+    assert result["error"]

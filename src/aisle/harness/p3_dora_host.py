@@ -102,6 +102,7 @@ class TaskLink:
         )
         self.deadline = time.monotonic() + timeout_s
         self.closed, self.channel, self.peer, self.calls = False, None, None, 0
+        self.abandoned = False
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             self.server.bind(str(self.path))
@@ -140,7 +141,10 @@ class TaskLink:
             raise
 
     def _call(self, request):
-        _require(not self.closed and self.channel is not None, "host link is closed or unattached")
+        _require(
+            not self.closed and not self.abandoned and self.channel is not None,
+            "host link is closed or unattached",
+        )
         try:
             _require(self.calls < 2048, "host IPC call budget exhausted")
             self.calls += 1
@@ -157,6 +161,11 @@ class TaskLink:
             else:
                 _require(response == {"ok": True}, "invalid host send reply")
             return response
+        except TimeoutError:
+            # The host may still be alive and mid-reply. No further task traffic is
+            # allowed, but the peer stays open so shutdown() can still tell it to stop.
+            self.abandoned = True
+            raise
         except BaseException:
             self.close()
             raise
@@ -186,7 +195,11 @@ class TaskLink:
             if not self.closed and self.channel is not None and _identifier(reason):
                 channel = Channel(self.peer, deadline=time.monotonic() + timeout_s)
                 channel.send(dict(operation="close", reason=reason))
-                acknowledged = channel.receive() == dict(ok=True, closed=True)
+                reply = channel.receive()
+                if self.abandoned and reply != dict(ok=True, closed=True):
+                    # at most one late reply to the call that timed out precedes the ack
+                    reply = channel.receive()
+                acknowledged = reply == dict(ok=True, closed=True)
         except (OSError, ValueError):
             acknowledged = False
         finally:
@@ -208,8 +221,14 @@ class TaskLink:
     def __enter__(self):
         return self
 
-    def __exit__(self, *args):
-        self.close()
+    def __exit__(self, exc_type, exc, traceback):
+        # A link left open here did not end by host exhaustion: the controller is
+        # stopping first, so a live host is told why before the socket goes away.
+        if self.closed or self.channel is None:
+            self.close()
+        else:
+            reason = "controller-timeout" if self.abandoned else "controller-exit"
+            self.shutdown(reason if exc_type is None else "controller-failure", timeout_s=2.0)
 
 
 def serve(channel, transport, *, session_id, source_sha256, token):
