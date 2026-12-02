@@ -41,9 +41,14 @@ def start(stage):
         msg=dict(kind="confirm_reply",med="a",text="yes")
         node.send_output("human_msg",pa.array([json.dumps(msg)]),dict(meta,goal_id="g"))
         names=["human_msg"]
-    else:
+    elif stage==2:
         node.send_output("plan_done",pa.array(['{"ok": true}']),dict(meta,**identity))
         names=["plan_done"]
+    else:
+        # the rollout client's post-verdict cleanup reset (TC-6): ends participant input
+        node.send_output("reset_done",pa.array([1],type=pa.uint32()),
+                         dict(meta,seed=300,request_id="reset-cleanup"))
+        names=["reset_done"]
     node.send_output("turn",pa.array([stage],type=pa.uint64()),
                      dict(meta,target_node="task",expected_inputs=names,
                           expected_counts=[1]*len(names)))
@@ -61,11 +66,12 @@ for event in node:
             Path("feedback.json").write_text(json.dumps(feedback))
         if topic=="target_request":
             identity={k:event["metadata"][k] for k in ("goal_id","request_id")}
-        expected={"turn_done","episode_feedback"}|[{"robot_msg"},{"target_request"},set()][stage]
+        base={"turn_done"} if stage==3 else {"turn_done","episode_feedback"}
+        expected=base|[{"robot_msg"},{"target_request"},set(),set()][stage]
         count=sum(row["turn_id"]==stage for row in feedback)
-        if seen==expected and count==[2,2,1][stage]:
+        if seen==expected and count==[2,2,1,0][stage]:
             if os.environ["FIXTURE_BLOCK"]=="1": continue
-            if stage==2: break
+            if stage==3: break
             seen=set();stage+=1;start(stage)
 """
 
@@ -271,4 +277,9 @@ def test_confined_worker_native_host_and_blocked_callback_cleanup(tmp_path, arm,
     else:
         assert result["confinement_verified"]
         assert summary["motion_requests"] == 1
-        assert json.loads((controller / "host-result.json").read_text())["ok"]
+        host = json.loads((controller / "host-result.json").read_text())
+        assert host["ok"] and host["input_exhausted"]
+        # TC-6/7 (#644): the cleanup reset ended input without becoming a worker epoch
+        # (still five feedback rows), and the host claims no physical outcome.
+        assert host["termination"] == "cleanup_acknowledged"
+        assert host["physical_completion"] == "unknown"
