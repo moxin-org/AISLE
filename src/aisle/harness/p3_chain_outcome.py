@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 
 from aisle.harness.p3_task_boundary import _identifier, _require
 from aisle.harness.rollout import t4_chain_completion
 
 PHASES = ("startup_s", "active_s", "acceptance_s", "cleanup_s")
 NORMAL_TERMINATIONS = frozenset({"coordinator_closed", "cleanup_acknowledged"})
+MISSING = {"receipt": "missing"}
+MAX_RECEIPT = 1 << 20
 
 
 def _seconds(value):
@@ -30,9 +34,17 @@ def _timing(timing, envelope):
 def _participant(candidate, chain):
     """First reason the participant side did not complete normally, else None."""
     host, summary, worker = chain["host_receipt"], chain["session_summary"], chain["worker"]
+    missing = None
     for name, part in (("host", host), ("session", summary), ("worker", worker)):
         _require(isinstance(part, dict), f"invalid chain {name} record")
+        if part == MISSING:
+            # A killed process leaves no receipt. That is an exclusion to retain; every
+            # receipt that does exist is still held to the candidate identity.
+            missing = missing or f"{name}: receipt missing"
+            continue
         _require(part.get("source_sha256") == candidate, f"{name} candidate identity differs")
+    if missing is not None:
+        return missing
     if (
         host.get("ok") is not True
         or host.get("input_exhausted") is not True
@@ -42,9 +54,61 @@ def _participant(candidate, chain):
         return "host: " + str(host.get("error") or host.get("termination") or "incomplete")
     if summary.get("ok") is not True or summary.get("input_exhausted") is not True:
         return "session: " + str(summary.get("error") or "incomplete")
-    if worker.get("ok") is not True or worker.get("exit_code") != 0:
+    if (
+        worker.get("ok") is not True
+        or type(worker.get("exit_code")) is not int
+        or worker["exit_code"] != 0
+    ):
         return "worker: " + str(worker.get("error") or f"exit {worker.get('exit_code')}")
     return None
+
+
+def _receipt(path, name):
+    """One retained JSON object, or the MISSING marker when the file was never written."""
+    path = Path(path)
+    if not path.is_file():
+        _require(not path.exists() and not path.is_symlink(), f"{name} receipt is not a file")
+        return dict(MISSING)
+
+    def unique(pairs):
+        keys = [key for key, _ in pairs]
+        _require(len(keys) == len(set(keys)), f"{name} receipt repeats a key")
+        return dict(pairs)
+
+    try:
+        _require(path.stat().st_size <= MAX_RECEIPT, f"{name} receipt exceeds budget")
+        value = json.loads(path.read_text(), object_pairs_hook=unique)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError(f"unreadable {name} receipt") from exc
+    _require(isinstance(value, dict) and value != MISSING, f"invalid {name} receipt")
+    return value
+
+
+def load_chain(*, chain_id, host_result, session_summary, worker_result, seeds, records, timing):
+    """Assemble one chain record from the receipt files the controller retained.
+
+    `worker_result` is the confined-run result: its `client.returncode` is the exit
+    the supervisor observed. Seeds, private records and timing are the controller's.
+    """
+    worker = _receipt(worker_result, "worker")
+    if worker != MISSING:
+        client = worker.get("client")
+        client = client if isinstance(client, dict) else {}
+        worker = dict(
+            ok=worker.get("ok") is True and client.get("ok") is True,
+            source_sha256=worker.get("source_sha256"),
+            exit_code=client.get("returncode"),
+            error=worker.get("error") or client.get("error"),
+        )
+    return dict(
+        chain_id=chain_id,
+        host_receipt=_receipt(host_result, "host"),
+        session_summary=_receipt(session_summary, "session"),
+        worker=worker,
+        seeds=seeds,
+        records=records,
+        timing=timing,
+    )
 
 
 def chain_outcome(*, candidate_sha256, chain, envelope):

@@ -60,3 +60,25 @@ Fixed-skill guard capture, the launcher that measures the four phases, the
 frozen session envelope, protocol resources and independent scoring remain to
 be integrated. Transport exhaustion alone is not a successful
 physical outcome or an infrastructure-versus-agent classification.
+
+## Controller stop and chain records from retained files
+
+A controller call that times out no longer closes the link. The link refuses
+further task traffic but stays reachable, and leaving its `with` block sends
+the host a `close` with a named reason (`controller-exit`,
+`controller-failure`, `controller-timeout`) under a two-second bound. The host
+then records `termination: controller_closed`. A timeout that lands mid-frame
+can still lose the acknowledgement; the controller reports that as not
+acknowledged, never as acknowledged.
+
+`p3_chain_outcome.load_chain` assembles one chain record from the files the
+controller retained: the host's result, the session `summary.json` and the
+confined worker's `result.json`. The supervisor's `client.returncode` is the
+worker exit the outcome judges. A receipt that was never written (a killed
+host or worker) is a retained `infrastructure_exclusion` with
+`receipt missing`; it cannot hide a private physical failure. A corrupt
+receipt, or one for another candidate, is refused rather than counted. The
+receipts are not written atomically, so a process killed in the middle of
+writing leaves a truncated file; that is refused for investigation, not
+classified as an exclusion.
+

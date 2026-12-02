@@ -210,3 +210,171 @@ def test_inputs_are_not_mutated():
     before = copy.deepcopy(value)
     outcome(value)
     assert value == before
+
+
+def _receipts(tmp_path, *, host=True, summary=True, worker=True, returncode=0, **host_changes):
+    import json
+
+    paths = dict(
+        host_result=tmp_path / "host-result.json",
+        session_summary=tmp_path / "task/summary.json",
+        worker_result=tmp_path / "result.json",
+    )
+    (tmp_path / "task").mkdir()
+    base = chain()
+    if host:
+        paths["host_result"].write_text(json.dumps({**base["host_receipt"], **host_changes}))
+    if summary:
+        paths["session_summary"].write_text(json.dumps(base["session_summary"]))
+    if worker:
+        paths["worker_result"].write_text(
+            json.dumps(
+                dict(
+                    ok=returncode == 0,
+                    source_sha256=CANDIDATE,
+                    error=None if returncode == 0 else "child exit disagrees with completion",
+                    client=dict(ok=returncode == 0, returncode=returncode, error=None),
+                )
+            )
+        )
+    return dict(
+        chain_id="chain-0",
+        seeds=base["seeds"],
+        records=base["records"],
+        timing=base["timing"],
+        **paths,
+    )
+
+
+def _loaded(tmp_path, **options):
+    from aisle.harness.p3_chain_outcome import chain_outcome, load_chain
+
+    record = load_chain(**_receipts(tmp_path, **options))
+    return chain_outcome(candidate_sha256=CANDIDATE, chain=record, envelope=ENVELOPE)
+
+
+def test_chain_record_is_assembled_from_the_retained_receipt_files(tmp_path):
+    """TC-7, HAR-4: the outcome is built from files the controller retained, not from memory."""
+    result = _loaded(tmp_path)
+    assert result["classification"] == "success" and result["participant_ok"] is True
+
+
+@pytest.mark.parametrize("returncode", [3, -9])
+def test_worker_exit_status_from_the_supervisor_receipt_excludes_the_chain(tmp_path, returncode):
+    """TRT-9, HAR-4: the supervisor's returncode is the worker exit the outcome judges."""
+    result = _loaded(tmp_path, returncode=returncode)
+    assert result["classification"] == "infrastructure_exclusion"
+    assert result["exclusion"].startswith("worker:")
+
+
+@pytest.mark.parametrize("absent", ["host", "summary", "worker"])
+def test_a_missing_receipt_is_a_retained_exclusion_not_a_crash(tmp_path, absent):
+    """TRT-9, HAR-4: a killed host or worker leaves no file; the chain is still accounted for."""
+    result = _loaded(tmp_path, **{absent: False})
+    assert result["classification"] == "infrastructure_exclusion"
+    assert "receipt missing" in result["exclusion"]
+
+
+def test_a_missing_receipt_cannot_hide_a_private_physical_failure(tmp_path):
+    """TC-7: a measured failure outranks a missing participant receipt."""
+    from aisle.harness.p3_chain_outcome import chain_outcome, load_chain
+
+    inputs = _receipts(tmp_path, host=False)
+    inputs["records"] = [dict(inputs["records"][0], status="fail")]
+    record = load_chain(**inputs)
+    result = chain_outcome(candidate_sha256=CANDIDATE, chain=record, envelope=ENVELOPE)
+    assert result["classification"] == "physical_failure"
+
+
+def test_controller_closed_host_receipt_is_an_exclusion(tmp_path):
+    """TC-6/7: a host stopped by the controller is never a completed chain."""
+    result = _loaded(tmp_path, ok=False, termination="controller_closed", input_exhausted=False)
+    assert result["exclusion"] == "host: controller_closed"
+
+
+@pytest.mark.parametrize("content", ["not json", "[]", '{"ok": true, "ok": false}'])
+def test_an_unreadable_receipt_is_refused(tmp_path, content):
+    """CON-5: a corrupt receipt is an error to investigate, not an exclusion to count."""
+    from aisle.harness.p3_chain_outcome import load_chain
+
+    inputs = _receipts(tmp_path)
+    inputs["host_result"].write_text(content)
+    with pytest.raises(ValueError, match="receipt"):
+        load_chain(**inputs)
+
+
+def test_a_present_receipt_for_another_candidate_is_still_refused(tmp_path):
+    """TC-7: identity is checked on every receipt that exists."""
+    import json
+
+    inputs = _receipts(tmp_path)
+    inputs["session_summary"].write_text(
+        json.dumps(dict(ok=True, error=None, source_sha256="f" * 64, input_exhausted=True))
+    )
+    from aisle.harness.p3_chain_outcome import chain_outcome, load_chain
+
+    with pytest.raises(ValueError, match="candidate identity differs"):
+        chain_outcome(candidate_sha256=CANDIDATE, chain=load_chain(**inputs), envelope=ENVELOPE)
+
+
+@pytest.mark.parametrize("returncode", [3, -9, False, 0.0, None, "0"])
+def test_a_worker_reported_ok_with_a_bad_exit_status_is_still_excluded(tmp_path, returncode):
+    """TRT-9: only an integer zero exit counts, whatever the result's ok flags say."""
+    import json
+
+    from aisle.harness.p3_chain_outcome import chain_outcome, load_chain
+
+    inputs = _receipts(tmp_path)
+    inputs["worker_result"].write_text(
+        json.dumps(
+            dict(
+                ok=True,
+                source_sha256=CANDIDATE,
+                error=None,
+                client=dict(ok=True, returncode=returncode, error=None),
+            )
+        )
+    )
+    result = chain_outcome(
+        candidate_sha256=CANDIDATE, chain=load_chain(**inputs), envelope=ENVELOPE
+    )
+    assert result["classification"] == "infrastructure_exclusion"
+    assert result["exclusion"].startswith("worker:")
+
+
+@pytest.mark.parametrize("name", ["host_result", "worker_result"])
+def test_host_and_worker_receipts_for_another_candidate_are_refused(tmp_path, name):
+    """TC-7: one candidate identity across the host, session and worker receipts."""
+    import json
+
+    from aisle.harness.p3_chain_outcome import chain_outcome, load_chain
+
+    inputs = _receipts(tmp_path)
+    value = json.loads(inputs[name].read_text())
+    inputs[name].write_text(json.dumps({**value, "source_sha256": "f" * 64}))
+    with pytest.raises(ValueError, match="candidate identity differs"):
+        chain_outcome(candidate_sha256=CANDIDATE, chain=load_chain(**inputs), envelope=ENVELOPE)
+
+
+@pytest.mark.parametrize("kind", ["marker", "directory", "dangling", "deep", "huge", "truncated"])
+def test_receipts_that_are_not_plain_bounded_json_objects_are_refused(tmp_path, kind):
+    """CON-5: a forged marker, a non-file, or an unparseable receipt is refused, not counted."""
+    from aisle.harness.p3_chain_outcome import load_chain
+
+    inputs = _receipts(tmp_path)
+    path = inputs["host_result"]
+    path.unlink()
+    if kind == "marker":
+        path.write_text('{"receipt": "missing"}')
+    elif kind == "directory":
+        path.mkdir()
+    elif kind == "dangling":
+        path.symlink_to(tmp_path / "absent")
+    elif kind == "deep":
+        path.write_text("[" * 100000)
+    elif kind == "huge":
+        path.write_text('{"ok": "' + "x" * (1 << 20) + '"}')
+    else:
+        path.write_text('{"ok": true, "termination": "cleanup_ack')
+    with pytest.raises(ValueError, match="receipt"):
+        load_chain(**inputs)
