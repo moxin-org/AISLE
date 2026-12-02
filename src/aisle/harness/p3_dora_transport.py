@@ -22,6 +22,9 @@ OUTPUTS = frozenset(
 )
 INPUTS = frozenset({"reset_done", "human_msg", "plan_done", "violation"})
 STAMP_KEYS = ("env_id", "seq", "sim_time_ns", "turn_epoch", "turn_id")
+# The rollout client's post-verdict reset (TC-6). It ends participant input; it
+# carries no verdict and is identical for every arm.
+CLEANUP_REQUEST = "reset-cleanup"
 
 
 def _object(pairs):
@@ -75,6 +78,7 @@ class DoraTaskTransport:
         self.sim_time_ns, self.last_tick_ns, self.tick_seq = 0, None, 0
         self.pending = deque()
         self.last_turn_id = -1
+        self.termination, self.cleanup, self.discarded_after_cleanup = None, False, 0
 
     def _metadata(self, topic, metadata):
         _require(isinstance(metadata, dict), "invalid task transport metadata")
@@ -118,8 +122,12 @@ class DoraTaskTransport:
             if kind == "INPUT_CLOSED":
                 _require(topic in INPUTS | {"turn", "tick"}, "undeclared task input closure")
                 if topic == "turn":
-                    _require(not inputs, "coordinator closed during a task turn")
+                    _require(self.cleanup or not inputs, "coordinator closed during a task turn")
+                    self._discard(len(inputs))
                     self.closed = True
+                    self.termination = (
+                        "cleanup_acknowledged" if self.cleanup else "coordinator_closed"
+                    )
                     raise StopIteration
                 continue
             _require(kind == "INPUT", "task transport stopped or failed")
@@ -131,32 +139,51 @@ class DoraTaskTransport:
                 )
                 continue
             metadata = self._metadata(topic, event.get("metadata"))
-            if topic == "turn":
-                _require(
-                    metadata["turn_id"] > self.last_turn_id
-                    and metadata["sim_time_ns"] >= self.sim_time_ns,
-                    "task turns must be monotonic",
-                )
-                self.last_turn_id = metadata["turn_id"]
-                self.sim_time_ns = metadata["sim_time_ns"]
-                # Node yields inputs in lexical topic order. Reset must precede
-                # same-turn dialogue even though 'human_msg' sorts before it.
-                self.pending.extend(sorted(inputs, key=lambda row: row[0] != "reset_done"))
-                if any(row[0] == "reset_done" for row in inputs):
-                    self.last_tick_ns = self.sim_time_ns
+            if topic != "turn":
+                self._input(inputs, topic, event, metadata)
+                continue
+            _require(
+                metadata["turn_id"] > self.last_turn_id
+                and metadata["sim_time_ns"] >= self.sim_time_ns,
+                "task turns must be monotonic",
+            )
+            self.last_turn_id = metadata["turn_id"]
+            self.sim_time_ns = metadata["sim_time_ns"]
+            if self.cleanup:
+                # Keep acknowledging turns so the coordinator can close, but
+                # surface nothing at or after cleanup.
+                self._discard(len(inputs))
                 inputs = []
-                if (
-                    self.last_tick_ns is not None
-                    and self.sim_time_ns - self.last_tick_ns >= 1_000_000_000
-                ):
-                    self.last_tick_ns = self.sim_time_ns
-                    self.tick_seq += 1
-                    self.pending.append(
-                        ("tick", None, {**metadata, "env_id": 0, "seq": self.tick_seq})
-                    )
-            else:
-                _require(len(inputs) < 1024, "task turn input budget exhausted")
-                inputs.append((topic, _payload(topic, event["value"]), metadata))
+                continue
+            # Node yields inputs in lexical topic order. Reset must precede
+            # same-turn dialogue even though 'human_msg' sorts before it.
+            self.pending.extend(sorted(inputs, key=lambda row: row[0] != "reset_done"))
+            if any(row[0] == "reset_done" for row in inputs):
+                self.last_tick_ns = self.sim_time_ns
+            inputs = []
+            if (
+                self.last_tick_ns is not None
+                and self.sim_time_ns - self.last_tick_ns >= 1_000_000_000
+            ):
+                self.last_tick_ns = self.sim_time_ns
+                self.tick_seq += 1
+                self.pending.append(("tick", None, {**metadata, "env_id": 0, "seq": self.tick_seq}))
+
+    def _input(self, inputs, topic, event, metadata):
+        """Validate one task input; buffer it, or withhold it at or after cleanup."""
+        payload = _payload(topic, event["value"])
+        marker = topic == "reset_done" and event["metadata"].get("request_id") == CLEANUP_REQUEST
+        if marker or self.cleanup:
+            # It cannot reach or revive the worker. The marker itself is not counted.
+            self.cleanup = True
+            self._discard(0 if marker else 1)
+            return
+        _require(len(inputs) < 1024, "task turn input budget exhausted")
+        inputs.append((topic, payload, metadata))
+
+    def _discard(self, count):
+        self.discarded_after_cleanup += count
+        _require(self.discarded_after_cleanup <= 1024, "post-cleanup input budget exhausted")
 
     def send(self, topic, payload, metadata):
         _require(not self.closed and self.ready, "task transport is closed or has no input")

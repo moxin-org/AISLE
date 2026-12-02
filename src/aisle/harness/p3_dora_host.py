@@ -172,6 +172,27 @@ class TaskLink:
     def send(self, topic, payload, metadata):
         self._call(dict(operation="send", topic=topic, payload=payload, metadata=metadata))
 
+    def shutdown(self, reason, *, timeout_s=5.0):
+        """Ask a live host to stop; True only if it acknowledged. Always closes the link.
+
+        Shutdown usually follows an exhausted session deadline, so it gets its own
+        short cleanup bound instead of the spent one.
+        """
+        acknowledged = False
+        try:
+            _require(
+                type(timeout_s) in (int, float) and 0 < timeout_s <= 5, "invalid shutdown bound"
+            )
+            if not self.closed and self.channel is not None and _identifier(reason):
+                channel = Channel(self.peer, deadline=time.monotonic() + timeout_s)
+                channel.send(dict(operation="close", reason=reason))
+                acknowledged = channel.receive() == dict(ok=True, closed=True)
+        except (OSError, ValueError):
+            acknowledged = False
+        finally:
+            self.close()
+        return acknowledged
+
     def close(self):
         self.closed = True
         if self.peer is not None:
@@ -201,7 +222,16 @@ def serve(channel, transport, *, session_id, source_sha256, token):
                 event = transport.next_event()
             except StopIteration:
                 channel.send(dict(ok=True, event=None))
-                return dict(ok=True, calls=index + 1, input_exhausted=True)
+                # Exhaustion ends the protocol. The host sees no verdict, so it can
+                # never report a physical outcome.
+                return dict(
+                    ok=True,
+                    calls=index + 1,
+                    input_exhausted=True,
+                    termination=transport.termination,
+                    discarded_after_cleanup=transport.discarded_after_cleanup,
+                    physical_completion="unknown",
+                )
             channel.send(dict(ok=True, event=event))
         elif (
             set(request) == {"operation", "topic", "payload", "metadata"}
@@ -209,6 +239,22 @@ def serve(channel, transport, *, session_id, source_sha256, token):
         ):
             transport.send(request["topic"], request["payload"], request["metadata"])
             channel.send(dict(ok=True))
+        elif (
+            set(request) == {"operation", "reason"}
+            and request["operation"] == "close"
+            and _identifier(request["reason"])
+        ):
+            # Controller-owned stop: acknowledged, retained, and never a completion.
+            transport.closed = True
+            channel.send(dict(ok=True, closed=True))
+            return dict(
+                ok=False,
+                calls=index + 1,
+                input_exhausted=False,
+                termination="controller_closed",
+                reason=request["reason"],
+                physical_completion="unknown",
+            )
         else:
             raise ValueError("undeclared host operation")
     raise ValueError("host IPC call budget exhausted")
@@ -288,6 +334,7 @@ def run_host(path, digest, *, raw_node_factory=None):
         provider_calls=0,
         measured_sessions=0,
         guard_traversal_verified=False,
+        physical_completion="unknown",
     )
     try:
         from aisle.harness.p3_dora_transport import DoraTaskTransport

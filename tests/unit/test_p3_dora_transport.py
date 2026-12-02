@@ -319,3 +319,94 @@ def test_malformed_feedback_is_refused(field, value):
     with pytest.raises(ValueError):
         service.send("episode_feedback", payload, {"goal_id": "g"})
     assert not raw.sent
+
+
+def cleanup(turn=1):
+    return event(
+        "reset_done", pa.array([1], type=pa.uint32()), turn, seed=300, request_id="reset-cleanup"
+    )
+
+
+def test_ordinary_coordinator_closure_is_reported_as_such():
+    """TC-6/7: closure of the turn input is the plain end; it claims no physical outcome."""
+    service, _ = transport([*turn_events([reset()]), dict(type="INPUT_CLOSED", id="turn")])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(StopIteration):
+        service.next_event()
+    assert service.termination == "coordinator_closed" and service.discarded_after_cleanup == 0
+
+
+@pytest.mark.parametrize("with_turn", [True, False])
+def test_cleanup_reset_ends_input_without_reaching_the_worker(with_turn):
+    """TC-6/7, VAL-5: the controller's cleanup reset is an end marker, not a new epoch."""
+    tail = turn_events([cleanup()], 1) if with_turn else [cleanup()]
+    service, _ = transport([*turn_events([reset()]), *tail, dict(type="INPUT_CLOSED", id="turn")])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(StopIteration):
+        service.next_event()
+    # Without its turn the lockstep node never delivers the cleanup reset, so the
+    # same end is reported as a plain coordinator closure.
+    expected = "cleanup_acknowledged" if with_turn else "coordinator_closed"
+    assert service.termination == expected and service.closed
+    with pytest.raises(ValueError, match="closed"):
+        service.next_event()
+
+
+def test_traffic_at_or_after_cleanup_is_discarded_counted_and_still_acknowledged():
+    """TC-6/7: late completions and resets after cleanup cannot reach or revive the worker."""
+    late = event("plan_done", pa.array(['{"ok": true}']), 1, goal_id="goal", request_id="req")
+    service, raw = transport(
+        [
+            *turn_events([reset()]),
+            *turn_events([late, cleanup()], 1),
+            *turn_events([event("reset_done", pa.array([1], type=pa.uint32()), 2, seed=301)], 2),
+            dict(type="INPUT_CLOSED", id="turn"),
+        ]
+    )
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(StopIteration):
+        service.next_event()
+    assert service.termination == "cleanup_acknowledged"
+    assert service.discarded_after_cleanup == 2
+    # every turn, including those after cleanup, was acknowledged to the coordinator
+    assert [row[1] for row in raw.sent if row[0] == "turn_done"] == [[0], [1], [2]]
+    with pytest.raises(ValueError, match="closed"):
+        service.next_event()
+
+
+def test_stop_after_cleanup_is_still_not_a_normal_end():
+    """TC-6/7: cleanup then STOP without turn closure stays a transport failure."""
+    service, _ = transport([*turn_events([reset()]), cleanup(), dict(type="STOP")])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(ValueError, match="stopped or failed"):
+        service.next_event()
+    assert service.termination is None
+
+
+def test_post_cleanup_traffic_is_still_validated_and_bounded():
+    """TC-6/7, VAL-2: malformed or flooding traffic after cleanup closes authority."""
+    bad = event("plan_done", pa.array([7]), 2, goal_id="goal", request_id="req")
+    service, _ = transport([*turn_events([reset()]), *turn_events([cleanup()], 1), bad])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(ValueError):
+        service.next_event()
+    assert service.termination is None and service.closed
+
+    def late(turn):
+        return event("plan_done", pa.array(['{"ok": true}']), turn, goal_id="g", request_id="r")
+
+    flood = [x for turn in range(2, 1028) for x in turn_events([late(turn)], turn)]
+    service, _ = transport([*turn_events([reset()]), *turn_events([cleanup()], 1), *flood])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(ValueError, match="post-cleanup input budget"):
+        service.next_event()
+
+
+def test_malformed_cleanup_marker_is_refused():
+    """VAL-2: the cleanup marker is validated like any reset completion payload."""
+    marker = event("reset_done", pa.array(["x"]), 1, seed=300, request_id="reset-cleanup")
+    service, _ = transport([*turn_events([reset()]), *turn_events([marker], 1)])
+    assert service.next_event()[0] == "reset_done"
+    with pytest.raises(ValueError):
+        service.next_event()
+    assert service.termination is None

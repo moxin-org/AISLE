@@ -43,8 +43,20 @@ cleans the graph and checks for remaining processes scoped to its directory.
 It does not start physics or call a provider. The [decision record](decisions/ADR-p3-private-dora-host.md)
 explains why ownership stays in the controller.
 
+## Chain end and shutdown
+
+The rollout client's post-verdict cleanup reset ends participant input: the
+worker sees input end, not a new reset epoch. Host receipts name how the
+session ended (`termination`: `coordinator_closed`, `cleanup_acknowledged` or
+`controller_closed`) and always carry `physical_completion: "unknown"`. The
+controller can stop a live host with `TaskLink.shutdown(reason)`; that receipt
+has `ok: false`. `aisle.harness.p3_chain_outcome` composes host, session and
+worker records with the private verdict records, binds one candidate across
+all chains, and charges startup, active, acceptance and cleanup time to
+separate limits. See the [shutdown decision](decisions/ADR-p3-chain-shutdown.md).
+
 This component does not admit a production graph or a measured P3 session.
-Fixed-skill guard capture, private chain shutdown,
-candidate identity across acceptance chains, protocol resources and independent
-scoring remain to be integrated. Transport exhaustion alone is not a successful
+Fixed-skill guard capture, the launcher that measures the four phases, the
+frozen session envelope, protocol resources and independent scoring remain to
+be integrated. Transport exhaustion alone is not a successful
 physical outcome or an infrastructure-versus-agent classification.

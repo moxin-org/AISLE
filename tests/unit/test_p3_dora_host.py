@@ -73,6 +73,8 @@ def test_controller_link_authenticates_session_and_delegates_fixed_calls(short_p
     from aisle.harness.p3_dora_host import Channel, TaskLink, serve
 
     class Transport:
+        termination, discarded_after_cleanup = "coordinator_closed", 0
+
         def __init__(self):
             self.events = iter([("reset_done", [1], {"env_id": 0, "seq": 1, "sim_time_ns": 0})])
             self.sent = []
@@ -285,3 +287,132 @@ def test_host_cli_refusal_is_one_json_object(tmp_path, capsys):
     assert main(["--config", str(tmp_path / "missing"), "--config-sha256", "a" * 64]) == 1
     result = json.loads(capsys.readouterr().out)
     assert not result["ok"] and result["provider_calls"] == result["measured_sessions"] == 0
+
+
+class _Scripted:
+    """In-memory channel: scripted controller requests, recorded host replies."""
+
+    def __init__(self, requests):
+        self.requests, self.sent = list(requests), []
+
+    def send(self, value):
+        self.sent.append(value)
+
+    def receive(self):
+        return self.requests.pop(0)
+
+
+class _Ended:
+    termination, discarded_after_cleanup = "cleanup_acknowledged", 2
+
+    def next_event(self):
+        raise StopIteration
+
+
+def test_exhausted_host_receipt_reports_termination_and_unknown_physical_outcome():
+    """TC-7, HAR-4: input exhaustion is a protocol end; the host knows no physical result."""
+    from aisle.harness.p3_dora_host import serve
+
+    channel = _Scripted([{"operation": "next"}])
+    receipt = serve(channel, _Ended(), session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+    assert receipt == dict(
+        ok=True,
+        calls=1,
+        input_exhausted=True,
+        termination="cleanup_acknowledged",
+        discarded_after_cleanup=2,
+        physical_completion="unknown",
+    )
+    assert channel.sent[-1] == dict(ok=True, event=None)
+
+
+def test_controller_close_is_acknowledged_and_retained_as_a_failure():
+    """TC-6/7, TRT-9: a controller-owned stop is acknowledged and never reads as completion."""
+    from aisle.harness.p3_dora_host import serve
+
+    channel, transport = _Scripted([{"operation": "close", "reason": "worker-timeout"}]), _Ended()
+    receipt = serve(
+        channel, transport, session_id="fixture", source_sha256="a" * 64, token="b" * 64
+    )
+    assert transport.closed is True
+    assert receipt == dict(
+        ok=False,
+        calls=1,
+        input_exhausted=False,
+        termination="controller_closed",
+        reason="worker-timeout",
+        physical_completion="unknown",
+    )
+    assert channel.sent[-1] == dict(ok=True, closed=True)
+
+
+@pytest.mark.parametrize("reason", ["", "has space", "x" * 300, 7, None])
+def test_controller_close_requires_a_bounded_reason(reason):
+    """VAL-2: the close operation carries one bounded identifier and nothing else."""
+    from aisle.harness.p3_dora_host import serve
+
+    channel = _Scripted([{"operation": "close", "reason": reason}])
+    with pytest.raises(ValueError, match="operation"):
+        serve(channel, object(), session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+
+
+def test_link_shutdown_delivers_the_close_and_permanently_closes(short_path):
+    """TC-6/7, TRT-9: the controller ends a live host deterministically over the real socket."""
+    from aisle.harness.p3_dora_host import Channel, TaskLink, serve
+
+    receipts = []
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.8,
+    ) as link:
+
+        def host():
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.connect(str(link.path))
+                channel = Channel(sock, deadline=time.monotonic() + 0.8)
+                receipts.append(
+                    serve(
+                        channel,
+                        _Ended(),
+                        session_id="fixture",
+                        source_sha256="a" * 64,
+                        token="b" * 64,
+                    )
+                )
+
+        thread = threading.Thread(target=host)
+        thread.start()
+        link.accept()
+        # the session deadline is already spent, as after a worker timeout
+        link.deadline = link.channel.deadline = time.monotonic() - 1
+        assert link.shutdown("worker-crash") is True
+        thread.join(timeout=1)
+        assert not thread.is_alive()
+        assert receipts[0]["termination"] == "controller_closed" and not receipts[0]["ok"]
+        with pytest.raises(ValueError, match="closed"):
+            link.next_event()
+        assert link.shutdown("again") is False
+
+
+def test_link_shutdown_of_a_dead_host_reports_no_acknowledgement(short_path):
+    """TRT-9: a host that already died yields no acknowledgement and no exception."""
+    from aisle.harness.p3_dora_host import Channel, TaskLink
+
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.8,
+    ) as link:
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(link.path))
+            Channel(sock, deadline=time.monotonic() + 0.8).send(
+                dict(version=1, session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+            )
+            link.accept()
+        assert link.shutdown("host-died") is False
+        assert link.closed
