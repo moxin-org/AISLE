@@ -4,6 +4,7 @@ import io
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -232,3 +233,46 @@ def test_group_cleanup_refusal_retains_failure_and_reaps_owned_child(
     assert not result["ok"]
     assert result["returncode"] is not None
     assert "group signal" in result["cleanup_error"]
+
+
+@pytest.mark.parametrize(
+    "source,code",
+    [
+        ("finish()\nimport os\nos._exit(3)\n", 3),
+        ("raise RuntimeError('worker bug')\n", 1),
+        ("import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n", -9),
+        ("import os, signal\nfinish()\nos.kill(os.getpid(), signal.SIGSEGV)\n", -11),
+    ],
+    ids=["nonzero-after-finish", "uncaught-exception", "sigkill", "signal-after-finish"],
+)
+def test_worker_crash_is_a_retained_failure_with_its_exit_status(tmp_path, evidence, source, code):
+    """HAR-4, TRT-9: a crashed or signalled worker is never ok; its exit status is retained."""
+    result = run_child(tmp_path, evidence, source, timeout=5)
+    assert result["ok"] is False and result["error"]
+    assert result["returncode"] == code
+    assert result["provider_calls"] == 0 and result["measured_sessions"] == 0
+
+
+def test_worker_descendants_do_not_survive_the_supervisor(tmp_path, evidence):
+    """TRT-9, CON-5: a grandchild left behind by the worker is killed with its group."""
+    import os
+
+    marker = tmp_path / "grandchild.pid"
+    source = (
+        "import subprocess, sys\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        f"open({str(marker)!r}, 'w').write(str(child.pid))\n"
+        "finish()\n"
+    )
+    result = run_child(tmp_path, evidence, source, timeout=5)
+    pid = int(marker.read_text())
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, 9)
+        pytest.fail("grandchild survived worker supervision")
+    assert result["returncode"] == 0
