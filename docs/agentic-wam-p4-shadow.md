@@ -15,9 +15,16 @@ priority. Existing constraints: CON-5/8, TC-1/6/7/8 and
 ## Candidate evidence and entry decision
 
 The registered `ik-transfer-v2` node has a typed `grasp_pose` input and direct
-motion outputs; its [manifest](../registry/manifests/ik-transfer-v2.yaml) has
-`eval: null`. Earlier successful composed graphs are not an invocation-level
-reliability estimate. P2 found no versioned skill invocation spans in the
+motion outputs. Its [manifest](../registry/manifests/ik-transfer-v2.yaml)
+records the registration evalcard: suite `t1-l1-routed-transfer`,
+`pass_rate: 1.0` (8/8 on T1/L1 dev seeds 30-37, franka), last run 2026-08-16.
+The authored [`skill.yaml`](../skills/ik-transfer-v2/skill.yaml) carries
+`eval: null` because registration, not the author, attaches the evalcard. That
+historical T1 registration result is not held-out T4 competence, not current
+task competence for the intended P4 task, and not an invocation-level
+reliability estimate; neither are earlier successful composed graphs. The P3
+development qualification executed `ik-trajectory`, so its outcomes do not
+transfer to this skill. P2 found no versioned skill invocation spans in the
 retained P1 recording; see the [P2 report](agentic-wam-p2-ledger.md).
 
 SmolVLA's registered zero-shot evaluation is 0/4. The later fine-tuned adapter
