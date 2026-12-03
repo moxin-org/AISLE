@@ -1,9 +1,9 @@
 # P3 guarded execution capture and evidence parity for the staged graph
 
-Status: offline engineering for #645. **No staged graph, simulator or provider
-has been launched.** Capture and parity for the final generated-worker graph
-are not yet demonstrated end to end; the last section proposes the bounded run
-that would do it. It is a proposal, not an authorization.
+Status: engineering for #645. The bounded validation the owner approved on
+2026-12-03 was run that day on the staged graph with Genesis and the mock
+worker; its results are in the last section. **No provider has been called and
+nothing here is a measured session.**
 
 ## What is established offline
 
@@ -81,7 +81,7 @@ Oracle segmentation at L1 remains explicitly allowed by the existing policy
 projection (`seg_overhead`); that is an existing design choice, not changed
 here.
 
-## Proposed bounded validation scope (needs owner approval)
+## Bounded validation scope (approved by the owner on 2026-12-03)
 
 Purpose: show capture, guard traversal and arm parity on the staged
 `p3-task-host` graph with real physics, through the #644 shutdown path.
@@ -102,7 +102,62 @@ Purpose: show capture, guard traversal and arm parity on the staged
 - Not included: measured sessions, calibration, any spend, any change to the
   frozen set or specs.
 
-Preparation and closing of a chain exist (`aisle.harness.p3_chain_runner`,
-[ADR-p3-chain-runner](decisions/ADR-p3-chain-runner.md)). The launch step does
-not: it needs an owner decision on deadlines, because the 300-second host and
-link caps cannot cover the 420-second Genesis build budget.
+Preparation, launch and closing of a chain exist (`aisle.harness.p3_chain_runner`,
+`tools/p3_chain_run.py`, [ADR-p3-chain-launch](decisions/ADR-p3-chain-launch.md)).
+The owner approved this scope on 2026-12-03.
+
+## Bounded validation results (2026-12-03)
+
+Two batches were run with `tools/p3_chain_run.py`, each of the same four
+chains: seed 400 (corrected, with a recovery goal) and seed 401 (uncorrected),
+once per arm, evidence bundle from the retained seed-300 qualification chain.
+Both batches are retained under `runs/` (not in git):
+
+- `runs/p3-bounded-validation-2f2b3fa`: first run.
+- `runs/p3-bounded-validation-a06e283`: the same chains after one launcher
+  fix. This is a rerun after an infrastructure defect, not a replacement of
+  outcomes; the first batch's instrument results were the same.
+
+**The launcher defect.** The first launcher waited for the `dora run` process to
+exit before ending the acceptance phase. The guard and the recorder outlive
+every participant, so the process never exits by itself; all four chains ran
+out the 90 second window and were classified `infrastructure_exclusion`
+(`deadline:acceptance_s`). The launcher now ends acceptance when the private
+verdicts are complete and stops the graph as the normal end
+(ADR-p3-chain-launch). In the second batch all four chains classify `success`.
+
+**Instrument behaviour, identical in both batches, all four chains:**
+
+| Check | Result |
+|---|---|
+| Worker completed under confinement | yes |
+| Execution capture verifies | yes |
+| Guard traversal verified from the chain's own capture and stage validation | yes: 5,216 commands emitted and forwarded on seed 400, 2,069 on seed 401; none unattributed, none duplicated, none withheld |
+| Policy bundle exported from the chain's own traces | yes |
+| Public task responses identical across arms | yes: 69 responses on seed 400, 27 on seed 401 |
+| Host end | `coordinator_closed` on every chain |
+| Provider calls, measured sessions | 0, 0 |
+
+**Two results differ from what the scope above asked for:**
+
+- The scope named `cleanup_acknowledged` as the shutdown. Every chain ended
+  `coordinator_closed`: the coordinator closed the turn input before the
+  cleanup marker's turn reached the host. Both are normal ends
+  (ADR-p3-chain-shutdown, decision 1). `cleanup_acknowledged` has not been
+  observed on the real graph.
+- The exported policy bundles are not byte-identical across arms. They have the
+  same artifacts, row counts, sequence numbers and simulated timestamps, and
+  the numeric payloads differ in the last bits of 32-bit floats once motion
+  starts (first difference around row 226 of 2,038 in `joint_state` on seed
+  401). That is run-to-run variation of the simulator on this machine, present
+  between any two launches, not a difference between the arms. A matched pilot
+  must therefore give both arms one retained bundle, as these chains did, and
+  never one bundle per arm from separate launches.
+
+**Recorded, not pass conditions:** every private verdict was success (seed 400:
+delivery at 20.63 simulated seconds, recovery at 30.10; seed 401: delivery at
+20.33). Phase timing in the second batch: startup 22 to 44 seconds, active 51
+to 121 seconds, cleanup under 2 seconds, against bounds of 480 and 300.
+
+Not shown by this run: anything with a generated worker or a model, a failing
+or timed-out chain on the real graph, and a cold simulator start.

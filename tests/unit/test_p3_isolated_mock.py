@@ -1,5 +1,6 @@
 """P3 mock transport tests use real pipes, not a claim of OS confinement."""
 
+import hashlib
 import io
 import json
 import subprocess
@@ -207,6 +208,10 @@ def test_source_changed_during_admission_cannot_be_rebound(tmp_path, evidence, m
         hidden_roots=(),
     )
     assert not result["ok"] and "source changed" in result["error"]
+    # a failed launch is still bound to the candidate it was asked to run (close_chain needs it)
+    assert result["source_sha256"] == hashlib.sha256(b"pass\n").hexdigest()
+    retained = json.loads((tmp_path / "controller/result.json").read_text())
+    assert retained["source_sha256"] == result["source_sha256"]
 
 
 def test_cli_invalid_scope_emits_one_json_failure(tmp_path, capsys):

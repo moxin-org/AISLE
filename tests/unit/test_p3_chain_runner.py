@@ -239,6 +239,7 @@ def _close(tmp_path, sockets, *, records, write_receipts=True):
     plan = prepare(tmp_path, sockets)
     base = chain()
     if write_receipts:
+        Path(plan["controller"]).mkdir()
         Path(plan["host_result"]).write_text(json.dumps(base["host_receipt"]))
         summary = Path(plan["session_summary"])
         summary.parent.mkdir(parents=True)

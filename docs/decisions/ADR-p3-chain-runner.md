@@ -1,12 +1,13 @@
 # ADR-p3-chain-runner — Prepare and close a P3 chain; the launch step is separate
 
 Status: implementation decision. No staged graph, simulator or provider has
-been launched. The launch step is not implemented.
+been launched by this module. The launch step is separate (ADR-p3-chain-launch).
 
 `aisle.harness.p3_chain_runner` gives the controller two of the three steps a
 chain needs:
 
-- **`prepare_chain`** creates a private 0700 work tree, a fresh host token, the
+- **`prepare_chain`** creates a private 0700 work tree (the controller
+  directory inside it is left for the worker launcher to create), a fresh host token, the
   0600 host config, a verified stage (`stage_graph` then `verify_stage`), and a
   launch graph with execution capture bound to `ik-trajectory` only. It returns
   the paths a launcher needs, the worker-hidden roots, and cleanup patterns
@@ -54,10 +55,7 @@ Genesis build) was decided by the owner on 2026-12-03 and is implemented in
 ADR-p3-chain-deadlines: `prepare_chain` takes a separate `startup_timeout_s`,
 and the active clock starts at the first task event.
 
-## Not done
+## Launch
 
-- Starting the graph and worker (`dora run`, `TaskLink.accept`,
-  `launch_client`), waiting, and reaping. It is the step that would touch a
-  simulator.
-- A rollout-style `manifest.json` for the run directory, which `export_policy`
-  requires before a policy bundle can be exported from a chain.
+The launch step and the run-directory manifest that `export_policy` needs are
+in `tools/p3_chain_run.py` (ADR-p3-chain-launch).

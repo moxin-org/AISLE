@@ -126,9 +126,10 @@ def prepare_chain(
     _require(type(token) is str and re.fullmatch("[0-9a-f]{64}", token), "invalid host token")
     work.mkdir(mode=0o700)
     try:
+        # The worker launcher creates the controller directory itself and refuses an
+        # existing one, so only its path is reserved here.
         controller, run = work / "controller", work / "run"
-        for directory in (controller, run):
-            directory.mkdir(mode=0o700)
+        run.mkdir(mode=0o700)
         raw = json.dumps(
             dict(
                 version=2,
