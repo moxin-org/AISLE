@@ -140,16 +140,24 @@ class TaskLink:
                 self.close()
             raise
 
-    def accept(self):
+    def accept(self, *, alive=None):
+        """Wait for the host to attach. With `alive`, a host process that has already
+        ended is noticed within a second instead of at the startup deadline."""
         _require(
             not self.closed and self.channel is None, "host link is closed or already attached"
         )
         try:
-            remaining = self.deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError("P3 host attachment deadline exhausted")
-            self.server.settimeout(remaining)
-            self.peer, _ = self.server.accept()
+            while self.peer is None:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("P3 host attachment deadline exhausted")
+                self.server.settimeout(remaining if alive is None else min(remaining, 1.0))
+                try:
+                    self.peer, _ = self.server.accept()
+                except TimeoutError:
+                    if alive is None:
+                        raise TimeoutError("P3 host attachment deadline exhausted") from None
+                    _require(alive(), "host process ended before attaching")
             self.channel = Channel(self.peer, deadline=self.deadline)
             hello = self.channel.receive()
             _require(

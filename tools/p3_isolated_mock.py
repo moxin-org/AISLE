@@ -304,6 +304,8 @@ def launch_client(
         provider_calls=0,
         measured_sessions=0,
         confinement_verified=False,
+        # bound from the start: a failed launch is still a record about this candidate
+        source_sha256=source_hash,
     )
     try:
         compiled = compile_macos_profile(policy)
