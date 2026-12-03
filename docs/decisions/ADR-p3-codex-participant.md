@@ -59,14 +59,44 @@ the owner reviews (CON-7).
    takes a response's name, that answer is dropped and counted; the call stays
    spent and journaled, and the service continues. The directory has its own
    entry budget, and exceeding it stops the service with a retained reason.
-   The channel does not bound bytes: the directory must sit under the
-   participant's storage limit, which the session core has to provide.
+   The channel does not bound bytes. The session core measures the
+   participant's work directory after the session and fails a session above
+   64 MiB; nothing prevents a participant from filling the disk while it runs.
    Participant and controller share a uid; confinement is by sandbox profile.
 
 5. **Worker capture is unchanged.** After the participant's process group is
    gone and credentials are scrubbed, `capture_generated_source` takes the
    worker bytes from the participant's work directory; their hash is the
    candidate that `prepare_chain` and `launch_chain` already bind.
+
+6. **The session core retains every session.**
+   `tools/p3_participant.run_participant` fixes the thread parameters (work
+   directory, model, approval policy, no dynamic tools), gives the front end
+   one prompt, and writes one private record. Invalid bindings are refused
+   before anything is created; after that every outcome is recorded, and only
+   an interrupt is raised again, after the record is written.
+
+   - The record says how the session stopped (`agent_done`, `token_budget`,
+     `wall_deadline`, `failure`, `interrupted`), and carries the evidence,
+     channel and tool-dispatch counts, the prompt and helper hashes, whether
+     the helper was still in place at the end, and the captured worker's hash.
+   - A session is `ok` only if the agent finished, a worker was captured and
+     nothing is listed under `problems` (channel failure, storage above the
+     bound, an unmeasurable work directory, an unretainable record).
+   - Spending the whole evidence call budget does not make a session not
+     `ok`: it is the participant's choice, like stopping early.
+   - A worker left behind by a budget-stopped session is still hashed, and
+     the session is still not `ok`.
+   - Ceilings above the draft's (400,000 tokens, 2.5 hours) are refused.
+   - The worker is read after the front end's process group is killed. A
+     descendant that left the group could still write; preventing that is the
+     confinement's job, not this code's.
+   - The core does not confine the front end or provision credentials; the
+     caller passes a wrapped command and a declared environment, and must not
+     put the arm in any path or identity.
+
+   Not tested offline: exhausting the tool-call ceiling, which needs provider
+   traffic through the relay.
 
 ## Consequences and limits
 
