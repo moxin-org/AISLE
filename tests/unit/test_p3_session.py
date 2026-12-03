@@ -272,3 +272,35 @@ def test_a_record_that_cannot_be_serialised_keeps_its_rows(tmp_path):
     assert record["stop"] == "failure" and record["participant"] is None
     assert [row["classification"] for row in record["chains"]] == ["success"] * 3
     assert record == json.loads((chosen["out"] / "session.json").read_text())
+
+
+def test_the_real_participant_core_fits_the_session_it_is_given(tmp_path):
+    """TRT-10: run_participant accepts the directories run_session hands it, end to end."""
+    import functools
+    import os
+
+    from p3_evidence import export_policy
+    from p3_participant import run_participant
+    from test_p3_evidence import run_fixture
+    from test_p3_participant import SERVER
+
+    bundle = tmp_path / "bundle"
+    export_policy(run_fixture(tmp_path), bundle)
+    script = tmp_path / "server.py"
+    script.write_text(SERVER)
+    bound = functools.partial(
+        run_participant,
+        argv=[sys.executable, "-I", str(script), "write"],
+        env={"PATH": os.defpath},
+        binding={"base_url": "http://127.0.0.1:9/v1", "requires_openai_auth": False},
+        prompt="Read the evidence with evidence.py and write worker.py.",
+        model="fixture-model",
+        token_ceiling=400,
+        wall_s=20,
+        tool_ceiling=8,
+        evidence_calls=8,
+    )
+    record, chosen = session(tmp_path, participant=bound, bundle=bundle, arm="history")
+    assert record["stop"] == "complete" and record["participant"]["ok"] is True
+    assert {c["source"] for c in chosen["chain"].calls} == {b"# answers [True, True]\n"}
+    assert (chosen["out"] / "private/participant.json").is_file()
