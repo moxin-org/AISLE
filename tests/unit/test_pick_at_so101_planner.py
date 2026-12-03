@@ -7,6 +7,7 @@ AISLE_SO101_NODE_SRC to a so-arm101-dora-node checkout with so_arm101_node.pick)
 from __future__ import annotations
 
 import json
+import os
 
 import numpy as np
 import pytest
@@ -14,9 +15,13 @@ import pytest
 from aisle.nodes import pick_at_so101_planner as pap
 from aisle.nodes.spec_so101_planner import NS, plan_steps
 
+pytestmark = pytest.mark.unit
+
 try:
     pap.import_pick()
 except ImportError:
+    if os.environ.get("AISLE_SO101_NODE_SRC"):
+        raise  # pointed at a checkout that does not import: a broken setup, not a skip
     pytest.skip("so_arm101_node.pick not importable", allow_module_level=True)
 
 # grasp-planner-topdown's grasp_pose for seed 0 of the SPEC planner's baseline rollout
@@ -148,3 +153,46 @@ def test_the_graph_env_selects_the_waypoint_source():
     assert isinstance(make_planner("so101_pick", lambda *_: None, **kwargs), pap.PickAtPlanner)
     with pytest.raises(ValueError, match="AISLE_PLANNER_WAYPOINTS='ik'"):
         make_planner("ik", lambda *_: None, **kwargs)
+
+
+def _answer_ok_until(planner, sent, step):
+    """Answer every request ok until ``step`` is the one pending."""
+    planner.on_turn()
+    while planner.queue[0] is not step:
+        verb = planner.queue[0].verb
+        data = {"blockers": []} if verb == pap.PLAN_VERB else {}
+        planner.on_response({"request_id": sent[-1]["request_id"], "ok": True, "code": "0",
+                             "data": data}, 1.0)  # fmt: skip
+        planner.on_turn()
+
+
+@pytest.mark.parametrize("code", ["NOT_REACHED", "PREEMPTED", "TRACKING_ERROR", "SOMETHING_NEW"])
+def test_a_failed_advance_aborts_before_the_gripper_closes(code):
+    """The dry run of the close checks limits and the floor, not that the advance arrived:
+    a move that does not answer ok ends the plan."""
+    sent: list = []
+    planner = make_planner(sent)
+    planner.on_grasp_pose(np.asarray(SEED0_POSE, dtype=np.float32), SEED0_META)
+    moves = [s for s in planner.queue if s.verb == pap.MOVE_VERB]
+    last_advance = [s for s in moves if s.stage == "advance"][-1]
+    _answer_ok_until(planner, sent, last_advance)
+    assert sent[-1]["verb"] == pap.MOVE_VERB and planner.queue[1].stage == "close"
+    line = planner.on_response(
+        {"request_id": sent[-1]["request_id"], "ok": False, "code": code, "msg": "stopped"}, 2.0
+    )
+    assert f"plan aborted at advance: {code}" in line
+    assert not planner.busy
+    before = len(sent)
+    planner.on_turn()
+    assert len(sent) == before  # no close, no dry run of it
+    assert all(r["params"].get("joints", {}).get("gripper") != 30.0 for r in sent)
+
+
+def test_a_failed_enable_aborts_the_plan():
+    sent: list = []
+    planner = make_planner(sent)
+    planner.on_grasp_pose(np.asarray(SEED0_POSE, dtype=np.float32), SEED0_META)
+    planner.on_turn()
+    line = respond(planner, sent, ok=False, code="HARDWARE_ERROR", msg="servo 3")
+    assert "plan aborted at enable: HARDWARE_ERROR" in line
+    assert not planner.busy and not planner.enabled

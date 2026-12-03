@@ -11,7 +11,10 @@ embodiment's physics profile as the SPEC planner derives them.
 
 Every waypoint is checked with ``plan_joint_state`` (the vendor node's dry run: limits,
 TCP floor) before its ``move_to_joint_state``; a refused dry run, or one with blockers,
-aborts the plan. Otherwise responses are handled as in spec-so101-planner.
+aborts the plan. So does any move (or the enable) that does not answer ok, whatever its
+code: unlike spec-so101-planner, which continues past NOT_REACHED, the next step here
+may close the gripper on an object the arm never reached, and its dry run checks limits
+and the floor, not that the previous move arrived.
 
 The vendor package must be importable: install it, or point ``AISLE_SO101_NODE_SRC`` at
 a so-arm101-dora-node checkout (as for spec-so101).
@@ -156,6 +159,11 @@ class PickAtPlanner(Planner):
         if self.pending is None or response.get("request_id") != self.pending:
             return None
         step = self.queue[0]
+        if step.verb != PLAN_VERB and not response.get("ok"):
+            self.pending, self.queue = None, []
+            code = str(response.get("code"))
+            self.log.append({"stage": step.stage, "code": code, "sim_s": round(sim_s, 2)})
+            return f"plan aborted at {step.stage}: {code} {(response.get('msg') or '')[:120]}"
         if step.verb == PLAN_VERB:
             blockers = (response.get("data") or {}).get("blockers")
             if not response.get("ok") or blockers:
