@@ -17,7 +17,7 @@ import socket
 import time
 from pathlib import Path
 
-from aisle.harness.p3_task_boundary import _identifier, _require
+from aisle.harness.p3_task_boundary import _identifier, _require, write_once
 
 MAX_FRAME = 32768
 # Startup (graph launch, simulator build, first reset) has its own bound. The
@@ -379,7 +379,10 @@ def load_config(path, digest):
             and Path(value).resolve() == Path(value),
             "host paths must be canonical and absolute",
         )
-    _require(not Path(config["output"]).exists(), "host output already exists")
+    _require(
+        not Path(config["output"]).exists() and not Path(config["output"] + ".partial").exists(),
+        "host output already exists",
+    )
     return config
 
 
@@ -423,8 +426,7 @@ def run_host(path, digest, *, raw_node_factory=None, close_grace_s=CLOSE_GRACE_S
     except Exception as exc:
         result["error"] = str(exc)
     finally:
-        with Path(config["output"]).open("x") as stream:
-            stream.write(json.dumps(result, allow_nan=False) + "\n")
+        write_once(config["output"], json.dumps(result, allow_nan=False) + "\n")
     return result
 
 

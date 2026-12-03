@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 from pathlib import Path
 
@@ -29,6 +30,25 @@ def _identifier(value):
 
 def _json(value):
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")) + "\n"
+
+
+def write_once(path, text):
+    """Retain a receipt whole or not at all; refuse to replace an existing one.
+
+    A writer killed part-way leaves only '<name>.partial', so the receipt itself
+    is either complete or absent and can never be read truncated. A refused or
+    failed write removes its own partial. Needs a filesystem with hard links.
+    """
+    path = Path(path)
+    partial = path.with_name(path.name + ".partial")
+    with partial.open("x") as stream:
+        try:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.link(partial, path)
+        finally:
+            partial.unlink()
 
 
 class TaskBoundary:
@@ -424,7 +444,8 @@ class TaskSession:
         if error is None and not self.exhausted:
             error = "worker ended before task input exhaustion"
         self.log.close()
-        (self.output / "summary.json").write_text(
+        write_once(
+            self.output / "summary.json",
             _json(
                 dict(
                     ok=error is None,
@@ -439,7 +460,7 @@ class TaskSession:
                     provider_calls=0,
                     guard_traversal_verified=False,
                 )
-            )
+            ),
         )
         if exc is None and error:
             raise ValueError(error)

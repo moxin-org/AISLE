@@ -79,8 +79,28 @@ confined worker's `result.json`. The supervisor's `client.returncode` is the
 worker exit the outcome judges. A receipt that was never written (a killed
 host or worker) is a retained `infrastructure_exclusion` with
 `receipt missing`; it cannot hide a private physical failure. A corrupt
-receipt, or one for another candidate, is refused rather than counted. The
-receipts are not written atomically, so a process killed in the middle of
-writing leaves a truncated file; that is refused for investigation, not
-classified as an exclusion.
+receipt, or one for another candidate, is refused rather than counted.
+
+All three receipts are written whole or not at all (`write_once`): the bytes
+go to `<name>.partial`, are synced, and are then linked to the final name,
+which also refuses to replace a receipt that already exists. A process killed
+while writing therefore leaves only the partial file, and the chain closes as
+`receipt missing`. The filesystem must support hard links; where it does not,
+every receipt write fails and every chain closes as `receipt missing`.
+
+## Reset and goal change during active motion
+
+Both are covered through the shipped path (`run_host`, the transport, the
+socket, `TaskLink`, `TaskSession`), in `tests/unit/test_p3_host_faults.py`
+with a scripted node and in `tests/accept/test_p3_dora_host_faults.py` over an
+actual Dora graph with no simulator:
+
+- A reset while a motion is outstanding starts a new epoch with no active
+  motion. The old motion's `plan_done`, arriving afterwards, is not surfaced.
+- A new goal while a motion is outstanding is accepted and can be confirmed,
+  but its motion request is refused until the previous motion returns. The
+  graph receives feedback phase `waiting_previous` in between; the worker sees
+  only the refusal and the still-active previous motion in its state.
+
+Neither case says anything about what the robot physically did.
 

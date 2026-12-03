@@ -852,7 +852,7 @@ class _RawNode:
         yield from self.late
 
     def send_output(self, topic, value, metadata):
-        self.sent.append(topic)
+        self.sent.append((topic, value.to_pylist(), metadata))
 
 
 def _run_host_thread(monkeypatch, path, digest, raw, *, grace=5.0):
@@ -874,11 +874,11 @@ def _run_host_thread(monkeypatch, path, digest, raw, *, grace=5.0):
     return thread, results
 
 
-def _turn(turn, inputs=()):
-    """One coordinator turn at one simulated second per turn, with its task inputs."""
+def _turn(turn, inputs=(), *, step_ns=1_000_000_000):
+    """One coordinator turn with its task inputs; a one-second step also yields a tick."""
     import pyarrow as pa
 
-    stamp = dict(turn_epoch=7, turn_id=turn, sim_time_ns=turn * 1_000_000_000, env_id=0)
+    stamp = dict(turn_epoch=7, turn_id=turn, sim_time_ns=turn * step_ns, env_id=0)
     rows = [
         dict(type="INPUT", id=topic, value=value, metadata=dict(stamp, seq=turn + 1, **extra))
         for topic, value, extra in inputs
