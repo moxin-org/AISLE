@@ -98,6 +98,32 @@ the owner reviews (CON-7).
    Not tested offline: exhausting the tool-call ceiling, which needs provider
    traffic through the relay.
 
+7. **One session is participant, then the captured worker on every held-out
+   seed.** `tools/p3_session.run_session` takes the participant and the chain
+   launcher as arguments, so the mock participant and a real front end run
+   the same sequence. It applies no acceptance rule; the analyzer is not
+   frozen.
+
+   - Each seed is one chain, attempted at most once and never replaced, and
+     every seed ends with exactly one row (an outcome, `not_closed` or
+     `not_run`).
+   - A chain's outcome never stops the session, whatever the worker did.
+     Skipping the remaining seeds because a candidate failed would leave the
+     arms with different numbers of scored chains. Only a launcher that
+     raises, or returns no outcome, halts the session.
+   - One wall budget of at most 2.5 hours covers the participant and all
+     chains. A chain is not started unless its whole envelope (four phases
+     plus 60 seconds of overhead, 990 seconds by default) still fits.
+   - Before any chain, the worker is read again and must hash to what the
+     participant record captured, or nothing runs.
+   - A failed or budget-stopped participant runs no chain; the session is
+     retained with every seed `not_run`.
+   - Chain directories and identities are numbered by position. The caller
+     must not put the arm in the output directory or the session identity.
+
+   This is the one-shot shape. Development chains during the participant's
+   session (the draft's 40 development verdict records) are not built.
+
 ## Consequences and limits
 
 - Conformance profiles are keyed to the typed/monolithic arms and qualified
