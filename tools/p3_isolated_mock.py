@@ -23,6 +23,7 @@ from p3_evidence import digest
 from p3_mock_session import EvidenceSession, encoded, write
 
 from aisle.harness.matched_runtime import capture_runtime, verify_runtime, worker_interpreter
+from aisle.harness.p3_task_boundary import write_once
 from aisle.harness.treatment_ambient import build_declared_environment, spawn_isolated_process
 from aisle.harness.treatment_confinement import (
     MacOSPolicy,
@@ -206,7 +207,7 @@ def supervise_client(process, session, output, *, timeout_s, startup_timeout_s=0
                 stream.close()
         result.update(returncode=process.returncode, elapsed_s=time.monotonic() - started)
         if created:
-            write(output / "result.json", result)
+            write_once(output / "result.json", encoded(result))
     return result
 
 
@@ -385,7 +386,7 @@ def launch_client(
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
         result["error"] = str(exc)
     finally:
-        write(controller / "result.json", result)
+        write_once(controller / "result.json", encoded(result))
     return result
 
 
