@@ -1,6 +1,12 @@
 # ADR-69 — An exclusive relay transport: reserve the relay port on every host address
 
-Status: PROPOSED — owner review required (confinement class, TRT-5). Revisits
+Status: ACCEPTED for exploratory pilot sessions only — owner decision of
+2026-12-03 (confinement class, TRT-5), limited to the host and macOS version
+measured here (macOS 27.2). Accepted with the limit named in decision 4: an
+address added during a session is detected within the polling interval, not
+prevented, so a quiescent network stays an attested precondition. A
+confirmatory run, another host or another macOS version needs a new review.
+Revisits
 the `loopback` refusal recorded in #589. Answers the TRT gate blocker named
 in the `cse-causal-study-pilot-v13` registration and on #347.
 
