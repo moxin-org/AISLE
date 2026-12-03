@@ -39,7 +39,7 @@ def evidence(tmp_path):
     return bundle
 
 
-def run_child(tmp_path, evidence, source, *, arm="trace", timeout=0.8, calls=10):
+def run_child(tmp_path, evidence, source, *, arm="trace", timeout=0.8, calls=10, **bounds):
     from p3_isolated_mock import supervise_client
 
     with EvidenceSession(
@@ -58,7 +58,9 @@ def run_child(tmp_path, evidence, source, *, arm="trace", timeout=0.8, calls=10)
                 stderr=stderr,
                 start_new_session=True,
             )
-            result = supervise_client(process, session, tmp_path / "rpc", timeout_s=timeout)
+            result = supervise_client(
+                process, session, tmp_path / "rpc", timeout_s=timeout, **bounds
+            )
     assert process.poll() is not None
     assert json.loads((tmp_path / "rpc/result.json").read_text()) == result
     return result
@@ -276,3 +278,56 @@ def test_worker_descendants_do_not_survive_the_supervisor(tmp_path, evidence):
         os.kill(pid, 9)
         pytest.fail("grandchild survived worker supervision")
     assert result["returncode"] == 0
+
+
+def test_worker_wall_bound_is_startup_plus_active(tmp_path, evidence):
+    """TRT-10: time blocked on simulator startup is not charged to the worker's active bound."""
+    slow = "import time;time.sleep(0.6);finish()"
+    result = run_child(tmp_path, evidence, slow, timeout=0.2, startup_timeout_s=2)
+    assert result["ok"], result
+
+
+def test_worker_startup_allowance_is_bounded_too(tmp_path, evidence):
+    """TRT-10, CON-5: a silent worker is killed at startup plus active, not left to finish."""
+    result = run_child(
+        tmp_path, evidence, "import time;time.sleep(30)", timeout=0.5, startup_timeout_s=0.5
+    )
+    assert not result["ok"] and result["returncode"] == -9
+    assert 1.0 <= result["elapsed_s"] < 15
+
+
+class _Ready:
+    """A task service whose first `next` already carries an event."""
+
+    def call(self, request):
+        return dict(ok=True, event=dict(kind="reset"))
+
+
+def test_unused_startup_allowance_is_withdrawn_at_the_first_task_event(tmp_path):
+    """TRT-10: after its first event a silent worker has only the active bound left."""
+    from p3_isolated_mock import supervise_client
+
+    source = (
+        "exchange({'kind':'call','request':{'operation':'next','arguments':{}}})\n"
+        "import time;time.sleep(60)\n"
+    )
+    with (tmp_path / "stderr").open("wb") as stderr:
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-S", "-c", CLIENT + source],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+            start_new_session=True,
+        )
+        result = supervise_client(
+            process, _Ready(), tmp_path / "rpc", timeout_s=1, startup_timeout_s=40
+        )
+    assert not result["ok"] and result["returncode"] == -9
+    assert result["elapsed_s"] < 30, "the 40 s startup allowance ended with the first event"
+
+
+@pytest.mark.parametrize("value", [-1, 601, True, float("nan"), "5"])
+def test_worker_refuses_an_invalid_startup_bound(tmp_path, evidence, value):
+    """CON-5: the startup allowance is validated and capped like the active bound."""
+    result = run_child(tmp_path, evidence, "finish()", startup_timeout_s=value)
+    assert not result["ok"] and "startup" in result["error"]

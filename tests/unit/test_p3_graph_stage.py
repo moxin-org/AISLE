@@ -18,12 +18,13 @@ ROOT = Path(__file__).resolve().parents[2]
 def config(tmp_path):
     path = tmp_path / "host.json"
     value = dict(
-        version=1,
+        version=2,
         session_id="stage-fixture",
         source_sha256="a" * 64,
         token="b" * 64,
         socket="/private/tmp/p3-stage-fixture-s",
         timeout_s=30,
+        startup_timeout_s=30,
         turn_epoch=7,
         source_hashes=source_hashes(),
         output=str(tmp_path / "host-result.json"),

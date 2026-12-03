@@ -47,22 +47,17 @@ Interpretations chosen (CON-15):
 - Without capture evidence the guard-traversal summary is
   `guard_traversal_verified: false` with the reason; closing does not fail.
 
-## Open problem for the owner: deadlines do not fit a real chain
+## Deadlines
 
-The host timeout and the controller link timeout are each capped at 300
-seconds, and each clock starts when its process starts. The Genesis build
-budget alone is 420 seconds. As written, a chain with real physics would
-exhaust both deadlines before the first task turn.
-
-This is not changed here. Raising a cap, or starting the clocks after the
-simulator is ready, changes the session envelope, which is unset (#646) and is
-the owner's to approve (#644: "reconcile component deadlines with the final
-approved session envelope rather than silently extending budgets").
+The deadline problem first recorded here (300 second caps against a 420 second
+Genesis build) was decided by the owner on 2026-12-03 and is implemented in
+ADR-p3-chain-deadlines: `prepare_chain` takes a separate `startup_timeout_s`,
+and the active clock starts at the first task event.
 
 ## Not done
 
 - Starting the graph and worker (`dora run`, `TaskLink.accept`,
-  `launch_client`), waiting, and reaping. It needs the deadline decision above
-  and is the step that would touch a simulator.
+  `launch_client`), waiting, and reaping. It is the step that would touch a
+  simulator.
 - A rollout-style `manifest.json` for the run directory, which `export_policy`
   requires before a policy bundle can be exported from a chain.
