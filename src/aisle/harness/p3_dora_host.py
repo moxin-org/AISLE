@@ -20,6 +20,13 @@ from pathlib import Path
 from aisle.harness.p3_task_boundary import _identifier, _require
 
 MAX_FRAME = 32768
+# Startup (graph launch, simulator build, first reset) has its own bound. The
+# active bound starts only when the first task event exists (ADR-p3-chain-deadlines).
+MAX_STARTUP_S = 600
+MAX_ACTIVE_S = 300
+# The controller owns both deadlines. The host waits this much longer on each, so a
+# controller that timed out can still deliver its close and get it acknowledged.
+CLOSE_GRACE_S = 5.0
 
 
 def _object(pairs):
@@ -43,16 +50,31 @@ def _digest(value):
 
 def _timeout(value):
     _require(
-        type(value) in (int, float) and math.isfinite(value) and 0 < value <= 300,
+        type(value) in (int, float) and math.isfinite(value) and 0 < value <= MAX_ACTIVE_S,
         "host timeout must be in (0, 300]",
     )
 
 
+def _startup(value):
+    _require(
+        type(value) in (int, float) and math.isfinite(value) and 0 < value <= MAX_STARTUP_S,
+        "host startup bound must be in (0, 600]",
+    )
+
+
 class Channel:
-    """One absolute controller deadline covers all socket reads and writes."""
+    """One absolute deadline at a time covers all socket reads and writes."""
 
     def __init__(self, sock, *, deadline, clock=time.monotonic):
         self.sock, self.deadline, self.clock = sock, deadline, clock
+
+    def start_active(self, timeout_s):
+        """Replace the startup deadline with the active one, counted from now.
+
+        A startup deadline that already lapsed is not renewed.
+        """
+        self._remaining()
+        self.deadline = self.clock() + timeout_s
 
     def _remaining(self):
         remaining = self.deadline - self.clock()
@@ -85,8 +107,9 @@ class Channel:
 class TaskLink:
     """Controller-side TaskSession transport; neither endpoint nor token reaches the worker."""
 
-    def __init__(self, path, *, session_id, source_sha256, token, timeout_s):
+    def __init__(self, path, *, session_id, source_sha256, token, timeout_s, startup_timeout_s):
         _timeout(timeout_s)
+        _startup(startup_timeout_s)
         _require(
             _identifier(session_id) and _digest(source_sha256) and _digest(token),
             "invalid host binding",
@@ -100,7 +123,9 @@ class TaskLink:
         self.binding = dict(
             version=1, session_id=session_id, source_sha256=source_sha256, token=token
         )
-        self.deadline = time.monotonic() + timeout_s
+        # Until the first task event the link is in startup; `ready` flips once.
+        self.timeout_s, self.ready = timeout_s, False
+        self.deadline = time.monotonic() + startup_timeout_s
         self.closed, self.channel, self.peer, self.calls = False, None, None, 0
         self.abandoned = False
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -158,6 +183,10 @@ class TaskLink:
                     event is None or isinstance(event, list) and len(event) == 3,
                     "invalid host task event",
                 )
+                if event is not None and not self.ready:
+                    self.ready = True
+                    self.channel.start_active(self.timeout_s)
+                    self.deadline = self.channel.deadline
             else:
                 _require(response == {"ok": True}, "invalid host send reply")
             return response
@@ -190,7 +219,8 @@ class TaskLink:
         acknowledged = False
         try:
             _require(
-                type(timeout_s) in (int, float) and 0 < timeout_s <= 5, "invalid shutdown bound"
+                type(timeout_s) in (int, float) and 0 < timeout_s <= CLOSE_GRACE_S,
+                "invalid shutdown bound",
             )
             if not self.closed and self.channel is not None and _identifier(reason):
                 channel = Channel(self.peer, deadline=time.monotonic() + timeout_s)
@@ -231,9 +261,14 @@ class TaskLink:
             self.shutdown(reason if exc_type is None else "controller-failure", timeout_s=2.0)
 
 
-def serve(channel, transport, *, session_id, source_sha256, token):
-    """Trusted host dispatch only; a blocked callback is bounded by the controller's channel."""
+def serve(channel, transport, *, session_id, source_sha256, token, active_timeout_s):
+    """Trusted host dispatch only; a blocked callback is bounded by the controller's channel.
+
+    The channel starts on its startup deadline and moves to the active one when the
+    first task event exists.
+    """
     channel.send(dict(version=1, session_id=session_id, source_sha256=source_sha256, token=token))
+    ready = False
     for index in range(2048):
         request = channel.receive()
         if request == {"operation": "next"}:
@@ -251,6 +286,9 @@ def serve(channel, transport, *, session_id, source_sha256, token):
                     discarded_after_cleanup=transport.discarded_after_cleanup,
                     physical_completion="unknown",
                 )
+            if not ready:
+                channel.start_active(active_timeout_s)
+                ready = True
             channel.send(dict(ok=True, event=event))
         elif (
             set(request) == {"operation", "topic", "payload", "metadata"}
@@ -314,6 +352,7 @@ def load_config(path, digest):
             "token",
             "socket",
             "timeout_s",
+            "startup_timeout_s",
             "turn_epoch",
             "source_hashes",
             "output",
@@ -322,13 +361,14 @@ def load_config(path, digest):
     )
     _require(
         type(config["version"]) is int
-        and config["version"] == 1
+        and config["version"] == 2
         and _identifier(config["session_id"])
         and _digest(config["source_sha256"])
         and _digest(config["token"]),
         "invalid host config binding",
     )
     _timeout(config["timeout_s"])
+    _startup(config["startup_timeout_s"])
     _require(type(config["turn_epoch"]) is int and config["turn_epoch"] >= 0, "invalid host epoch")
     _require(config["source_hashes"] == source_hashes(), "host source drift")
     for name in ("socket", "output"):
@@ -343,7 +383,7 @@ def load_config(path, digest):
     return config
 
 
-def run_host(path, digest, *, raw_node_factory=None):
+def run_host(path, digest, *, raw_node_factory=None, close_grace_s=CLOSE_GRACE_S):
     config = load_config(path, digest)
     result = dict(
         ok=False,
@@ -364,17 +404,22 @@ def run_host(path, digest, *, raw_node_factory=None):
 
             raw_node_factory = DoraNode
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(config["timeout_s"])
+            sock.settimeout(config["startup_timeout_s"])
             sock.connect(config["socket"])
-            channel = Channel(sock, deadline=time.monotonic() + config["timeout_s"])
+            startup = config["startup_timeout_s"] + close_grace_s
+            channel = Channel(sock, deadline=time.monotonic() + startup)
             transport = DoraTaskTransport(Node(raw_node_factory()), turn_epoch=config["turn_epoch"])
             receipt = serve(
                 channel,
                 transport,
+                active_timeout_s=config["timeout_s"] + close_grace_s,
                 **{k: config[k] for k in ("session_id", "source_sha256", "token")},
             )
             _require(load_config(path, digest) == config, "host config drift")
             result.update(receipt)
+    except TimeoutError:
+        # a bare socket timeout carries no usable text
+        result["error"] = "P3 host channel deadline exhausted"
     except Exception as exc:
         result["error"] = str(exc)
     finally:

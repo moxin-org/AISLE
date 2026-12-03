@@ -25,7 +25,7 @@ import yaml
 
 from aisle.harness.execution_capture import verify_capture
 from aisle.harness.p3_chain_outcome import PHASES, chain_outcome, load_chain
-from aisle.harness.p3_dora_host import source_hashes
+from aisle.harness.p3_dora_host import _startup, _timeout, source_hashes
 from aisle.harness.p3_graph_stage import stage_graph, verify_stage
 from aisle.harness.p3_guard_traversal import guard_traversal
 from aisle.harness.p3_task_boundary import _identifier, _require
@@ -91,6 +91,7 @@ def prepare_chain(
     session_id,
     candidate_sha256,
     timeout_s,
+    startup_timeout_s,
     turn_epoch,
     token_factory=secrets.token_hex,
 ):
@@ -100,10 +101,8 @@ def prepare_chain(
         type(candidate_sha256) is str and re.fullmatch("[0-9a-f]{64}", candidate_sha256),
         "invalid candidate identity",
     )
-    _require(
-        type(timeout_s) in (int, float) and math.isfinite(timeout_s) and 0 < timeout_s <= 300,
-        "host timeout must be in (0, 300]",
-    )
+    _timeout(timeout_s)
+    _startup(startup_timeout_s)
     _require(type(turn_epoch) is int and turn_epoch >= 0, "invalid turn epoch")
     root, work, socket_dir = (Path(p).absolute() for p in (root, work, socket_dir))
     _require(
@@ -132,12 +131,13 @@ def prepare_chain(
             directory.mkdir(mode=0o700)
         raw = json.dumps(
             dict(
-                version=1,
+                version=2,
                 session_id=session_id,
                 source_sha256=candidate_sha256,
                 token=token,
                 socket=str(socket),
                 timeout_s=timeout_s,
+                startup_timeout_s=startup_timeout_s,
                 turn_epoch=turn_epoch,
                 source_hashes=source_hashes(),
                 output=str(controller / "host-result.json"),
@@ -202,6 +202,7 @@ def prepare_chain(
         reap_patterns=patterns,
         hidden_roots=[str(work), str(socket_dir)],
         timeout_s=timeout_s,
+        startup_timeout_s=startup_timeout_s,
         turn_epoch=turn_epoch,
         launched=False,
         runtime_admitted=False,

@@ -92,6 +92,7 @@ def test_controller_link_authenticates_session_and_delegates_fixed_calls(short_p
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.8,
+        startup_timeout_s=0.8,
     ) as link:
         errors = []
 
@@ -106,6 +107,7 @@ def test_controller_link_authenticates_session_and_delegates_fixed_calls(short_p
                         session_id="fixture",
                         source_sha256="a" * 64,
                         token="b" * 64,
+                        active_timeout_s=30,
                     )
             except BaseException as exc:
                 errors.append(exc)
@@ -146,6 +148,7 @@ def test_wrong_host_binding_is_fatal(short_path, field, value):
             source_sha256="a" * 64,
             token="b" * 64,
             timeout_s=0.4,
+            startup_timeout_s=0.4,
         ) as link,
         socket.socket(socket.AF_UNIX) as peer,
     ):
@@ -177,7 +180,14 @@ def test_host_refuses_undeclared_operation_without_dispatch():
             return {"operation": "reset", "payload": [300, 0]}
 
     with pytest.raises(ValueError, match="operation"):
-        serve(Channel(), object(), session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+        serve(
+            Channel(),
+            object(),
+            session_id="fixture",
+            source_sha256="a" * 64,
+            token="b" * 64,
+            active_timeout_s=30,
+        )
 
 
 def test_host_config_hash_and_source_drift_prevent_attachment(tmp_path, monkeypatch):
@@ -189,13 +199,14 @@ def test_host_config_hash_and_source_drift_prevent_attachment(tmp_path, monkeypa
     with pytest.raises(ValueError, match="hash"):
         load_config(path, "a" * 64)
     config = dict(
-        version=1,
+        version=2,
         session_id="fixture",
         source_sha256="a" * 64,
         token="b" * 64,
         socket=str(tmp_path / "s"),
         output=str(tmp_path / "output.json"),
         timeout_s=1,
+        startup_timeout_s=1,
         turn_epoch=7,
         source_hashes=source_hashes(),
     )
@@ -228,6 +239,7 @@ def test_malformed_host_reply_permanently_closes_link(short_path, reply):
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.5,
+        startup_timeout_s=0.5,
     ) as link:
         link.channel = SimpleNamespace(send=lambda value: None, receive=lambda: reply)
         with pytest.raises(ValueError):
@@ -245,6 +257,10 @@ def test_malformed_host_reply_permanently_closes_link(short_path, reply):
         ("token", ""),
         ("timeout_s", 301),
         ("timeout_s", True),
+        ("startup_timeout_s", 601),
+        ("startup_timeout_s", 0),
+        ("startup_timeout_s", True),
+        ("version", 1),
         ("turn_epoch", True),
         ("socket", "relative"),
         ("output", "relative"),
@@ -255,11 +271,12 @@ def test_config_component_mutation_refuses_before_node_attachment(tmp_path, fiel
     from aisle.harness.p3_dora_host import load_config, run_host, source_hashes
 
     config = dict(
-        version=1,
+        version=2,
         session_id="fixture",
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=1,
+        startup_timeout_s=1,
         turn_epoch=7,
         socket=str(tmp_path / "s"),
         output=str(tmp_path / "out"),
@@ -301,6 +318,9 @@ class _Scripted:
     def receive(self):
         return self.requests.pop(0)
 
+    def start_active(self, timeout_s):
+        pass
+
 
 class _Ended:
     termination, discarded_after_cleanup = "cleanup_acknowledged", 2
@@ -314,7 +334,14 @@ def test_exhausted_host_receipt_reports_termination_and_unknown_physical_outcome
     from aisle.harness.p3_dora_host import serve
 
     channel = _Scripted([{"operation": "next"}])
-    receipt = serve(channel, _Ended(), session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+    receipt = serve(
+        channel,
+        _Ended(),
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        active_timeout_s=30,
+    )
     assert receipt == dict(
         ok=True,
         calls=1,
@@ -332,7 +359,12 @@ def test_controller_close_is_acknowledged_and_retained_as_a_failure():
 
     channel, transport = _Scripted([{"operation": "close", "reason": "worker-timeout"}]), _Ended()
     receipt = serve(
-        channel, transport, session_id="fixture", source_sha256="a" * 64, token="b" * 64
+        channel,
+        transport,
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        active_timeout_s=30,
     )
     assert transport.closed is True
     assert receipt == dict(
@@ -353,7 +385,14 @@ def test_controller_close_requires_a_bounded_reason(reason):
 
     channel = _Scripted([{"operation": "close", "reason": reason}])
     with pytest.raises(ValueError, match="operation"):
-        serve(channel, object(), session_id="fixture", source_sha256="a" * 64, token="b" * 64)
+        serve(
+            channel,
+            object(),
+            session_id="fixture",
+            source_sha256="a" * 64,
+            token="b" * 64,
+            active_timeout_s=30,
+        )
 
 
 def test_link_shutdown_delivers_the_close_and_permanently_closes(short_path):
@@ -367,6 +406,7 @@ def test_link_shutdown_delivers_the_close_and_permanently_closes(short_path):
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.8,
+        startup_timeout_s=0.8,
     ) as link:
 
         def host():
@@ -380,6 +420,7 @@ def test_link_shutdown_delivers_the_close_and_permanently_closes(short_path):
                         session_id="fixture",
                         source_sha256="a" * 64,
                         token="b" * 64,
+                        active_timeout_s=30,
                     )
                 )
 
@@ -407,6 +448,7 @@ def test_link_shutdown_of_a_dead_host_reports_no_acknowledgement(short_path):
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.8,
+        startup_timeout_s=0.8,
     ) as link:
         with socket.socket(socket.AF_UNIX) as sock:
             sock.connect(str(link.path))
@@ -446,6 +488,7 @@ def _host_thread(link, transport, receipts, *, deadline_s=3.0):
                         session_id="fixture",
                         source_sha256="a" * 64,
                         token="b" * 64,
+                        active_timeout_s=30,
                     )
                 )
             except (OSError, ValueError) as exc:
@@ -467,6 +510,7 @@ def test_link_timeout_ends_calls_but_still_delivers_the_controller_close(short_p
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.5,
+        startup_timeout_s=0.5,
     ) as link:
         thread = _host_thread(link, _Slow(1.2), receipts)
         link.accept()
@@ -496,6 +540,7 @@ def test_link_shutdown_after_timeout_is_bounded_when_the_host_stays_blocked(shor
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.2,
+        startup_timeout_s=0.2,
     ) as link:
         thread = _host_thread(link, _Slow(1.5), receipts, deadline_s=1.0)
         link.accept()
@@ -518,6 +563,7 @@ def test_attachment_times_out_without_a_peer_and_removes_the_socket(short_path):
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.2,
+        startup_timeout_s=0.2,
     )
     with pytest.raises(TimeoutError):
         link.accept()
@@ -532,7 +578,12 @@ def test_a_second_attachment_is_refused(short_path):
 
     receipts = []
     with TaskLink(
-        short_path / "s", session_id="fixture", source_sha256="a" * 64, token="b" * 64, timeout_s=2
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=2,
+        startup_timeout_s=2,
     ) as link:
         thread = _host_thread(link, _Ended(), receipts)
         link.accept()
@@ -555,6 +606,7 @@ def test_leaving_an_open_link_tells_a_live_host_why(short_path, fail, reason):
             source_sha256="a" * 64,
             token="b" * 64,
             timeout_s=2,
+            startup_timeout_s=2,
         ) as link:
             thread = _host_thread(link, _Ended(), receipts)
             link.accept()
@@ -578,6 +630,7 @@ def test_leaving_a_timed_out_link_reports_the_timeout_to_the_host(short_path):
         source_sha256="a" * 64,
         token="b" * 64,
         timeout_s=0.5,
+        startup_timeout_s=0.5,
     ) as link:
         thread = _host_thread(link, _Slow(1.2), receipts)
         link.accept()
@@ -585,3 +638,330 @@ def test_leaving_a_timed_out_link_reports_the_timeout_to_the_host(short_path):
             link.next_event()
     thread.join(3)
     assert receipts[0]["reason"] == "controller-timeout"
+
+
+class _Gated:
+    """A host transport whose every event waits for the test to release it."""
+
+    termination, discarded_after_cleanup, closed = "open", 0, False
+
+    def __init__(self):
+        self.gate = threading.Semaphore(0)
+
+    def next_event(self):
+        self.gate.acquire(timeout=10)
+        return ["human_msg", "x", {"t": 1}]
+
+
+def _host(link, transport, receipts, *, startup_s, active_s):
+    from aisle.harness.p3_dora_host import Channel, serve
+
+    def host():
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(str(link.path))
+            channel = Channel(sock, deadline=time.monotonic() + startup_s)
+            try:
+                receipts.append(
+                    serve(
+                        channel,
+                        transport,
+                        session_id="fixture",
+                        source_sha256="a" * 64,
+                        token="b" * 64,
+                        active_timeout_s=active_s,
+                    )
+                )
+            except (OSError, ValueError) as exc:
+                receipts.append(dict(host_error=type(exc).__name__))
+
+    thread = threading.Thread(target=host)
+    thread.start()
+    return thread
+
+
+def _link(short_path, **bounds):
+    from aisle.harness.p3_dora_host import TaskLink
+
+    return TaskLink(
+        short_path / "s", session_id="fixture", source_sha256="a" * 64, token="b" * 64, **bounds
+    )
+
+
+def test_active_clock_starts_at_the_first_task_event_not_at_construction(short_path):
+    """TRT-10, CON-5: startup has its own bound; the active bound counts from the first event."""
+    receipts, transport = [], _Gated()
+    with _link(short_path, timeout_s=1, startup_timeout_s=30) as link:
+        built = time.monotonic()
+        thread = _host(link, transport, receipts, startup_s=30, active_s=20)
+        link.accept()
+        assert link.ready is False and link.deadline - built >= 29
+        time.sleep(1.2)  # longer than the active bound, still inside startup
+        transport.gate.release()
+        assert link.next_event() == ("human_msg", "x", {"t": 1})
+        assert link.ready is True
+        active = link.deadline
+        assert 0 < active - time.monotonic() <= 1, "the deadline is now the active bound"
+        # the next event is never released: the active bound, not startup, ends the call
+        started = time.monotonic()
+        with pytest.raises(TimeoutError):
+            link.next_event()
+        assert time.monotonic() - started < 5 and link.deadline == active
+        transport.gate.release()
+        assert link.shutdown("worker-timeout") is True
+        thread.join(5)
+    assert receipts[0]["termination"] == "controller_closed"
+    assert receipts[0]["reason"] == "worker-timeout"
+
+
+def test_startup_bound_ends_a_chain_whose_first_event_never_arrives(short_path):
+    """TRT-10: a simulator that never becomes ready is bounded by startup, not by the active cap."""
+    receipts, transport = [], _Gated()
+    with _link(short_path, timeout_s=60, startup_timeout_s=1.5) as link:
+        thread = _host(link, transport, receipts, startup_s=30, active_s=60)
+        link.accept()
+        started = time.monotonic()
+        with pytest.raises(TimeoutError):
+            link.next_event()
+        assert time.monotonic() - started < 10 and link.ready is False
+        transport.gate.release()
+        assert link.shutdown("startup-timeout") is True
+        thread.join(5)
+    assert receipts[0]["termination"] == "controller_closed"
+    assert receipts[0]["reason"] == "startup-timeout"
+
+
+def test_a_lapsed_startup_deadline_is_not_renewed_by_a_late_first_event():
+    """TRT-10: the active clock cannot start after startup has already run out."""
+    from aisle.harness.p3_dora_host import Channel
+
+    now = [100.0]
+    left, right = socket.socketpair()
+    try:
+        channel = Channel(left, deadline=110.0, clock=lambda: now[0])
+        now[0] = 111.0
+        with pytest.raises(TimeoutError):
+            channel.start_active(300)
+        assert channel.deadline == 110.0
+        now[0] = 105.0
+        channel.start_active(300)
+        assert channel.deadline == 405.0
+    finally:
+        left.close()
+        right.close()
+
+
+class _Clocked(_Scripted):
+    """Scripted channel that records when the host moves to the active deadline."""
+
+    def __init__(self, requests):
+        super().__init__(requests)
+        self.active = []
+
+    def start_active(self, timeout_s):
+        self.active.append((timeout_s, len(self.sent)))
+
+
+class _Events:
+    termination, discarded_after_cleanup, closed = "open", 0, False
+
+    def next_event(self):
+        return ["tick", None, {}]
+
+
+def test_host_moves_to_its_active_deadline_once_before_the_first_event_reply():
+    """TRT-10: the host's active bound starts when the first task event exists, exactly once."""
+    from aisle.harness.p3_dora_host import serve
+
+    requests = [{"operation": "next"}] * 3 + [{"operation": "close", "reason": "done"}]
+    channel = _Clocked(requests)
+    serve(
+        channel,
+        _Events(),
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        active_timeout_s=42,
+    )
+    # one hello frame had been sent; the first event reply had not
+    assert channel.active == [(42, 1)]
+
+
+def test_host_that_ends_before_any_event_never_starts_the_active_clock():
+    """TRT-10: exhaustion during startup leaves the startup deadline in force."""
+    from aisle.harness.p3_dora_host import serve
+
+    channel = _Clocked([{"operation": "next"}])
+    serve(
+        channel,
+        _Ended(),
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        active_timeout_s=42,
+    )
+    assert channel.active == []
+
+
+@pytest.mark.parametrize("value", [0, 601, True, float("inf"), "5", None])
+def test_link_refuses_an_invalid_startup_bound(short_path, value):
+    """CON-5: the startup bound is explicit and capped; it is never defaulted."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    with pytest.raises(ValueError, match="startup"):
+        TaskLink(
+            short_path / "s",
+            session_id="fixture",
+            source_sha256="a" * 64,
+            token="b" * 64,
+            timeout_s=1,
+            startup_timeout_s=value,
+        )
+    assert not (short_path / "s").exists()
+
+
+def _host_config(tmp_path, short_path, **changes):
+    from aisle.harness.p3_dora_host import source_hashes
+
+    config = dict(
+        version=2,
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        socket=str(short_path / "s"),
+        output=str(tmp_path / "host-result.json"),
+        timeout_s=0.4,
+        startup_timeout_s=3,
+        turn_epoch=7,
+        source_hashes=source_hashes(),
+    )
+    raw = json.dumps({**config, **changes}).encode()
+    path = tmp_path / "host-config.json"
+    path.write_bytes(raw)
+    return path, hashlib.sha256(raw).hexdigest()
+
+
+class _RawNode:
+    """Stand-in for the dora node: scripted events, then it blocks like an idle graph."""
+
+    def __init__(self, events, release, late=()):
+        self.events, self.release, self.late, self.sent = events, release, late, []
+
+    def __iter__(self):
+        yield from self.events
+        self.release.wait(10)
+        yield from self.late
+
+    def send_output(self, topic, value, metadata):
+        self.sent.append(topic)
+
+
+def _run_host_thread(monkeypatch, path, digest, raw, *, grace=5.0):
+    from aisle.harness.p3_dora_host import run_host
+
+    for name, value in dict(
+        AISLE_LOCKSTEP="1",
+        AISLE_TURN_NODE="task",
+        AISLE_TURN_OUTPUTS="robot_msg,target_request,return_request,episode_feedback,turn_done",
+    ).items():
+        monkeypatch.setenv(name, value)
+    results = []
+    thread = threading.Thread(
+        target=lambda: results.append(
+            run_host(path, digest, raw_node_factory=lambda: raw, close_grace_s=grace)
+        )
+    )
+    thread.start()
+    return thread, results
+
+
+def _turn(turn, inputs=()):
+    """One coordinator turn at one simulated second per turn, with its task inputs."""
+    import pyarrow as pa
+
+    stamp = dict(turn_epoch=7, turn_id=turn, sim_time_ns=turn * 1_000_000_000, env_id=0)
+    rows = [
+        dict(type="INPUT", id=topic, value=value, metadata=dict(stamp, seq=turn + 1, **extra))
+        for topic, value, extra in inputs
+    ]
+    names = sorted(row["id"] for row in rows)
+    closing = dict(
+        type="INPUT",
+        id="turn",
+        value=pa.array([turn], type=pa.uint64()),
+        metadata=dict(
+            stamp, target_node="task", expected_inputs=names, expected_counts=[1] * len(names)
+        ),
+    )
+    return [*rows, closing]
+
+
+def _reset_turn(turn=0, **extra):
+    import pyarrow as pa
+
+    return _turn(turn, [("reset_done", pa.array([1], type=pa.uint32()), extra)])
+
+
+def test_host_process_outlives_the_controller_bound_to_acknowledge_its_close(
+    tmp_path, short_path, monkeypatch
+):
+    """TRT-9/10: through run_host, a controller timeout is delivered and retained by name."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    path, digest = _host_config(tmp_path, short_path)
+    release = threading.Event()
+    with TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.4,
+        startup_timeout_s=3,
+    ) as link:
+        thread, results = _run_host_thread(
+            monkeypatch, path, digest, _RawNode(_reset_turn(), release, late=_turn(1))
+        )
+        link.accept()
+        assert link.next_event()[0] == "reset_done"
+        # the graph goes quiet: the controller's active bound ends the call
+        with pytest.raises(TimeoutError):
+            link.next_event()
+        release.set()
+    thread.join(5)
+    assert not thread.is_alive()
+    retained = json.loads((tmp_path / "host-result.json").read_text())
+    assert retained == results[0] and retained["ok"] is False
+    assert retained["termination"] == "controller_closed"
+    assert retained["reason"] == "controller-timeout"
+    assert retained["physical_completion"] == "unknown"
+
+
+def test_host_side_startup_timeout_is_retained_as_a_named_failure(
+    tmp_path, short_path, monkeypatch
+):
+    """TRT-10, HAR-4: a host whose controller goes silent stops at its own bound with a receipt."""
+    from aisle.harness.p3_dora_host import TaskLink
+
+    path, digest = _host_config(tmp_path, short_path, startup_timeout_s=1.5)
+    release = threading.Event()
+    link = TaskLink(
+        short_path / "s",
+        session_id="fixture",
+        source_sha256="a" * 64,
+        token="b" * 64,
+        timeout_s=0.4,
+        startup_timeout_s=3,
+    )
+    try:
+        raw = _RawNode([], release)
+        thread, results = _run_host_thread(monkeypatch, path, digest, raw, grace=0.2)
+        link.accept()
+        # the controller never asks for an event; the host's startup bound must end it
+        thread.join(8)
+        assert not thread.is_alive()
+    finally:
+        release.set()
+        link.close()
+    retained = json.loads((tmp_path / "host-result.json").read_text())
+    assert retained == results[0] and retained["ok"] is False
+    assert "deadline exhausted" in retained["error"]
+    assert retained["provider_calls"] == retained["measured_sessions"] == 0

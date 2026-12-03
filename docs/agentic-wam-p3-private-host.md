@@ -7,8 +7,10 @@ The controller wraps `TaskSession` around `TaskLink`; the trusted host wraps
 only the original framed task/evidence RPC.
 
 The caller creates a fresh, short Unix socket path and supplies a private token,
-session ID, candidate SHA-256 and a timeout of at most 300 seconds. All controller
-socket operations share one absolute deadline. Partial, oversized, ambiguous,
+session ID, candidate SHA-256, an active timeout of at most 300 seconds and a
+separate startup bound of at most 600 seconds. Controller socket operations run
+on the startup deadline until the first task event and on the active deadline,
+counted from that event, afterwards (ADR-p3-chain-deadlines). Partial, oversized, ambiguous,
 wrong-session or malformed messages fail closed. On timeout, the existing worker
 supervisor kills and reaps its owned child even if the host remains blocked in
 `Node`. The caller also owns graph startup, timeout, cleanup and retained evidence.
@@ -21,7 +23,7 @@ group ownership remains visible in the terminal record.
 
 The trusted host entry point accepts `--config` and `--config-sha256`. Its exact
 JSON configuration binds the socket, private token, session and candidate,
-producer epoch, timeout, output receipt and fixed adapter source hashes. Config
+producer epoch, both timeouts, output receipt and fixed adapter source hashes. Config
 and source checks precede Dora attachment and repeat at normal completion.
 Outputs remain the fixed public task requests and controller-owned feedback.
 The receipt reports zero measured

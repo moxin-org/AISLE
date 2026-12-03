@@ -79,13 +79,25 @@ def send_frame(stream, value):
     stream.flush()
 
 
-def supervise_client(process, session, output, *, timeout_s):
-    """Retain bounded RPC; the caller must separately admit and confine the child."""
+def _startup_bound(value):
+    """Wall time a blocked worker may wait for the simulator before its own bound starts."""
+    if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 600:
+        raise ValueError("client startup bound must be in [0, 600]")
+
+
+def supervise_client(process, session, output, *, timeout_s, startup_timeout_s=0):
+    """Retain bounded RPC; the caller must separately admit and confine the child.
+
+    Until the child has received its first task event the wall deadline is startup
+    plus timeout. From that event on it is at most timeout_s away, so a child that
+    goes silent after startup is not given the unused startup allowance.
+    """
     output = Path(output)
     started = time.monotonic()
     result = dict(ok=False, requests=0, provider_calls=0, measured_sessions=0, error=None)
     created = False
     sequence = 0
+    active = False
 
     def transfer(direction, value=None, *, eof=False):
         nonlocal sequence
@@ -135,7 +147,8 @@ def supervise_client(process, session, output, *, timeout_s):
             or not 0 < timeout_s <= 300
         ):
             raise ValueError("client timeout must be in (0, 300]")
-        deadline = started + timeout_s
+        _startup_bound(startup_timeout_s)
+        deadline = started + startup_timeout_s + timeout_s
         while True:
             message = transfer("child")
             if message == {"kind": "finished"}:
@@ -147,7 +160,16 @@ def supervise_client(process, session, output, *, timeout_s):
             if set(message) != {"kind", "request"} or message["kind"] != "call":
                 raise ValueError("undeclared child operation")
             result["requests"] += 1
-            transfer("controller", session.call(message["request"]))
+            response = session.call(message["request"])
+            if (
+                not active
+                and isinstance(message["request"], dict)
+                and message["request"].get("operation") == "next"
+                and response.get("event") is not None
+            ):
+                active = True
+                deadline = min(deadline, time.monotonic() + timeout_s)
+            transfer("controller", response)
     except (
         OSError,
         ValueError,
@@ -216,6 +238,7 @@ def launch_client(
     runtime,
     hidden_roots,
     timeout_s=30,
+    startup_timeout_s=0,
     service_factory=None,
 ):
     """Fresh fixed-authority Python process; source bytes never execute in the host.
@@ -249,6 +272,7 @@ def launch_client(
         or not 0 < timeout_s <= 300
     ):
         raise ValueError("client timeout must be in (0, 300]")
+    _startup_bound(startup_timeout_s)
     source.decode("utf-8")
     workspace.mkdir(parents=True, exist_ok=False)
     controller.mkdir(parents=True, exist_ok=False)
@@ -340,7 +364,11 @@ def launch_client(
                         stderr=stderr,
                     )
                     result["client"] = supervise_client(
-                        process, service, controller / "rpc", timeout_s=timeout_s
+                        process,
+                        service,
+                        controller / "rpc",
+                        timeout_s=timeout_s,
+                        startup_timeout_s=startup_timeout_s,
                     )
             evidence._verify_bundle()
         verify_runtime(runtime)

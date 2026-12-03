@@ -48,7 +48,7 @@ stayed outside it).
 | Graphs | 29 |
 | Capability manifests | 47 |
 | CLI command entries | 39 |
-| ADR files | 105 |
+| ADR files | 106 |
 
 ## Graphs
 
@@ -309,6 +309,7 @@ inference.
 | [docs/decisions/ADR-h6-operation-protocol.md](../decisions/ADR-h6-operation-protocol.md) | ADR-h6-operation-protocol — H6 (Operation) campaign protocol | ACCEPTED (CON-15 — interpretation recorded, proceeding). |
 | [docs/decisions/ADR-m3-protocol.md](../decisions/ADR-m3-protocol.md) | ADR-m3-protocol — M3: neural-env ranking agreement, v0 surrogate | ACCEPTED (CON-15 — protocol pre-registered before any scored |
 | [docs/decisions/ADR-p3-chain-completion.md](../decisions/ADR-p3-chain-completion.md) | ADR-p3-chain-completion — Require the recovery result before completion | implementation interpretation of HAR-1/2/4, TC-7 and ADR-32; |
+| [docs/decisions/ADR-p3-chain-deadlines.md](../decisions/ADR-p3-chain-deadlines.md) | ADR-p3-chain-deadlines — Startup has its own bound; the active clock starts at the first task event | implementation decision, approved by the owner on 2026-12-03 (#644, |
 | [docs/decisions/ADR-p3-chain-runner.md](../decisions/ADR-p3-chain-runner.md) | ADR-p3-chain-runner — Prepare and close a P3 chain; the launch step is separate | implementation decision. No staged graph, simulator or provider has |
 | [docs/decisions/ADR-p3-chain-shutdown.md](../decisions/ADR-p3-chain-shutdown.md) | ADR-p3-chain-shutdown — Controller-owned P3 chain completion, shutdown and phase timing | implementation decision; live runtime and measured P3 admission remain pending. |
 | [docs/decisions/ADR-p3-dora-task-transport.md](../decisions/ADR-p3-dora-task-transport.md) | ADR-p3-dora-task-transport — Public task RPC over lockstep Arrow transport | engineering implementation of TC-2/6/7 and VAL-2/6; no protocol freeze, |

@@ -1,5 +1,6 @@
 """Controller-side preparation and closing of one P3 chain; nothing is launched here."""
 
+import hashlib
 import json
 import stat
 import sys
@@ -34,6 +35,7 @@ def prepare(tmp_path, sockets, **changes):
         session_id="chain-fixture",
         candidate_sha256=CANDIDATE,
         timeout_s=30,
+        startup_timeout_s=480,
         turn_epoch=1,
     )
     return prepare_chain(**{**options, **changes})
@@ -162,6 +164,9 @@ def test_instrumentation_that_changes_a_validated_edge_is_refused(tmp_path, sock
         (dict(timeout_s=0), "timeout"),
         (dict(timeout_s=301), "timeout"),
         (dict(timeout_s=float("nan")), "timeout"),
+        (dict(startup_timeout_s=0), "startup"),
+        (dict(startup_timeout_s=601), "startup"),
+        (dict(startup_timeout_s=True), "startup"),
         (dict(turn_epoch=-1), "epoch"),
     ],
 )
@@ -311,3 +316,15 @@ def test_a_chain_is_closed_once_and_a_tampered_launch_graph_is_never_verified(tm
     tampered = _traversal(plan)
     assert tampered["guard_traversal_verified"] is False
     assert "changed after preparation" in tampered["error"]
+
+
+def test_startup_and_active_bounds_are_separate_in_the_host_config_and_plan(tmp_path, sockets):
+    """TRT-10, CON-5: a 420 s simulator build fits startup without touching the active cap."""
+    from aisle.harness.p3_dora_host import load_config
+    from aisle.harness.rollout import GENESIS_BUILD_BUDGET_S
+
+    plan = prepare(tmp_path, sockets, timeout_s=300, startup_timeout_s=GENESIS_BUILD_BUDGET_S + 60)
+    raw = Path(plan["host_config"]).read_bytes()
+    config = load_config(plan["host_config"], hashlib.sha256(raw).hexdigest())
+    assert (config["timeout_s"], config["startup_timeout_s"]) == (300, 480)
+    assert (plan["timeout_s"], plan["startup_timeout_s"]) == (300, 480)
