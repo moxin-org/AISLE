@@ -18,6 +18,9 @@ import stat
 import threading
 
 MAX_REQUEST = 4096
+# The front end reports a command's output in one protocol line that its reader
+# bounds at 64 KiB; JSON escaping can double a response, so stay well under half.
+MAX_RESPONSE = 24_000
 REFUSED = {"ok": False, "error": "evidence_request_refused"}
 _PENDING = object()
 _REQUEST = re.compile(r"([a-f0-9]{32})\.request\.json\Z")
@@ -73,7 +76,11 @@ class EvidenceChannel:
     newline is left for a later scan. Once the session's budget is spent or the
     session is closed, further requests are answered with a refusal and nothing
     else. A response that cannot be written (the participant took its name) is
-    counted in `dropped`; the call stays spent. Exceeding the directory's entry
+    counted in `dropped`; the call stays spent. A response longer than
+    `max_response` bytes is replaced by a refusal that names both sizes, so the
+    participant can ask again for less; that call stays spent too and is
+    counted in `oversized`. The session's own journal still holds what it
+    answered. Exceeding the directory's entry
     budget stops the service; the caller reads why from `error` after leaving.
 
     The channel bounds entries, not bytes: the directory must sit under the
@@ -81,10 +88,11 @@ class EvidenceChannel:
     confinement is by sandbox profile.
     """
 
-    def __init__(self, directory, session, *, poll_s=0.02):
+    def __init__(self, directory, session, *, poll_s=0.02, max_response=MAX_RESPONSE):
         self.directory, self.session, self.poll_s = os.fspath(directory), session, poll_s
         # every call may leave a partial, a request and a response
         self.max_entries = 3 * session.max_calls + 8
+        self.max_response, self.oversized = max_response, 0
         self.seen, self.served, self.dropped, self.error = set(), 0, 0, None
         self.stop, self.thread, self.fd = threading.Event(), None, None
 
@@ -145,13 +153,26 @@ class EvidenceChannel:
         except (OSError, ValueError, RecursionError):
             return None
 
+    @staticmethod
+    def _encode(identity, response):
+        return json.dumps({"request_id": identity, "response": response}, allow_nan=False) + "\n"
+
     def _answer(self, identity, request):
         try:
             response = self.session.call(request)
         except ValueError:
             # closed or out of budget: the session has already retained why
             response = dict(REFUSED)
-        data = json.dumps({"request_id": identity, "response": response}, allow_nan=False) + "\n"
+        data = self._encode(identity, response)
+        if len(data.encode()) > self.max_response:
+            self.oversized += 1
+            refusal = dict(
+                ok=False,
+                error="evidence_response_too_large",
+                bytes=len(data.encode()),
+                limit=self.max_response,
+            )
+            data = self._encode(identity, refusal)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         try:
             handle = os.open(f"{identity}.response.json", flags, 0o600, dir_fd=self.fd)

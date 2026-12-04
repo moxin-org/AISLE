@@ -58,7 +58,7 @@ It prints one JSON object. Operations:
   raw         {"endpoint": E, "offset": N, "limit": N}  read recorded rows of one data stream
   history     {}                                    a summary of earlier motion attempts
 
-Some operations may be refused in your session; that is normal, and you should continue with what you can read. The number of helper calls is limited, so read deliberately. The same operations are also available to worker.py at run time through call(), but each call there counts against the run's call limit.
+Some operations may be refused in your session; that is normal, and you should continue with what you can read. The number of helper calls is limited, so read deliberately. A response longer than 24,000 bytes is refused with the error evidence_response_too_large and still counts as a call, so read long records in small pieces with offset and limit (start with about 20 journal records or raw rows, or 16,000 bytes of an artifact). The same operations are also available to worker.py at run time through call(), but each call there counts against the run's call limit.
 
 CHECKING YOUR WORK
 You may run Python on files in this directory with this interpreter (there is no other python on the path):

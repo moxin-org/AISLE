@@ -77,7 +77,8 @@ core deliverables and nothing has been measured yet. Its tooling runs a
 confined coding agent against a locally hosted open-weight model, with no API
 cost; see the [adoption plan](docs/agentic-wam-adoption-plan.md) for status
 and the [participant launch note](docs/agentic-wam-p3-participant-launch.md)
-for how to run it.
+for how to run it. [Model providers](docs/model-providers.md) compares the
+hosted and local options.
 
 Read the **[AISLE technical report](docs/AISLE-technical-report.md)** for the
 full standalone treatment: architecture, determinism, evidence design, the
