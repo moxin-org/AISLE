@@ -45,6 +45,18 @@ successful chain although neither knows the physical outcome (TC-7, HAR-4).
    `infrastructure_exclusion` with its reason, and a chain without all its
    verdicts is `chain_incomplete`. A clean participant return never upgrades a
    failed or missing verdict, and the verdicts are retained in every case.
+   Amended 2026-12-04 (owner decision): a chain that runs out its active
+   limit while the controller owes the worker no answer is a
+   `participant_failure`, not an exclusion. The rule reads controller-owned
+   records only, never error text. The session summary records the call left
+   open at the end and how long it had waited (`open_call`). No open call, or
+   one open for less than 60 s, means the worker stopped asking or kept asking
+   without finishing. A call open longer means the simulator side went quiet,
+   which stays an `infrastructure_exclusion`. A healthy simulator answers a
+   waiting `next` with a tick every simulated second. A chain that ends before
+   its active limit (a crash, an early exit) or lacks a receipt stays an
+   exclusion. Known limit: a simulator that goes quiet only in the last 60 s
+   of the active limit cannot be told apart and counts against the worker.
 5. **One candidate per session.** Host receipt, session summary and worker
    record of every chain must carry the session's candidate SHA-256; a mismatch
    is refused, not excluded.

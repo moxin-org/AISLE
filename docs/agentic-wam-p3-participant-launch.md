@@ -30,8 +30,8 @@ matched source. It reports no measured session.
   outline, with the framing code verbatim. It is not yet frozen, hashed into a
   registration or used for a measured session.
 
-Proposed by the implementer and not yet confirmed: a tool-call ceiling of 200
-and an evidence budget of 32 calls.
+Confirmed by the owner on 2026-12-04: a tool-call ceiling of 200 and an
+evidence budget of 32 calls.
 
 ## What the launch does
 
@@ -216,13 +216,42 @@ either arm.
 - **Run C.** With the display kept awake and the bounded channel, the session
   ran to the end in 50 minutes. Seed 403 succeeded in 41 s of active time.
   Seeds 404 and 405 completed their episodes with a failed verdict. On seed
-  402 the worker did not finish within the 300 s active limit; the chain was
-  recorded as an infrastructure exclusion with the worker error `timed out`.
+  402 the chain reached the 300 s active limit and was recorded as an
+  infrastructure exclusion with the worker error `timed out`.
 
-Two things in run C need a look before a registration. A worker that stalls
-is recorded as an infrastructure exclusion, although the stall may be the
-worker's own fault. And the successful chain's guard-traversal check reported
-`trace source reference mismatch`, so its traversal was not verified.
+Two things in run C were diagnosed on 2026-12-04 from its retained records.
+
+- **Seed 402 was a simulator stall, not a worker stall.** The worker confirmed,
+  sent its deliver command and was waiting in `next`. The simulator published
+  its first colour frame at 40 ms of simulated time, never published the first
+  depth or segmentation frame, and the turn barrier did not advance again
+  before the 300 s limit. The exclusion was the right record. The cause of the
+  stall is not known.
+- **Seed 403's traversal check failed on one missing trace row.** The trace
+  recorder holds no row for sequence 450 of `dora-genesis/joint_state` and
+  `gripper_state` (4.5 s of simulated time); every other stream is complete.
+  The executor received that joint state and cited it, so the check could not
+  resolve the reference and reported `trace source reference mismatch`. The
+  recorder writes every input it receives, so the message did not reach it as
+  an input. Where it was lost is not known. An overflow of the recorder's
+  input queue (100, no backpressure, `rollout.py`) is ruled out as far as the
+  logs go: dora 1.0.1 warns when a node queue or the daemon's channel drops a
+  message, such warnings are captured for other nodes, and there is none for
+  the recorder. The recorder skips events that are not inputs without logging
+  them, so an error event for those two messages would leave no trace; that
+  is a candidate, not a finding.
+
+A rerun of seeds 402 and 403 with the mock worker
+(`runs/p3-diagnose-20261204-163619`) reproduced neither: both chains succeeded
+with verified traversal and complete traces. Both faults are intermittent. An
+unverified traversal or a stalled simulator costs a chain its evidence, so a
+registration has to say how such chains are counted.
+
+Following the owner's decision of 2026-12-04, a chain that runs out its
+active limit while the controller owes the worker no answer is now a
+`participant_failure` instead of an
+exclusion (ADR-p3-chain-shutdown). Seed 402 would still be an exclusion under
+that rule: its `next` call had been open for most of the active phase.
 
 What these show: the confined launch, relay, helper and capture work end to
 end with this model, and the two server limits are required, so a

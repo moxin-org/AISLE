@@ -80,6 +80,11 @@ worker exit the outcome judges. A receipt that was never written (a killed
 host or worker) is a retained `infrastructure_exclusion` with
 `receipt missing`; it cannot hide a private physical failure. A corrupt
 receipt, or one for another candidate, is refused rather than counted.
+A chain that reaches its active limit with no call open, or with one open
+for less than 60 s (`open_call` in the session summary), is a
+`participant_failure`; one behind a call that went unanswered for longer
+stays an exclusion
+(ADR-p3-chain-shutdown, amended 2026-12-04).
 
 All three receipts are written whole or not at all (`write_once`): the bytes
 go to `<name>.partial`, are synced, and are then linked to the final name,

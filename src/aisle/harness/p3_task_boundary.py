@@ -12,6 +12,7 @@ import copy
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 
@@ -324,6 +325,7 @@ class TaskSession:
         medicines,
         max_calls=64,
         max_motion_requests=16,
+        clock=time.monotonic,
     ):
         _require(
             isinstance(source_sha256, str) and re.fullmatch(r"[0-9a-f]{64}", source_sha256),
@@ -340,6 +342,8 @@ class TaskSession:
         self.output.mkdir(parents=True, exist_ok=False)
         self.max_calls, self.calls, self.refused = max_calls, 0, 0
         self.exhausted = self.closed = False
+        # the call being served and when it began; None while the controller owes nothing
+        self.clock, self.open_call = clock, None
         self.failure = None
         (self.output / "binding.json").write_text(
             _json(
@@ -384,6 +388,7 @@ class TaskSession:
         except (ValueError, TypeError, RecursionError):
             retained = {"invalid": True}
         self._retain(dict(kind="request", call=self.calls, request=retained))
+        self.open_call = (self.calls, self.clock())
         self.evidence._verify_bundle()
         try:
             _require(
@@ -432,6 +437,7 @@ class TaskSession:
             self.refused += 1
             response = dict(ok=False, error="task_request_refused")
         self._retain(dict(kind="response", call=self.calls, response=response))
+        self.open_call = None
         return response
 
     def __enter__(self):
@@ -444,6 +450,11 @@ class TaskSession:
         if error is None and not self.exhausted:
             error = "worker ended before task input exhaustion"
         self.log.close()
+        # A call still unanswered here was waiting on the controller side, and for how long
+        # tells a stalled simulator from a worker that stopped asking (p3_chain_outcome).
+        waiting = self.open_call and dict(
+            call=self.open_call[0], waited_s=max(0.0, self.clock() - self.open_call[1])
+        )
         write_once(
             self.output / "summary.json",
             _json(
@@ -456,6 +467,7 @@ class TaskSession:
                     input_exhausted=self.exhausted,
                     motion_requests=self.boundary.motion_requests,
                     active=self.boundary.snapshot()["active"],
+                    open_call=waiting,
                     measured_sessions=0,
                     provider_calls=0,
                     guard_traversal_verified=False,
