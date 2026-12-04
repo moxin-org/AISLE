@@ -131,7 +131,8 @@ the owner reviews (CON-7).
   not complete, front-end coverage. That is a named limitation the owner has
   to accept or reject.
 - The relay residuals of ADR-69 apply unchanged, including that a login which
-  expires during a session fails it. ADR-69 itself is still marked proposed.
+  expires during a session fails it. ADR-69 is accepted for exploratory pilot sessions only
+  (owner, 2026-12-03).
 - The existing token meter counts input minus cached input plus output and
   stops after the response that crosses the ceiling, so one response can
   overshoot.
