@@ -25,7 +25,7 @@ def served(tmp_path):
     export_policy(run_fixture(tmp_path), bundle)
     opened = []
 
-    def start(arm="trace", calls=8):
+    def start(arm="trace", calls=8, **limits):
         index = len(opened)
         channel = tmp_path / f"channel-{index}"
         channel.mkdir()
@@ -37,7 +37,7 @@ def served(tmp_path):
             output=tmp_path / f"private-{index}",
             max_calls=calls,
         )
-        service = EvidenceChannel(channel, session)
+        service = EvidenceChannel(channel, session, **limits)
         service.__enter__()
         opened.append((service, session))
         return channel, service, session
@@ -248,3 +248,20 @@ def test_helper_reports_arguments_that_are_not_json(tmp_path, served):
     channel, _, session = served()
     assert ask(channel, "journal", "{oops") == dict(ok=False, error="evidence_arguments_not_json")
     assert session.calls == 0
+
+
+def test_an_oversized_response_is_refused_with_its_size_and_costs_the_call(tmp_path, served):
+    """TRT-7, HAR-4: a response the front end could not carry is refused, not delivered."""
+    channel, service, session = served(max_response=400)
+    answer = ask(channel, "journal", '{"offset": 0, "limit": 200}')
+    assert answer["ok"] is False and answer["error"] == "evidence_response_too_large"
+    assert answer["limit"] == 400 and answer["bytes"] > 400
+    assert service.oversized == 1 and service.served == 1
+    assert session.calls == 1
+
+
+def test_the_default_response_bound_leaves_room_under_the_front_end_line_limit():
+    """HAR-4: even a fully escaped response stays under the 64 KiB protocol line."""
+    from p3_evidence_channel import MAX_RESPONSE
+
+    assert 2 * MAX_RESPONSE + 8192 < 65536
