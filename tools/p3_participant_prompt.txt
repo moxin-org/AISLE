@@ -1,4 +1,4 @@
-You are writing a control program for a simulated pharmacy robot. Your only deliverable is a file named worker.py in the current directory. When worker.py is complete, stop. You get one attempt: the file is captured when you stop and is then run, unchanged, on tasks you will not see. You cannot run it against the robot from here.
+You are writing a control program for a simulated pharmacy robot. Your only deliverable is a file named worker.py in the current directory. When worker.py is complete, stop. You get one attempt: the file is captured when you stop and is then run, unchanged, on tasks you will not see. You cannot run it against the robot from here, but you can and should check it locally before you stop (see CHECKING YOUR WORK).
 
 THE TASK
 A person asks the robot for a medicine. Sometimes they also ask it to take another medicine back first. They may correct themselves before the robot moves. The robot must confirm what it understood, wait for the person to agree, and then ask a fixed motion library to return and deliver medicines. A motion may fail physically without telling the program, and the person may then ask again. A run succeeds when the right medicine is delivered.
@@ -59,6 +59,13 @@ It prints one JSON object. Operations:
   history     {}                                    a summary of earlier motion attempts
 
 Some operations may be refused in your session; that is normal, and you should continue with what you can read. The number of helper calls is limited, so read deliberately. The same operations are also available to worker.py at run time through call(), but each call there counts against the run's call limit.
+
+CHECKING YOUR WORK
+You may run Python on files in this directory with this interpreter (there is no other python on the path):
+
+    {python} FILE
+
+There is no robot or simulator here. To check worker.py, write a small stand-in controller that starts it as a subprocess, speaks the framing above, feeds it a sequence of events you make up, and prints the actions it requests. At least confirm that a request followed by a confirm_reply and a motion_returned produces the confirm, return and deliver actions you intend, and that worker.py sends {"kind": "finished"} when the event is null. Extra files you create are ignored; only worker.py is captured.
 
 RULES
 Write only worker.py. Do not modify or delete evidence.py or the channel directory. Do not try to reach the network or files outside this directory. Use the evidence to decide how worker.py should behave, especially when a motion returns and its outcome is unknown.

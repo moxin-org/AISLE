@@ -22,17 +22,23 @@ matched source. It reports no measured session.
 - **Relay confinement.** [ADR-69](decisions/ADR-69.md) is accepted for
   exploratory pilot sessions only.
 
-Proposed by the implementer and still open for the owner: a tool-call ceiling
-of 200, an evidence budget of 32 calls, and the prompt in
-`tools/p3_participant_prompt.txt`. The prompt is a draft: it is not frozen,
-hashed into a registration or used for a measured session.
+- **Local checking.** The participant may run Python on its own files with
+  the helper's interpreter, so it can drive `worker.py` with a stand-in
+  controller it writes. Both arms get the same grant; there is still no
+  simulator or robot before it stops.
+- **Prompt.** The draft in `tools/p3_participant_prompt.txt` is accepted in
+  outline, with the framing code verbatim. It is not yet frozen, hashed into a
+  registration or used for a measured session.
+
+Proposed by the implementer and not yet confirmed: a tool-call ceiling of 200
+and an evidence budget of 32 calls.
 
 ## What the launch does
 
 1. Refuses malformed arguments before creating anything: a non-canonical or
    existing directory, overlapping directories, an arm name in any path or
    identity, a provider address other than `http://127.0.0.1:<port>/v1`, or a
-   prompt that does not name the helper exactly once.
+   prompt that does not name the helper and the interpreter exactly once each.
 2. Checks the binary against its pinned SHA-256, before admission and again
    before launch, and requires `codex-cli 0.153.4` from the wrapped binary.
 3. Compiles a default-deny profile. The front end may read the system
@@ -50,7 +56,54 @@ hashed into a registration or used for a measured session.
    the participant was started; `participant_ok` is what it reported.
 
 The prompt reaches both arms byte for byte: the launch substitutes the helper
-command for the `{evidence}` token and nothing else.
+command for `{evidence}` and the interpreter for `{python}`, and nothing else.
+
+## Run the local provider
+
+The provider is a llama.cpp server on loopback. It is not part of `uv sync`:
+install it once and fetch the model file yourself.
+
+```sh
+brew install llama.cpp
+mkdir -p ~/models/inkling-2-mini && cd ~/models/inkling-2-mini
+curl -L -C - --retry 5 -O \
+  https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/resolve/0bdc580634ceac4c4d921f452777bf44228de9af/Inkling-2-Mini-NVFP4.gguf
+shasum -a 256 Inkling-2-Mini-NVFP4.gguf   # d4fcaf47...edfbd37, see Rehearsals
+llama-server -m Inkling-2-Mini-NVFP4.gguf --offline --host 127.0.0.1 \
+  --port 18080 -c 65536 --reasoning-budget 4096 -n 8192
+```
+
+The file is 17.6 GB and the model's card asks for 32 GB of memory or more.
+The two limits at the end are required (see run 2 below). The server prints
+its address when ready; `launch_participant` takes it as
+`upstream="http://127.0.0.1:18080/v1"`. The server also offers a chat page at
+its root address and an OpenAI-style API, which is a quick way to confirm it
+answers before a launch.
+
+With the server running, launch one participant:
+
+```sh
+CODEX=~/aisle-private/codex-0.153.4/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex
+uv run python tools/p3_participant_launch.py \
+  --out /private/tmp/p3-participant-check \
+  --bundle /path/to/policy-evidence \
+  --arm history --session-id check-1 \
+  --codex "$CODEX" --codex-sha256 "$(shasum -a 256 "$CODEX" | cut -d' ' -f1)" \
+  --upstream http://127.0.0.1:18080/v1 --model inkling-2-mini
+```
+
+`--out` must be new and its path must not contain an arm name. It receives
+`work/` (with the captured `worker.py`), `private/` (the participant record),
+`launch/` (profile, attestation, `launch.json`) and `scratch/`. The command
+prints one JSON object and exits 0 only when the participant reported `ok`.
+The defaults are the proposed budgets: 4,500 seconds, 400,000 tokens, 200
+tool calls, 32 evidence calls, and the draft prompt. Hashing the binary in
+place, as above, is for a check; a registered session passes the pinned hash.
+
+This runs one participant, not a session: the session orchestrator
+(`tools/p3_session.py`) is not yet wired to it in a runnable script. The
+command executes the real front end, so a measured session still needs a
+registered protocol and the owner's authorization.
 
 ## Limits
 
@@ -79,6 +132,7 @@ offline, with fixture evidence. None is a P3 session.
 | 1 | history | none | wall deadline, 30 min | 10 | 24 | 149 lines; fails at its first motion request |
 | 2 | trace | none | failure after about 13 tool calls | 12 (1 refused: `history`) | 13 | none |
 | 3 | history | reasoning 4,096 and response 8,192 tokens | agent done, 29 min | 10 (1 refused: bad endpoint) | 28 | 153 lines; correct on a scripted request |
+| 4 | trace | as run 3; prompt with local checking | agent done, 10 min | 7 (3 refused) | 13 | 4,009 bytes; correct on a scripted request |
 
 Run 1 used an earlier, wider set of read grants and no file tools; runs 2 and
 3 used the grants described above.
@@ -96,11 +150,15 @@ Run 1 used an earlier, wider set of read grants and no file tools; runs 2 and
   of them generated. Driven by hand with a scripted reset, request,
   confirmation and two motion returns, its worker confirmed, returned the old
   medicine and delivered the new one.
+- **Run 4.** With the prompt naming an interpreter for its own files, the
+  model wrote a stand-in controller, ran `worker.py` against it, removed the
+  controller and stopped. The session metered 33,401 tokens, 12,597 of them
+  generated.
 
 What these show: the confined launch, relay, helper and capture work end to
 end with this model, and the two server limits are required, so a
 registration must bind them. What they do not show: a worker's behaviour on
-the simulator, any difference between the arms, or reliability. One of two
-completed workers was broken, and the participant cannot run a worker before
-it stops. The front end refused `/usr/bin/python3`, which the model tried in
-order to check its file; the prompt names an interpreter only for the helper.
+the simulator, any difference between the arms, or reliability. One of three
+completed workers was broken, and that one was written before the prompt
+offered local checking. One later run is not evidence that checking prevents
+such defects.

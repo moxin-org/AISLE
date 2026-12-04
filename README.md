@@ -71,6 +71,14 @@ action adapters, guard, verifier, and evidence contract. That makes “classical
 pipeline vs. learned policy vs. predictive/hybrid system” a matched systems
 experiment that the coding agent can itself propose and run.
 
+An exploratory track tests one piece of that agenda: whether structured
+execution history helps a coding agent write a task worker. It is outside the
+core deliverables and nothing has been measured yet. Its tooling runs a
+confined coding agent against a locally hosted open-weight model, with no API
+cost; see the [adoption plan](docs/agentic-wam-adoption-plan.md) for status
+and the [participant launch note](docs/agentic-wam-p3-participant-launch.md)
+for how to run it.
+
 Read the **[AISLE technical report](docs/AISLE-technical-report.md)** for the
 full standalone treatment: architecture, determinism, evidence design, the
 experimental program, results to date, threats to validity, and the staged

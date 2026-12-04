@@ -14,6 +14,7 @@ the tests replace the binary probe, the audit, the wrapper and the reservation.
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import shlex
@@ -38,10 +39,12 @@ from aisle.harness.treatment_confinement import (  # noqa: E402
 )
 
 CODEX_VERSION = "codex-cli 0.153.4"
+DEFAULT_PROMPT = Path(__file__).resolve().parent / "p3_participant_prompt.txt"
 ARMS = ("history", "trace")
-#: the prompt names the helper invocation through this token, so both arms get
-#: the same text and neither needs a `python3` on a search path
+#: the prompt names the helper invocation and the interpreter through these
+#: tokens, so both arms get the same text and neither needs a search path
 HELPER_TOKEN = "{evidence}"
+PYTHON_TOKEN = "{python}"
 #: what the front end and its shell tool read besides their own files
 SYSTEM_READ = tuple(Path(p) for p in ("/System", "/usr/lib", "/usr/share", "/bin", "/usr/bin"))
 #: the only programs the front end may start besides itself and the helper's
@@ -136,8 +139,8 @@ def _validate(codex, codex_sha256, work, private, bundle, scratch, launch, arm, 
         "a path or identity names an arm",
     )
     _require(
-        type(prompt) is str and prompt.count(HELPER_TOKEN) == 1,
-        "the prompt must name the evidence helper exactly once",
+        type(prompt) is str and prompt.count(HELPER_TOKEN) == 1 and prompt.count(PYTHON_TOKEN) == 1,
+        "the prompt must name the evidence helper and the interpreter exactly once each",
     )
 
 
@@ -235,7 +238,10 @@ def launch_participant(
         _require(version == CODEX_VERSION, "unsupported front-end revision")
         _require(not any(work.iterdir()), "the audit left files in the work directory")
         _require(digest(codex) == codex_sha256, "front-end binary changed during admission")
-        resolved = prompt.replace(HELPER_TOKEN, f"{shlex.quote(str(python))} evidence.py")
+        quoted = shlex.quote(str(python))
+        resolved = prompt.replace(HELPER_TOKEN, f"{quoted} evidence.py").replace(
+            PYTHON_TOKEN, quoted
+        )
         record.update(
             profile_sha256=compiled.sha256,
             policy_id=compiled.policy_id,
@@ -269,3 +275,63 @@ def launch_participant(
         raise
     finally:
         write_once(launch / "launch.json", json.dumps(record, indent=1, default=str) + "\n")
+
+
+def main(argv=None):
+    """Launch one participant from the shell; JSON on stdout, exit 0 iff it reported ok."""
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--out", required=True, help="new directory for this participant")
+    parser.add_argument("--bundle", required=True, help="exported policy evidence bundle")
+    parser.add_argument("--arm", required=True, choices=ARMS)
+    parser.add_argument("--session-id", required=True)
+    parser.add_argument("--codex", required=True, help="the pinned front-end binary")
+    parser.add_argument("--codex-sha256", required=True)
+    parser.add_argument("--upstream", required=True, help="http://127.0.0.1:<port>/v1")
+    parser.add_argument("--model", required=True, help="model name sent to the provider")
+    parser.add_argument("--prompt", default=str(DEFAULT_PROMPT), help="prompt file")
+    parser.add_argument("--token-ceiling", type=int, default=400_000)
+    parser.add_argument("--wall-s", type=float, default=4500)
+    parser.add_argument("--tool-ceiling", type=int, default=200)
+    parser.add_argument("--evidence-calls", type=int, default=32)
+    parser.add_argument("--hidden-root", action="append", default=[], help="repeatable")
+    args = parser.parse_args(argv)
+    report = dict(ok=False, session_id=args.session_id, measured_session=False)
+    try:
+        out = Path(args.out).absolute()
+        _require(out.parent.resolve() / out.name == out, "out directory must be canonical")
+        out.mkdir()
+        (out / "work").mkdir()
+        report["out"] = str(out)
+        result = launch_participant(
+            work=out / "work",
+            private=out / "private",
+            bundle=Path(args.bundle).resolve(strict=True),
+            arm=args.arm,
+            session_id=args.session_id,
+            scratch=out / "scratch",
+            launch=out / "launch",
+            codex=Path(args.codex).resolve(strict=True),
+            codex_sha256=args.codex_sha256,
+            upstream=args.upstream,
+            prompt=Path(args.prompt).read_text(),
+            model=args.model,
+            token_ceiling=args.token_ceiling,
+            wall_s=args.wall_s,
+            tool_ceiling=args.tool_ceiling,
+            evidence_calls=args.evidence_calls,
+            hidden_roots=[Path(p).resolve(strict=True) for p in args.hidden_root],
+        )
+        report.update(
+            ok=result.get("ok") is True,
+            stop=result.get("stop"),
+            error=result.get("error"),
+            worker_sha256=result.get("worker_sha256"),
+        )
+    except Exception as error:
+        report["error"] = f"{type(error).__name__}: {error}"
+    print(json.dumps(report, sort_keys=True))
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

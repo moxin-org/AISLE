@@ -14,7 +14,7 @@ from p3_participant_launch import CODEX_VERSION, launch_participant  # noqa: E40
 
 pytestmark = pytest.mark.unit
 
-PROMPT = "Read evidence with `{evidence} OPERATION JSON` and write worker.py."
+PROMPT = "Read evidence with `{evidence} OPERATION JSON`, check with `{python} FILE`."
 
 
 class Reservation:
@@ -171,7 +171,9 @@ def test_both_arms_get_the_same_prompt_policy_shape_and_record(tmp_path, monkeyp
         launch_participant(**options(tmp_path, name, arm=arm, session_id="s"), **seams)
     first, second = seen["calls"]
     assert first["prompt"] == second["prompt"] and "{evidence}" not in first["prompt"]
-    assert " evidence.py OPERATION JSON" in first["prompt"]
+    assert " evidence.py OPERATION JSON" in first["prompt"] and "{python}" not in first["prompt"]
+    interpreter = first["prompt"].split(" evidence.py")[0].split("`")[-1]
+    assert f"check with `{interpreter} FILE`" in first["prompt"]
     assert (first["arm"], second["arm"]) == ("trace", "history")
     texts = []
     for name in "ab":
@@ -221,8 +223,9 @@ def test_launch_record_binds_the_front_end_profile_and_environment(tmp_path, mon
         (dict(codex_sha256="0" * 63 + "G"), "binary hash"),
         (dict(arm="control"), "invalid arm"),
         (dict(session_id="a/b"), "session identity"),
-        (dict(prompt="no helper named"), "evidence helper exactly once"),
-        (dict(prompt="{evidence} and {evidence}"), "evidence helper exactly once"),
+        (dict(prompt="no helper named, {python}"), "exactly once each"),
+        (dict(prompt="{evidence} and {evidence} {python}"), "exactly once each"),
+        (dict(prompt="{evidence} without an interpreter"), "exactly once each"),
         (dict(upstream="https://example.com/v1"), "local provider"),
         (dict(upstream="http://127.0.0.1/v1"), "local provider"),
         (dict(upstream="http://127.0.0.1:0/v1"), "local provider"),
@@ -392,6 +395,93 @@ def test_launch_directories_must_be_new_canonical_and_separate(tmp_path, monkeyp
 def test_the_draft_prompt_fits_the_launch_and_names_no_arm():
     """TRT-10: one prompt for both arms; it names the helper once and neither arm."""
     text = (Path(p3_participant_launch.__file__).parent / "p3_participant_prompt.txt").read_text()
-    assert text.count("{evidence}") == 1 and len(text.encode()) <= 32768
+    assert text.count("{evidence}") == 1 and text.count("{python}") == 1
+    assert len(text.encode()) <= 32768 - 1024
     # `history` appears only as the name of an evidence operation, offered to both arms
     assert not re.search(r"\b(arms?|trace|treatment)\b", text.lower())
+
+
+def arguments(tmp_path, **changes):
+    root = tmp_path.resolve()
+    (root / "bundle").mkdir(exist_ok=True)
+    codex = root / "codex"
+    codex.write_bytes(b"#!/bin/sh\n")
+    chosen = {
+        "--out": root / "out",
+        "--bundle": root / "bundle",
+        "--arm": "history",
+        "--session-id": "s1",
+        "--codex": codex,
+        "--codex-sha256": "0" * 64,
+        "--upstream": "http://127.0.0.1:18080/v1",
+        "--model": "local-model",
+        **changes,
+    }
+    return [str(item) for pair in chosen.items() for item in pair]
+
+
+def test_the_command_line_launches_one_participant_and_reports_json(tmp_path, monkeypatch, capsys):
+    """CON-8, HAR-4: JSON on stdout, exit 0 iff the participant reported ok; planned defaults."""
+    calls = []
+
+    def launch(**options):
+        calls.append(options)
+        return dict(ok=True, stop="agent_done", error=None, worker_sha256="a" * 64)
+
+    monkeypatch.setattr(p3_participant_launch, "launch_participant", launch)
+    assert p3_participant_launch.main(arguments(tmp_path)) == 0
+    report = json.loads(capsys.readouterr().out)
+    out = tmp_path.resolve() / "out"
+    assert report == dict(
+        ok=True,
+        stop="agent_done",
+        error=None,
+        worker_sha256="a" * 64,
+        session_id="s1",
+        measured_session=False,
+        out=str(out),
+    )
+    (call,) = calls
+    assert (call["work"], call["private"]) == (out / "work", out / "private")
+    assert (call["scratch"], call["launch"]) == (out / "scratch", out / "launch")
+    assert call["work"].is_dir() and not any(call["work"].iterdir())
+    assert call["arm"] == "history" and call["hidden_roots"] == []
+    assert call["prompt"] == p3_participant_launch.DEFAULT_PROMPT.read_text()
+    assert (call["token_ceiling"], call["wall_s"]) == (400_000, 4500)
+    assert (call["tool_ceiling"], call["evidence_calls"]) == (200, 32)
+
+
+def test_the_command_line_exits_nonzero_for_a_failed_or_refused_participant(
+    tmp_path, monkeypatch, capsys
+):
+    """CON-8: a failed session and a refused launch both exit 1 with the reason in the JSON."""
+    failed = dict(ok=False, stop="wall_deadline", error="TimeoutError: ")
+    monkeypatch.setattr(p3_participant_launch, "launch_participant", lambda **_: failed)
+    assert p3_participant_launch.main(arguments(tmp_path)) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False and report["stop"] == "wall_deadline"
+
+    def refuse(**_):
+        raise ValueError("front-end binary differs from the pinned hash")
+
+    monkeypatch.setattr(p3_participant_launch, "launch_participant", refuse)
+    again = arguments(tmp_path, **{"--out": tmp_path.resolve() / "second"})
+    assert p3_participant_launch.main(again) == 1
+    assert "pinned hash" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_the_command_line_refuses_an_existing_output_directory(tmp_path, monkeypatch, capsys):
+    """HAR-4: an earlier participant's directory is never reused."""
+    called = []
+    monkeypatch.setattr(p3_participant_launch, "launch_participant", called.append)
+    (tmp_path / "out").mkdir()
+    assert p3_participant_launch.main(arguments(tmp_path)) == 1
+    assert "FileExistsError" in json.loads(capsys.readouterr().out)["error"] and called == []
+
+
+def test_the_command_line_reaches_the_real_launch_checks(tmp_path, capsys):
+    """TRT-7: through the command line a wrong binary hash is refused by the launch itself."""
+    assert p3_participant_launch.main(arguments(tmp_path)) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert "pinned hash" in report["error"]
+    assert json.loads((tmp_path / "out/launch/launch.json").read_text())["launched"] is False
