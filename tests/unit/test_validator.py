@@ -144,7 +144,7 @@ def test_every_shipped_graph_validates(graph):
     stricter no-warnings claim for the graphs they name."""
     mobile = {"expert_s1", "eval_s1_driver_v2", "eval_s3_driver_v1", "agent_campaign"}
     # the SPEC vendor-node graphs drive the SO-101 adapter, whose manifest is so101-only
-    so101 = {"spec_so101_pick", "spec_so101_smoke"}
+    so101 = {"spec_so101_pick", "spec_so101_smoke", "pick_at_so101_pick"}
     extra = (
         ["--embodiment", "mobile"]
         if graph.stem in mobile

@@ -45,7 +45,7 @@ stayed outside it).
 
 | Surface | Count |
 |---|---:|
-| Graphs | 29 |
+| Graphs | 30 |
 | Capability manifests | 47 |
 | CLI command entries | 39 |
 | ADR files | 108 |
@@ -74,6 +74,7 @@ stayed outside it).
 | [graphs/expert_t4_inc2.yaml](../../graphs/expert_t4_inc2.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 12 |
 | [graphs/monolithic_t1.yaml](../../graphs/monolithic_t1.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 7 |
 | [graphs/monolithic_t1_l2.yaml](../../graphs/monolithic_t1_l2.yaml) | pharmacy (default) / — | franka (default) | L2 | genesis (default) | 7 |
+| [graphs/pick_at_so101_pick.yaml](../../graphs/pick_at_so101_pick.yaml) | pharmacy (default) / — | so101 | L0 (default) | genesis (default) | 11 |
 | [graphs/pilot_t1_l2_monolithic.yaml](../../graphs/pilot_t1_l2_monolithic.yaml) | pharmacy (default) / — | franka (default) | L2 | genesis (default) | 8 |
 | [graphs/pilot_t1_l2_typed.yaml](../../graphs/pilot_t1_l2_typed.yaml) | pharmacy (default) / — | franka (default) | L2 | genesis (default) | 11 |
 | [graphs/shield_t0_none_adversary.yaml](../../graphs/shield_t0_none_adversary.yaml) | pharmacy (default) / — | franka (default) | L0 (default) | genesis (default) | 12 |
@@ -106,6 +107,7 @@ stayed outside it).
 - **graphs/expert_t4_inc2.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `human-sim`, `task-state-machine`, `rollout-client`, `turn-barrier`, `return-planner`
 - **graphs/monolithic_t1.yaml:** `dora-genesis`, `reset`, `budget-guard`, `monolith-broker`, `verifier-oracle`, `rollout-client`, `turn-barrier`
 - **graphs/monolithic_t1_l2.yaml:** `dora-genesis`, `reset`, `budget-guard`, `monolith-broker`, `verifier-oracle`, `rollout-client`, `turn-barrier`
+- **graphs/pick_at_so101_pick.yaml:** `dora-genesis`, `reset`, `budget-guard`, `oracle-pose`, `grasp-planner-topdown`, `spec-so101-planner`, `spec-so101`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`
 - **graphs/pilot_t1_l2_monolithic.yaml:** `dora-genesis`, `reset`, `budget-guard`, `monolith-broker`, `verifier-oracle`, `rollout-client`, `turn-barrier`, `pilot-policy-surface`
 - **graphs/pilot_t1_l2_typed.yaml:** `dora-genesis`, `reset`, `budget-guard`, `detected-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`, `pilot-policy-surface`
 - **graphs/shield_t0_none_adversary.yaml:** `dora-genesis`, `reset`, `budget-guard`, `oracle-pose`, `grasp-planner-topdown`, `ik-trajectory`, `semantic-gateway`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `goal-adversary`, `turn-barrier`
