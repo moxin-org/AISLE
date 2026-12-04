@@ -165,3 +165,13 @@ the owner reviews (CON-7).
 - Whether shell plus helper is acceptable as the evidence interface.
 - Which login is used, and whether one login serves all twelve sessions.
 - Whether observed-only front-end coverage is acceptable for the pilot.
+
+## Owner answers (2026-12-03)
+
+The owner answered the questions above: one-shot sessions with four held-out
+chains, the shell helper, observed-only coverage, 400,000 tokens per session
+for 12 sessions with an even split of the 2.5 hours, ADR-69 accepted for the
+exploratory pilot, and a locally hosted model in place of the ChatGPT login.
+They are recorded with the launch step in
+[the launch note](../agentic-wam-p3-participant-launch.md). The prompt, the
+tool-call ceiling and the evidence budget are proposed there and still open.
