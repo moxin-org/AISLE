@@ -11,10 +11,21 @@ P2's offline execution ledger merged in [PR #617](https://github.com/moxin-org/A
 the [ledger report](agentic-wam-p2-ledger.md).
 Runtime capture/skill-span instrumentation remains a separate follow-up;
 P3's [readiness audit](agentic-wam-p3-readiness.md) records a no-go for collection
-and a bounded repair/pilot draft. The measured P3 pilot is unrun.
+and a bounded repair/pilot draft. Since then the worker half of a P3 session
+has run on the real staged graph ([bounded validation](agentic-wam-p3-capture-parity.md)),
+and the participant half runs end to end in unmeasured rehearsals with a
+locally hosted model ([participant launch](agentic-wam-p3-participant-launch.md)).
+The pilot protocol is not frozen or registered. The measured P3 pilot is unrun.
 P4's [offline shadow-selector prototype](agentic-wam-p4-shadow.md) prepares
 synthetic interface checks; useful candidate policies and runtime acceptance
 remain outstanding. Full P4 and P5–P6 remain proposed.
+
+Scope decision (owner, 2026-12-03): this track is not required for AISLE's
+core deliverables. P3 finishes as an exploratory pilot: one-shot sessions,
+four held-out chains each, a local open-weight model as the provider. P4 and
+P5 are paused until the P3 report and are dropped unless it shows a signal
+worth following. Of P6, only the bounded native smoke test proceeds, when a
+GPU host is available. Tracker: [#642](https://github.com/moxin-org/AISLE/issues/642).
 
 Start with execution-aligned skill evidence and explicit memory. Test their
 value before building a controller selector, and require a competent learned
