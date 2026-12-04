@@ -2,16 +2,22 @@
 """One P3 session: a participant writes a worker, then that worker runs the held-out chains.
 
 The participant and the chain launcher are passed in, so the same sequence
-serves the mock participant and a real front end. This module launches nothing
-by itself and applies no acceptance rule: it retains what happened, one record
-per assigned chain, for an analyzer that is not frozen yet
-(ADR-p3-codex-participant).
+serves the mock participant and a real front end. `run_session` applies no
+acceptance rule: it retains what happened, one record per assigned chain, for
+an analyzer that is not frozen yet (ADR-p3-codex-participant).
+
+The command line binds the confined launch (`p3_participant_launch.py`) and
+the real chain launcher. It executes the front end, a provider and the
+simulator, so running it needs the owner's authorization; it reports no
+measured session.
 """
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
+import re
 import sys
 import time
 from collections import Counter
@@ -25,6 +31,7 @@ from aisle.harness.p3_task_boundary import _identifier, write_once  # noqa: E402
 
 MAX_WALL_S = 9000  # the draft's 2.5 hours, participant and acceptance together
 MAX_CHAINS = 8  # the draft's held-out chains per session
+PILOT_CHAINS = 4  # the owner's even split of the session (2026-12-03)
 #: per chain, outside its four phases: preparing it and exporting its policy bundle
 OVERHEAD_S = 60.0
 
@@ -118,7 +125,7 @@ def run_session(
                 record["stop"] = "worker_changed_after_capture"
             else:
                 record["worker_sha256"] = made["worker_sha256"]
-                envelope = startup_timeout_s + timeout_s + ACCEPTANCE_S + CLEANUP_S + OVERHEAD_S
+                envelope = chain_envelope_s(startup_timeout_s, timeout_s)
                 record["stop"] = _chains(
                     record,
                     lambda index, seed: chain(
@@ -192,3 +199,77 @@ def _chains(record, launch, fits):
             ),
         )
     return "complete"
+
+
+def chain_envelope_s(startup_timeout_s, timeout_s):
+    """The wall time one chain must be able to use before it is started."""
+    return startup_timeout_s + timeout_s + ACCEPTANCE_S + CLEANUP_S + OVERHEAD_S
+
+
+def main(argv=None):
+    """Run one session from the shell; JSON on stdout, exit 0 iff every chain was attempted."""
+    from p3_participant_launch import ARMS, add_launch_arguments, bound_launch
+
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--root", default=str(Path(__file__).resolve().parents[1]))
+    parser.add_argument("--out", required=True, help="new directory for the session")
+    parser.add_argument("--socket-dir", required=True, help="short caller-owned directory")
+    parser.add_argument("--workspace-dir", required=True, help="new worker-visible directory")
+    parser.add_argument("--bundle", required=True, help="exported policy evidence bundle")
+    parser.add_argument("--arm", required=True, choices=ARMS)
+    parser.add_argument("--session-id", required=True)
+    parser.add_argument("--seeds", required=True, help="comma-separated held-out seeds")
+    parser.add_argument("--wall-s", type=float, default=MAX_WALL_S)
+    parser.add_argument("--timeout-s", type=float, default=300)
+    parser.add_argument("--startup-timeout-s", type=float, default=480)
+    add_launch_arguments(parser)
+    args = parser.parse_args(argv)
+    report = dict(ok=False, session_id=args.session_id, measured_session=False)
+    try:
+        names = args.seeds.split(",")
+        _require(
+            all(re.fullmatch(r"[0-9]+", name) for name in names),
+            "seeds must be comma-separated non-negative integers",
+        )
+        seeds = [int(name) for name in names]
+        _require(len(seeds) <= PILOT_CHAINS, "a pilot session has at most four held-out chains")
+        needed = len(seeds) * chain_envelope_s(args.startup_timeout_s, args.timeout_s)
+        _require(
+            0 < args.participant_wall_s <= args.wall_s - needed,
+            "the participant's share and every chain's envelope must fit the session deadline",
+        )
+        out = _canonical(args.out)
+        record = run_session(
+            root=args.root,
+            out=out,
+            socket_dir=args.socket_dir,
+            workspace=args.workspace_dir,
+            bundle=Path(args.bundle).resolve(strict=True),
+            arm=args.arm,
+            session_id=args.session_id,
+            seeds=seeds,
+            participant=bound_launch(
+                args, scratch=out / "participant-scratch", launch=out / "participant-launch"
+            ),
+            wall_s=args.wall_s,
+            timeout_s=args.timeout_s,
+            startup_timeout_s=args.startup_timeout_s,
+        )
+        report.update(
+            ok=record["stop"] == "complete",
+            out=str(out),
+            stop=record["stop"],
+            error=record.get("error"),
+            worker_sha256=record["worker_sha256"],
+            classifications=record["classifications"],
+        )
+    except KeyboardInterrupt:
+        report["error"] = "interrupted"
+    except Exception as error:
+        report["error"] = f"{type(error).__name__}: {error}"
+    print(json.dumps(report, sort_keys=True))
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

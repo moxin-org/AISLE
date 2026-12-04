@@ -240,6 +240,8 @@ uv run --extra sim --locked harness rollout --graph graphs/expert_t0.yaml --tier
   and PR conventions (read before your first change).
 - `docs/experiments.md` — the hypotheses, what has been measured, and
   where findings live.
+- `docs/model-providers.md` — which model providers a coding-agent
+  session can use, including a local open-weight model with no API cost.
 - `CLAUDE.md` — the development-agent contract; short, and humans are
   held to it too.
 - `docs/Project_AISLE_Experiment_Design.md` — the full design doc

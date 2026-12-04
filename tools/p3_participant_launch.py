@@ -15,6 +15,7 @@ the tests replace the binary probe, the audit, the wrapper and the reservation.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import shlex
@@ -277,6 +278,39 @@ def launch_participant(
         write_once(launch / "launch.json", json.dumps(record, indent=1, default=str) + "\n")
 
 
+def add_launch_arguments(parser):
+    """The arguments that bind a launch to its front end, provider, prompt and budgets."""
+    parser.add_argument("--codex", required=True, help="the pinned front-end binary")
+    parser.add_argument("--codex-sha256", required=True)
+    parser.add_argument("--upstream", required=True, help="http://127.0.0.1:<port>/v1")
+    parser.add_argument("--model", required=True, help="model name sent to the provider")
+    parser.add_argument("--prompt", default=str(DEFAULT_PROMPT), help="prompt file")
+    parser.add_argument("--token-ceiling", type=int, default=400_000)
+    parser.add_argument("--participant-wall-s", type=float, default=4500)
+    parser.add_argument("--tool-ceiling", type=int, default=200)
+    parser.add_argument("--evidence-calls", type=int, default=32)
+    parser.add_argument("--hidden-root", action="append", default=[], help="repeatable")
+
+
+def bound_launch(args, *, scratch, launch):
+    """`launch_participant` with everything bound except what a session passes it."""
+    return functools.partial(
+        launch_participant,
+        scratch=scratch,
+        launch=launch,
+        codex=Path(args.codex).resolve(strict=True),
+        codex_sha256=args.codex_sha256,
+        upstream=args.upstream,
+        prompt=Path(args.prompt).read_text(),
+        model=args.model,
+        token_ceiling=args.token_ceiling,
+        wall_s=args.participant_wall_s,
+        tool_ceiling=args.tool_ceiling,
+        evidence_calls=args.evidence_calls,
+        hidden_roots=[Path(p).resolve(strict=True) for p in args.hidden_root],
+    )
+
+
 def main(argv=None):
     """Launch one participant from the shell; JSON on stdout, exit 0 iff it reported ok."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -284,16 +318,7 @@ def main(argv=None):
     parser.add_argument("--bundle", required=True, help="exported policy evidence bundle")
     parser.add_argument("--arm", required=True, choices=ARMS)
     parser.add_argument("--session-id", required=True)
-    parser.add_argument("--codex", required=True, help="the pinned front-end binary")
-    parser.add_argument("--codex-sha256", required=True)
-    parser.add_argument("--upstream", required=True, help="http://127.0.0.1:<port>/v1")
-    parser.add_argument("--model", required=True, help="model name sent to the provider")
-    parser.add_argument("--prompt", default=str(DEFAULT_PROMPT), help="prompt file")
-    parser.add_argument("--token-ceiling", type=int, default=400_000)
-    parser.add_argument("--wall-s", type=float, default=4500)
-    parser.add_argument("--tool-ceiling", type=int, default=200)
-    parser.add_argument("--evidence-calls", type=int, default=32)
-    parser.add_argument("--hidden-root", action="append", default=[], help="repeatable")
+    add_launch_arguments(parser)
     args = parser.parse_args(argv)
     report = dict(ok=False, session_id=args.session_id, measured_session=False)
     try:
@@ -302,24 +327,12 @@ def main(argv=None):
         out.mkdir()
         (out / "work").mkdir()
         report["out"] = str(out)
-        result = launch_participant(
+        result = bound_launch(args, scratch=out / "scratch", launch=out / "launch")(
             work=out / "work",
             private=out / "private",
             bundle=Path(args.bundle).resolve(strict=True),
             arm=args.arm,
             session_id=args.session_id,
-            scratch=out / "scratch",
-            launch=out / "launch",
-            codex=Path(args.codex).resolve(strict=True),
-            codex_sha256=args.codex_sha256,
-            upstream=args.upstream,
-            prompt=Path(args.prompt).read_text(),
-            model=args.model,
-            token_ceiling=args.token_ceiling,
-            wall_s=args.wall_s,
-            tool_ceiling=args.tool_ceiling,
-            evidence_calls=args.evidence_calls,
-            hidden_roots=[Path(p).resolve(strict=True) for p in args.hidden_root],
         )
         report.update(
             ok=result.get("ok") is True,
@@ -327,6 +340,8 @@ def main(argv=None):
             error=result.get("error"),
             worker_sha256=result.get("worker_sha256"),
         )
+    except KeyboardInterrupt:
+        report["error"] = "interrupted"
     except Exception as error:
         report["error"] = f"{type(error).__name__}: {error}"
     print(json.dumps(report, sort_keys=True))

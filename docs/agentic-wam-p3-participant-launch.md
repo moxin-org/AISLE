@@ -60,6 +60,9 @@ command for `{evidence}` and the interpreter for `{python}`, and nothing else.
 
 ## Run the local provider
 
+How this option compares with a hosted provider is in
+[model providers](model-providers.md).
+
 The provider is a llama.cpp server on loopback. It is not part of `uv sync`:
 install it once and fetch the model file yourself.
 
@@ -70,11 +73,13 @@ curl -L -C - --retry 5 -O \
   https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF/resolve/0bdc580634ceac4c4d921f452777bf44228de9af/Inkling-2-Mini-NVFP4.gguf
 shasum -a 256 Inkling-2-Mini-NVFP4.gguf   # d4fcaf47...edfbd37, see Rehearsals
 llama-server -m Inkling-2-Mini-NVFP4.gguf --offline --host 127.0.0.1 \
-  --port 18080 -c 65536 --reasoning-budget 4096 -n 8192
+  --port 18080 -c 262144 --reasoning-budget 4096 -n 8192
 ```
 
 The file is 17.6 GB and the model's card asks for 32 GB of memory or more.
-The two limits at the end are required (see run 2 below). The server prints
+The two limits at the end are required (see run 2 below), and so is the
+large context: with 65,536 tokens a long session filled it (run 5). The
+server holds about 25 GB with this setting. The server prints
 its address when ready; `launch_participant` takes it as
 `upstream="http://127.0.0.1:18080/v1"`. The server also offers a chat page at
 its root address and an OpenAI-style API, which is a quick way to confirm it
@@ -100,10 +105,30 @@ The defaults are the proposed budgets: 4,500 seconds, 400,000 tokens, 200
 tool calls, 32 evidence calls, and the draft prompt. Hashing the binary in
 place, as above, is for a check; a registered session passes the pinned hash.
 
-This runs one participant, not a session: the session orchestrator
-(`tools/p3_session.py`) is not yet wired to it in a runnable script. The
-command executes the real front end, so a measured session still needs a
-registered protocol and the owner's authorization.
+That runs one participant. A whole session, the participant followed by its
+worker on the held-out chains, is one more command:
+
+```sh
+uv run --extra sim python tools/p3_session.py \
+  --out /private/tmp/p3-session-check --workspace-dir /private/tmp/p3-session-ws \
+  --socket-dir /private/tmp/p3s --bundle /path/to/policy-evidence \
+  --arm history --session-id check-1 --seeds 1001,1002,1003,1004 \
+  --codex "$CODEX" --codex-sha256 "$(shasum -a 256 "$CODEX" | cut -d' ' -f1)" \
+  --upstream http://127.0.0.1:18080/v1 --model inkling-2-mini
+```
+
+It takes the launch arguments above plus `--seeds`, `--workspace-dir` and
+`--socket-dir`; `--out` and `--workspace-dir` must not exist yet. It accepts at
+most four seeds and gives the participant 4,500 of the session's 9,000 seconds
+(`--participant-wall-s`, `--wall-s`; 9,000 is the maximum). It refuses a split
+that leaves less than one full chain envelope per seed. It writes `session.json` under `--out`,
+prints a summary and exits 0 only when every assigned chain was attempted;
+that says nothing about whether the worker succeeded. The seeds shown are
+placeholders: held-out seeds come from a registration.
+
+Both commands execute the real front end, and the session command also starts
+the simulator. A measured session still needs a registered protocol and the
+owner's authorization.
 
 ## Limits
 
@@ -119,6 +144,13 @@ registered protocol and the owner's authorization.
   server build and its settings.
 - **One protocol message is limited to 64 KiB** by the matched app-server
   reader. The provider must bound reasoning and response length (see run 2).
+- **One evidence answer is limited to 24,000 bytes** for the same reason: the
+  front end reports a command's output in one protocol message. A longer
+  answer is refused with `evidence_response_too_large` and still costs a call
+  (see session run B).
+- **The display must be awake while chains run.** Genesis asks macOS for a
+  screen at start-up and finds none when the display sleeps; the simulator
+  node then exits (see session run A). Run sessions under `caffeinate -d`.
 - **Generation is not seeded.** Two sessions with the same prompt differ.
 
 ## Rehearsals (unmeasured, 2026-12-03)
@@ -133,6 +165,7 @@ offline, with fixture evidence. None is a P3 session.
 | 2 | trace | none | failure after about 13 tool calls | 12 (1 refused: `history`) | 13 | none |
 | 3 | history | reasoning 4,096 and response 8,192 tokens | agent done, 29 min | 10 (1 refused: bad endpoint) | 28 | 153 lines; correct on a scripted request |
 | 4 | trace | as run 3; prompt with local checking | agent done, 10 min | 7 (3 refused) | 13 | 4,009 bytes; correct on a scripted request |
+| 5 | history | as run 3, through the command line | failure after 39 tool calls | 13 (3 refused) | 39 | written before the failure; correct on a scripted request |
 
 Run 1 used an earlier, wider set of read grants and no file tools; runs 2 and
 3 used the grants described above.
@@ -154,10 +187,46 @@ Run 1 used an earlier, wider set of read grants and no file tools; runs 2 and
   model wrote a stand-in controller, ran `worker.py` against it, removed the
   controller and stopped. The session metered 33,401 tokens, 12,597 of them
   generated.
+- **Run 5.** The first run through the command line. The conversation reached
+  the server's 65,536-token context, the last response was cut off inside a
+  tool call, and the relay refused the incomplete stream. Runs 1 to 5 all used
+  a 65,536-token context; later runs use 262,144.
+
+## Session rehearsals (unmeasured, 2026-12-03)
+
+Three runs of `tools/p3_session.py` with the same model and server settings
+(context 262,144), history arm, a retained development bundle and development
+seeds 402 to 405. None is a P3 session and no result here is evidence about
+either arm.
+
+| Run | Participant | Chains | Session stop |
+| --- | --- | --- | --- |
+| A | agent done, about 28 min, 20 evidence calls (1 refused) | 4 infrastructure exclusions | complete |
+| B | failure after 58 s, 3 evidence calls | 4 not run | participant failure |
+| C | agent done, about 38 min, 16 evidence calls | 1 success, 2 physical failures, 1 infrastructure exclusion | complete |
+
+- **Run A.** The display had gone to sleep during the participant's half.
+  Every chain's simulator node exited with `IndexError: list index out of
+  range` from the window library's screen list, and each chain was recorded as
+  an infrastructure exclusion in under a minute.
+- **Run B.** The participant asked for 200 journal records in one call. The
+  126 KB answer exceeded the 64 KiB protocol message limit and the session
+  ended. The evidence channel now bounds an answer at 24,000 bytes and the
+  prompt says to read in pieces.
+- **Run C.** With the display kept awake and the bounded channel, the session
+  ran to the end in 50 minutes. Seed 403 succeeded in 41 s of active time.
+  Seeds 404 and 405 completed their episodes with a failed verdict. On seed
+  402 the worker did not finish within the 300 s active limit; the chain was
+  recorded as an infrastructure exclusion with the worker error `timed out`.
+
+Two things in run C need a look before a registration. A worker that stalls
+is recorded as an infrastructure exclusion, although the stall may be the
+worker's own fault. And the successful chain's guard-traversal check reported
+`trace source reference mismatch`, so its traversal was not verified.
 
 What these show: the confined launch, relay, helper and capture work end to
 end with this model, and the two server limits are required, so a
-registration must bind them. What they do not show: a worker's behaviour on
+registration must bind them. What the participant-only runs do not show: a worker's behaviour on
 the simulator, any difference between the arms, or reliability. One of three
 completed workers was broken, and that one was written before the prompt
 offered local checking. One later run is not evidence that checking prevents
