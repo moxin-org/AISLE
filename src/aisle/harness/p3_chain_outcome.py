@@ -13,6 +13,11 @@ PHASES = ("startup_s", "active_s", "acceptance_s", "cleanup_s")
 NORMAL_TERMINATIONS = frozenset({"coordinator_closed", "cleanup_acknowledged"})
 MISSING = {"receipt": "missing"}
 MAX_RECEIPT = 1 << 20
+# A healthy simulator answers a waiting `next` with at least a tick every simulated
+# second, a few wall seconds; a call open longer than this was not the worker's doing.
+WORKER_STALL_S = 60.0
+# The link and the supervisor start the active clock a moment apart.
+ACTIVE_LIMIT_REACHED = 0.99
 
 
 def _seconds(value):
@@ -61,6 +66,34 @@ def _participant(candidate, chain):
     ):
         return "worker: " + str(worker.get("error") or f"exit {worker.get('exit_code')}")
     return None
+
+
+def _worker_stalled(chain, envelope):
+    """True when the chain ran out its active limit while the controller owed the worker nothing.
+
+    Judged from controller-owned records only, never from error text. The active
+    phase must have reached its limit, and all three receipts must exist. The
+    session summary names the call left open at the end and how long it had
+    waited. No open call means the worker stopped asking. A call open only
+    briefly means the controller was still answering and the worker used up the
+    limit without finishing. A call open longer means the controller side went
+    quiet, which stays an exclusion, as does a summary written before the field
+    existed. A simulator that goes quiet only in the last WORKER_STALL_S of the
+    limit cannot be told apart and counts against the worker.
+    """
+    summary = chain["session_summary"]
+    if (
+        MISSING in (chain["host_receipt"], summary, chain["worker"])
+        or chain["worker"].get("ok") is True
+        or chain["timing"]["active_s"] < ACTIVE_LIMIT_REACHED * envelope["active_s"]
+        or "open_call" not in summary
+    ):
+        return False
+    waiting = summary["open_call"]
+    if waiting is None:
+        return True
+    waited = waiting.get("waited_s") if isinstance(waiting, dict) else None
+    return _seconds(waited) and waited < WORKER_STALL_S
 
 
 def _receipt(path, name):
@@ -125,6 +158,7 @@ def chain_outcome(*, candidate_sha256, chain, envelope):
     )
     exclusion = _participant(candidate_sha256, chain)
     overrun = _timing(chain["timing"], envelope)
+    stalled = _worker_stalled(chain, envelope)
     if exclusion is None and overrun is not None:
         exclusion = "deadline:" + overrun
     _require(
@@ -142,7 +176,7 @@ def chain_outcome(*, candidate_sha256, chain, envelope):
     if completion["ok"] and not success:
         classification = "physical_failure"
     elif exclusion is not None:
-        classification = "infrastructure_exclusion"
+        classification = "participant_failure" if stalled else "infrastructure_exclusion"
     elif not completion["ok"]:
         classification = "chain_incomplete"
     else:
@@ -151,6 +185,7 @@ def chain_outcome(*, candidate_sha256, chain, envelope):
         chain_id=chain["chain_id"],
         participant_ok=exclusion is None,
         exclusion=exclusion,
+        worker_stalled=stalled,
         chain_complete=completion["ok"],
         completion=completion,
         verdicts=verdicts,

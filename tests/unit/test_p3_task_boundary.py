@@ -180,8 +180,9 @@ class Transport:
         self.sent.append((topic, payload, metadata))
 
 
-def session(tmp_path, transport=None, calls=32):
+def session(tmp_path, transport=None, calls=32, **options):
     return TaskSession(
+        **options,
         evidence=Evidence(),
         transport=transport or Transport(),
         output=tmp_path / "task",
@@ -294,3 +295,27 @@ def test_cancellation_is_retained_by_name_and_never_ok(tmp_path, failure):
     assert result["ok"] is False and result["input_exhausted"] is False
     assert result["error"] == (str(failure) or type(failure).__name__)
     assert result["error"]
+
+
+def test_summary_names_the_call_left_open_and_how_long_it_waited(tmp_path):
+    """HAR-4, TRT-9: a session cut off inside a call records that the worker was waiting."""
+    ticks = iter([10.0, 250.0])
+
+    class Silent(Transport):
+        def next_event(self):
+            raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        with session(tmp_path, Silent(), clock=lambda: next(ticks)) as active:
+            active.call(dict(operation="next", arguments={}))
+    summary = json.loads((tmp_path / "task/summary.json").read_text())
+    assert summary["open_call"] == dict(call=1, waited_s=240.0)
+
+
+def test_summary_has_no_open_call_once_every_call_was_answered(tmp_path):
+    """HAR-4, TRT-9: a worker that stops asking leaves no call open."""
+    with pytest.raises(ValueError, match="exhaust"):
+        with session(tmp_path) as active:
+            active.call(dict(operation="act", arguments=dict(topic="joint_cmd")))
+    summary = json.loads((tmp_path / "task/summary.json").read_text())
+    assert summary["open_call"] is None

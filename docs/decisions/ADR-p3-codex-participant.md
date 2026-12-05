@@ -173,5 +173,6 @@ chains, the shell helper, observed-only coverage, 400,000 tokens per session
 for 12 sessions with an even split of the 2.5 hours, ADR-69 accepted for the
 exploratory pilot, and a locally hosted model in place of the ChatGPT login.
 They are recorded with the launch step in
-[the launch note](../agentic-wam-p3-participant-launch.md). The prompt, the
-tool-call ceiling and the evidence budget are proposed there and still open.
+[the launch note](../agentic-wam-p3-participant-launch.md). On 2026-12-04 the
+owner confirmed the tool-call ceiling of 200 and the evidence budget of 32.
+The prompt is a draft until a registration binds it.
