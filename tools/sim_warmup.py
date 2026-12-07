@@ -34,6 +34,14 @@ def _stage_times(embodiment: str, seed: int, headless: bool) -> dict:
     actually sees. Cache-warmth is inferred from the observed add_entity
     wall time (cold ~280 s vs warm ~9 s on the measured lane machine).
     """
+    from aisle.scenes.pharmacy import load_physics
+
+    # refuse an unknown embodiment by name before the simulator is imported,
+    # so the refusal is the same with and without the sim extra installed
+    known = sorted(load_physics()["embodiment"])
+    if embodiment not in known:
+        raise ValueError(f"unknown embodiment {embodiment!r}: expected one of {known}")
+
     import genesis as gs
 
     stages: dict[str, float] = {}
