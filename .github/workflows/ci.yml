@@ -78,4 +78,13 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
+      # The SO-101 vendor package, pinned, for the tests that import its planner
+      # (pick-at-so101-planner): they skip without it. Cloned outside the
+      # workspace so no repo-tree scan sees it; a checkout that does not import
+      # fails those tests instead of skipping them. Bump the SHA deliberately.
+      - run: |
+          git clone --quiet https://github.com/dorarobotics/so-arm101-dora-node "$RUNNER_TEMP/so-arm101-dora-node"
+          git -C "$RUNNER_TEMP/so-arm101-dora-node" checkout --quiet 120e642f8a4e5099b07431c81ed464cdd74e4a25
       - run: uv run pytest -m unit
+        env:
+          AISLE_SO101_NODE_SRC: ${{ runner.temp }}/so-arm101-dora-node

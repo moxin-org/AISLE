@@ -8,7 +8,10 @@ to the vendor node (spec-so101). The vendor node does the interpolation, safety
 checks and settling; this node never commands joints itself.
 
 Waypoints are thinned to one per ``AISLE_PLANNER_STRIDE_DEG`` of joint travel (each
-stage's last waypoint always kept). ``NOT_REACHED`` answers are logged and the plan
+stage's last waypoint always kept). ``AISLE_PLANNER_WAYPOINTS=so101_pick`` takes the
+waypoints from the vendor package's own pick planner instead of ``StagedPlan``, with a
+``plan_joint_state`` dry run before each move (see pick_at_so101_planner.py); the
+default is ``staged_plan``. ``NOT_REACHED`` answers are logged and the plan
 continues, as the expert's stage bail does; ``TRACKING_ERROR`` and any refusal abort
 the plan.
 
@@ -175,13 +178,27 @@ class Planner:
         return None
 
 
+def make_planner(waypoints: str, send, **kwargs) -> Planner:
+    """The planner for ``AISLE_PLANNER_WAYPOINTS``; an unknown value is refused."""
+    if waypoints == "staged_plan":
+        return Planner(send, **kwargs)
+    if waypoints == "so101_pick":
+        from aisle.nodes.pick_at_so101_planner import PickAtPlanner
+
+        return PickAtPlanner(send, **kwargs)
+    raise ValueError(
+        f"AISLE_PLANNER_WAYPOINTS={waypoints!r}: expected 'staged_plan' or 'so101_pick'"
+    )
+
+
 def main() -> None:
     from aisle.topics import make_sender
     from aisle.turn_node import Node
 
     node = Node()
     sender = make_sender(node)
-    planner = Planner(
+    planner = make_planner(
+        os.environ.get("AISLE_PLANNER_WAYPOINTS", "staged_plan"),
         lambda topic, value: sender(topic, value, {}),
         stride_deg=float(os.environ.get("AISLE_PLANNER_STRIDE_DEG", "8")),
         max_speed_deg_s=float(os.environ.get("AISLE_PLANNER_MAX_SPEED_DEG_S", "57.3")),
