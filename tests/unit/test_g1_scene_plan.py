@@ -10,7 +10,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import trimesh
 
 from aisle.kinematics import load_urdf_chain
 from aisle.nodes.budget_guard import load_limits
@@ -56,6 +55,18 @@ _HAND = (
 )
 
 
+def _stl_vertices(path: Path) -> np.ndarray:
+    """Vertices (n, 3) of a binary STL: an 80-byte header, a triangle count,
+    then 50 bytes per triangle (normal, three vertices, attribute). Read with
+    numpy so the unit environment needs no mesh library."""
+    raw = path.read_bytes()
+    count = int(np.frombuffer(raw, dtype="<u4", count=1, offset=80)[0])
+    assert len(raw) == 84 + 50 * count, f"{path.name} is not a binary STL"
+    triangle = np.dtype([("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("attr", "<u2")])
+    triangles = np.frombuffer(raw, dtype=triangle, count=count, offset=84)
+    return triangles["vertices"].reshape(-1, 3).astype(float)
+
+
 def _hand_aabb() -> tuple[np.ndarray, np.ndarray]:
     """World AABB of wrist+dex1+fingers at HOME, from the vendored URDF."""
     chain = load_urdf_chain(
@@ -74,10 +85,8 @@ def _hand_aabb() -> tuple[np.ndarray, np.ndarray]:
     lo = np.full(3, np.inf)
     hi = np.full(3, -np.inf)
     for name, local in _HAND:
-        mesh = trimesh.load(MESHES / name, force="mesh")
-        world = trimesh.transformations.transform_points(
-            np.asarray(mesh.vertices, dtype=float), wrist @ local
-        )
+        pose = wrist @ local
+        world = _stl_vertices(MESHES / name) @ pose[:3, :3].T + pose[:3, 3]
         lo = np.minimum(lo, world.min(axis=0))
         hi = np.maximum(hi, world.max(axis=0))
     return lo, hi
