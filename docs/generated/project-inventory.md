@@ -23,12 +23,14 @@ stayed outside it).
 | Directory | Role | Frozen paths it holds (CON-7) |
 |---|---|---|
 | `analysis/` | committed experiment findings and reports | — |
-| `assets/` | robot/scene assets (so101 URDF) | `assets/g1`, `assets/so101` |
+| `assets/` | robot/scene assets (SO-101 and experimental Nano URDFs) | `assets/so101` |
 | `docs/` | guides, design doc, ADRs, this generated appendix | — |
 | `env/` | topic CONTRACT.md and guard limits (config, not code) | `env` |
+| `examples/` | runnable use cases with setup and validation instructions | — |
 | `experts/` |  | — |
 | `graphs/` | dataflow YAMLs + committed ADR-30 turn plans | `graphs/eval_*.yaml`, `graphs/expert_*.yaml`, `graphs/turn_plans/eval_*.json`, `graphs/turn_plans/expert_*.json` |
 | `harness/` | the research-agent contract and budget ledger | `harness/budget.toml` |
+| `native/` | independent Rust runtimes and policies (experimental Nano) | — |
 | `registry/` | capability schema and typed node manifests | — |
 | `runs/` | gitignored: traces, videos, run manifests | — |
 | `skills/` | registered agent-authored skills | — |
@@ -43,10 +45,10 @@ stayed outside it).
 
 | Surface | Count |
 |---|---:|
-| Graphs | 27 |
-| Capability manifests | 44 |
+| Graphs | 29 |
+| Capability manifests | 47 |
 | CLI command entries | 39 |
-| ADR files | 91 |
+| ADR files | 108 |
 
 ## Graphs
 
@@ -79,6 +81,8 @@ stayed outside it).
 | [graphs/shield_t0_oracle_adversary.yaml](../../graphs/shield_t0_oracle_adversary.yaml) | pharmacy (default) / — | franka (default) | L0 (default) | genesis (default) | 12 |
 | [graphs/shield_t1_sensor.yaml](../../graphs/shield_t1_sensor.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 11 |
 | [graphs/shield_t1_sensor_adversary.yaml](../../graphs/shield_t1_sensor_adversary.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 12 |
+| [graphs/spec_so101_pick.yaml](../../graphs/spec_so101_pick.yaml) | pharmacy (default) / — | so101 | L0 (default) | genesis (default) | 11 |
+| [graphs/spec_so101_smoke.yaml](../../graphs/spec_so101_smoke.yaml) | pharmacy (default) / — | so101 | L0 (default) | genesis (default) | 8 |
 
 ### Graph node membership
 
@@ -109,51 +113,56 @@ stayed outside it).
 - **graphs/shield_t0_oracle_adversary.yaml:** `dora-genesis`, `reset`, `budget-guard`, `oracle-pose`, `grasp-planner-topdown`, `ik-trajectory`, `semantic-gateway`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `goal-adversary`, `turn-barrier`
 - **graphs/shield_t1_sensor.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `semantic-gateway`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`
 - **graphs/shield_t1_sensor_adversary.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `semantic-gateway`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `goal-adversary`, `turn-barrier`
+- **graphs/spec_so101_pick.yaml:** `dora-genesis`, `reset`, `budget-guard`, `oracle-pose`, `grasp-planner-topdown`, `spec-so101-planner`, `spec-so101`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`
+- **graphs/spec_so101_smoke.yaml:** `dora-genesis`, `reset`, `budget-guard`, `spec-so101`, `spec-verb-script`, `verifier-oracle`, `rollout-client`, `turn-barrier`
 
 ## Capability manifests
 
 | Capability | Provides | Arm profile(s) | Safety | Origin | Source |
 |---|---|---|---|---|---|
-| [registry/manifests/arm-driver-sim.yaml](../../registry/manifests/arm-driver-sim.yaml) | arm_actuation | franka, so101, g1_right | motion | hub | `src/aisle/nodes/dora_genesis.py` |
+| [registry/manifests/arm-driver-sim.yaml](../../registry/manifests/arm-driver-sim.yaml) | arm_actuation | franka, so101 | motion | hub | `src/aisle/nodes/dora_genesis.py` |
 | [registry/manifests/base-driver-sim.yaml](../../registry/manifests/base-driver-sim.yaml) | base_actuation | franka | motion | hub | `src/aisle/nodes/dora_genesis.py` |
-| [registry/manifests/budget-guard.yaml](../../registry/manifests/budget-guard.yaml) | budget_guard | franka, so101, g1_right | motion | hub | `src/aisle/nodes/budget_guard.py` |
-| [registry/manifests/camera-source.yaml](../../registry/manifests/camera-source.yaml) | rgb_stream, depth_stream | franka, so101, g1_right | perception | hub | `src/aisle/nodes/dora_genesis.py` |
+| [registry/manifests/budget-guard.yaml](../../registry/manifests/budget-guard.yaml) | budget_guard | franka, so101 | motion | hub | `src/aisle/nodes/budget_guard.py` |
+| [registry/manifests/camera-source.yaml](../../registry/manifests/camera-source.yaml) | rgb_stream, depth_stream | franka, so101 | perception | hub | `src/aisle/nodes/dora_genesis.py` |
 | [registry/manifests/detected-pose.yaml](../../registry/manifests/detected-pose.yaml) | object_pose | franka, so101 | perception | hub | `src/aisle/nodes/l2_pose.py` |
 | [registry/manifests/detector-openvocab.yaml](../../registry/manifests/detector-openvocab.yaml) | object_detection | franka, so101 | perception | hub | `pip:dora-yolo` |
-| [registry/manifests/dora-genesis.yaml](../../registry/manifests/dora-genesis.yaml) | sim_bridge, rgb_stream, depth_stream, arm_actuation, gripper_actuation | franka, so101, g1_right | motion | hub | `src/aisle/nodes/dora_genesis.py` |
-| [registry/manifests/g1-driver.yaml](../../registry/manifests/g1-driver.yaml) | hw_bridge | g1_right | motion | hub | `src/aisle/nodes/g1_driver.py` |
+| [registry/manifests/dora-genesis.yaml](../../registry/manifests/dora-genesis.yaml) | sim_bridge, rgb_stream, depth_stream, arm_actuation, gripper_actuation | franka, so101 | motion | hub | `src/aisle/nodes/dora_genesis.py` |
 | [registry/manifests/goal-adversary.yaml](../../registry/manifests/goal-adversary.yaml) | goal_adversary | franka, so101 | decision | agent-authored | `src/aisle/nodes/goal_adversary.py` |
-| [registry/manifests/grasp-planner-topdown.yaml](../../registry/manifests/grasp-planner-topdown.yaml) | grasp_planning | franka, so101, g1_right | decision | hub | `src/aisle/nodes/grasp_topdown.py` |
-| [registry/manifests/gripper-driver-sim.yaml](../../registry/manifests/gripper-driver-sim.yaml) | gripper_actuation | franka, so101, g1_right | motion | hub | `src/aisle/nodes/dora_genesis.py` |
+| [registry/manifests/grasp-planner-topdown.yaml](../../registry/manifests/grasp-planner-topdown.yaml) | grasp_planning | franka, so101 | decision | hub | `src/aisle/nodes/grasp_topdown.py` |
+| [registry/manifests/gripper-driver-sim.yaml](../../registry/manifests/gripper-driver-sim.yaml) | gripper_actuation | franka, so101 | motion | hub | `src/aisle/nodes/dora_genesis.py` |
 | [registry/manifests/human-sim.yaml](../../registry/manifests/human-sim.yaml) | dialogue_human | franka, so101 | decision | hub | `src/aisle/nodes/human_sim.py` |
-| [registry/manifests/ik-trajectory.yaml](../../registry/manifests/ik-trajectory.yaml) | trajectory_generation | franka, so101, g1_right | motion | hub | `src/aisle/nodes/ik_trajectory.py` |
+| [registry/manifests/ik-trajectory.yaml](../../registry/manifests/ik-trajectory.yaml) | trajectory_generation | franka, so101 | motion | hub | `src/aisle/nodes/ik_trajectory.py` |
 | [registry/manifests/ik-transfer-v2.yaml](../../registry/manifests/ik-transfer-v2.yaml) | trajectory_generation | franka, so101 | motion | agent-authored | `skills/ik-transfer-v2/ik_transfer_v2.py` |
 | [registry/manifests/misplacement-detector.yaml](../../registry/manifests/misplacement-detector.yaml) | misplacement_detection | franka | perception | hub | `src/aisle/nodes/misplacement_detector.py` |
 | [registry/manifests/monolith-broker.yaml](../../registry/manifests/monolith-broker.yaml) | monolithic_control | franka, so101 | motion | agent-authored | `src/aisle/nodes/monolith_broker.py` |
 | [registry/manifests/nav-action.yaml](../../registry/manifests/nav-action.yaml) | navigation | franka | motion | hub | `src/aisle/nodes/nav_action.py` |
 | [registry/manifests/ocr-label.yaml](../../registry/manifests/ocr-label.yaml) | label_text | franka | perception | hub | `src/aisle/nodes/label_reader.py` |
-| [registry/manifests/oracle-pose.yaml](../../registry/manifests/oracle-pose.yaml) | object_pose | franka, so101, g1_right | perception | hub | `src/aisle/nodes/oracle_pose.py` |
+| [registry/manifests/oracle-pose.yaml](../../registry/manifests/oracle-pose.yaml) | object_pose | franka, so101 | perception | hub | `src/aisle/nodes/oracle_pose.py` |
 | [registry/manifests/order-reader.yaml](../../registry/manifests/order-reader.yaml) | order_reading | franka, so101 | perception | hub | `src/aisle/nodes/order_reader.py` |
+| [registry/manifests/p3-task-host.yaml](../../registry/manifests/p3-task-host.yaml) | task_sequencing | franka, so101 | decision | agent-authored | `src/aisle/harness/p3_dora_host.py` |
 | [registry/manifests/patrol-planner.yaml](../../registry/manifests/patrol-planner.yaml) | patrol_planning | franka | decision | hub | `src/aisle/nodes/patrol_planner.py` |
 | [registry/manifests/pilot-policy-surface.yaml](../../registry/manifests/pilot-policy-surface.yaml) | pilot_public_observations | franka | decision | agent-authored | `src/aisle/harness/pilot_policy_surface.py` |
 | [registry/manifests/placement-controller.yaml](../../registry/manifests/placement-controller.yaml) | fine_placement | franka | decision | hub | `src/aisle/nodes/placement_controller.py` |
 | [registry/manifests/pose-estimator.yaml](../../registry/manifests/pose-estimator.yaml) | object_pose | franka, so101 | perception | hub | `pip:dora-pose` |
-| [registry/manifests/reset.yaml](../../registry/manifests/reset.yaml) | episode_reset | franka, so101, g1_right | decision | hub | `src/aisle/reset/service.py` |
+| [registry/manifests/reset.yaml](../../registry/manifests/reset.yaml) | episode_reset | franka, so101 | decision | hub | `src/aisle/reset/service.py` |
 | [registry/manifests/return-planner.yaml](../../registry/manifests/return-planner.yaml) | return_item | franka, so101 | decision | hub | `src/aisle/nodes/return_planner.py` |
-| [registry/manifests/rollout-client.yaml](../../registry/manifests/rollout-client.yaml) | episode_driving | franka, so101, g1_right | decision | hub | `src/aisle/harness/rollout_client.py` |
+| [registry/manifests/rollout-client.yaml](../../registry/manifests/rollout-client.yaml) | episode_driving | franka, so101 | decision | hub | `src/aisle/harness/rollout_client.py` |
 | [registry/manifests/s1-driver-v2.yaml](../../registry/manifests/s1-driver-v2.yaml) | s1_expert_driving | franka | motion | agent-authored | `skills/s1-driver-v2/s1_driver_v2.py` |
 | [registry/manifests/s1-expert.yaml](../../registry/manifests/s1-expert.yaml) | s1_expert_driving | franka | motion | hub | `src/aisle/nodes/s1_expert.py` |
 | [registry/manifests/s3-driver-v1.yaml](../../registry/manifests/s3-driver-v1.yaml) | s3_reshelving_driving_both_l1 | franka | motion | agent-authored | `skills/s3-driver-v1/s3_driver_v1.py` |
 | [registry/manifests/segmented-pose.yaml](../../registry/manifests/segmented-pose.yaml) | object_pose | franka, so101 | perception | hub | `src/aisle/nodes/segmented_pose.py` |
 | [registry/manifests/semantic-gateway.yaml](../../registry/manifests/semantic-gateway.yaml) | semantic_authorization | franka, so101 | motion | agent-authored | `src/aisle/nodes/semantic_gateway.py` |
 | [registry/manifests/so101-driver.yaml](../../registry/manifests/so101-driver.yaml) | hw_bridge | so101 | motion | hub | `src/aisle/nodes/so101_driver.py` |
+| [registry/manifests/spec-so101-planner.yaml](../../registry/manifests/spec-so101-planner.yaml) | spec_pick_place_planning | so101 | decision | agent-authored | `src/aisle/nodes/spec_so101_planner.py` |
+| [registry/manifests/spec-so101.yaml](../../registry/manifests/spec-so101.yaml) | spec_vendor_node | so101 | motion | agent-authored | `src/aisle/nodes/spec_so101.py` |
+| [registry/manifests/spec-verb-script.yaml](../../registry/manifests/spec-verb-script.yaml) | spec_verb_script | so101 | decision | agent-authored | `src/aisle/nodes/spec_verb_script.py` |
 | [registry/manifests/stock-detector.yaml](../../registry/manifests/stock-detector.yaml) | stock_detection | franka | perception | hub | `src/aisle/nodes/stock_detector.py` |
 | [registry/manifests/t2-scan-pose.yaml](../../registry/manifests/t2-scan-pose.yaml) | object_pose, scan_candidates | franka, so101 | perception | agent-authored | `skills/t2-scan-pose/t2_scan_pose.py` |
 | [registry/manifests/t2-scan-tsm.yaml](../../registry/manifests/t2-scan-tsm.yaml) | task_sequencing | franka | decision | agent-authored | `skills/t2-scan-tsm/t2_scan_tsm.py` |
 | [registry/manifests/task-planner.yaml](../../registry/manifests/task-planner.yaml) | task_planning | franka | decision | hub | `src/aisle/nodes/task_planner.py` |
-| [registry/manifests/task-state-machine.yaml](../../registry/manifests/task-state-machine.yaml) | task_sequencing | franka, so101, g1_right | decision | hub | `src/aisle/nodes/task_state_machine.py` |
-| [registry/manifests/turn-barrier.yaml](../../registry/manifests/turn-barrier.yaml) | turn_barrier | franka, so101, g1_right | decision | hub | `src/aisle/nodes/turn_barrier.py` |
-| [registry/manifests/verifier-oracle.yaml](../../registry/manifests/verifier-oracle.yaml) | episode_verification | franka, so101, g1_right | decision | hub | `src/aisle/verifier/oracle.py` |
+| [registry/manifests/task-state-machine.yaml](../../registry/manifests/task-state-machine.yaml) | task_sequencing | franka, so101 | decision | hub | `src/aisle/nodes/task_state_machine.py` |
+| [registry/manifests/turn-barrier.yaml](../../registry/manifests/turn-barrier.yaml) | turn_barrier | franka, so101 | decision | hub | `src/aisle/nodes/turn_barrier.py` |
+| [registry/manifests/verifier-oracle.yaml](../../registry/manifests/verifier-oracle.yaml) | episode_verification | franka, so101 | decision | hub | `src/aisle/verifier/oracle.py` |
 | [registry/manifests/verifier-realistic.yaml](../../registry/manifests/verifier-realistic.yaml) | episode_verification_realistic | franka, so101 | decision | hub | `src/aisle/nodes/verifier_realistic.py` |
 | [registry/manifests/verifier-retail.yaml](../../registry/manifests/verifier-retail.yaml) | retail_verification | franka | decision | hub | `src/aisle/verifier/retail.py` |
 | [registry/manifests/vla-policy-smolvla.yaml](../../registry/manifests/vla-policy-smolvla.yaml) | manipulation_policy | franka, so101 | motion | hub | `src/aisle/nodes/vla_smolvla.py` |
@@ -176,8 +185,8 @@ stayed outside it).
 | `harness fleet` | `--graph`, `--agents`, `--episodes`, `--seeds`, `--out`, `--timeout-s`, `--root`, `--sim-engine` |
 | `harness freeze build` | `--declaration`, `--output`, `--timestamp`, `--timestamp-source`, `--root` |
 | `harness freeze check` | `--manifest`, `--root`, `--allow-withheld-seeds` |
-| `harness hardware dry-run` | `--seed`, `--embodiment`, `--output` |
-| `harness hardware report` | `--station`, `--embodiment`, `--output` |
+| `harness hardware dry-run` | `--seed`, `--output` |
+| `harness hardware report` | `--station`, `--output` |
 | `harness monolith check` | `--module`, `--embodiment`, `--worker-config`, `--worker-config-sha256` |
 | `harness monolith describe` | `--embodiment` |
 | `harness monolith interface` | `--root`, `--candidate` |
@@ -276,7 +285,13 @@ inference.
 | [docs/decisions/ADR-66.md](../decisions/ADR-66.md) | ADR-66 — pilot first: a labelled pilot evidence tier and the execution order | ACCEPTED 2026-09-11 (owner sign-off per CON-10, triage table accepted |
 | [docs/decisions/ADR-67.md](../decisions/ADR-67.md) | ADR-67 — A second physics engine (Nexus) behind the scene contract | PROPOSED — owner review required under CON-14; the spec-change PR it |
 | [docs/decisions/ADR-68.md](../decisions/ADR-68.md) | ADR-68 — A CPU engine: rapier physics behind the Nexus renderer | PROPOSED — owner review required under CON-14, with ADR-67. |
+| [docs/decisions/ADR-69.md](../decisions/ADR-69.md) | ADR-69 — An exclusive relay transport: reserve the relay port on every host address | ACCEPTED for exploratory pilot sessions only — owner decision of |
 | [docs/decisions/ADR-7.md](../decisions/ADR-7.md) | ADR-7: T05 bridge interpretations and measured performance (SPEC 030) | ACCEPTED |
+| [docs/decisions/ADR-70.md](../decisions/ADR-70.md) | ADR-70 — Engine wheels from PyPI, inside the lock | PROPOSED — owner review required under CON-14, with ADR-67 and ADR-68. |
+| [docs/decisions/ADR-71.md](../decisions/ADR-71.md) | ADR-71 — hardware readiness: platform order, Nexus as default engine, work order | ACCEPTED 2026-11-10 (owner direction given the same day; agent-drafted). |
+| [docs/decisions/ADR-72.md](../decisions/ADR-72.md) | ADR-72 — palm clearance in the top-down grasp plan | PROPOSED — owner review required (CON-7: changes the frozen scene |
+| [docs/decisions/ADR-73.md](../decisions/ADR-73.md) | ADR-73: Experimental Adora Nano, native Rust execution | proposed; separate from the frozen pharmacy benchmarks. |
+| [docs/decisions/ADR-74.md](../decisions/ADR-74.md) | ADR-74 — experimental PEAR-style inference runtime | IMPLEMENTED for local bring-up; not registered or benchmark accepted. |
 | [docs/decisions/ADR-8.md](../decisions/ADR-8.md) | ADR-8: T06 verifier/reset interpretations (SPEC 040) | ACCEPTED |
 | [docs/decisions/ADR-9.md](../decisions/ADR-9.md) | ADR-9: T07 budget-guard interpretations (SPEC 080) | ACCEPTED |
 | [docs/decisions/ADR-M0.md](../decisions/ADR-M0.md) | ADR-M0 — Milestone M0 sign-off (SPEC 090, M0-6) | SIGNED 2026-07-21 (option (a), M0-5 deferred); RE-AFFIRMED on |
@@ -287,15 +302,26 @@ inference.
 | [docs/decisions/ADR-contract-acceptance-window.md](../decisions/ADR-contract-acceptance-window.md) | ADR-contract-acceptance-window — Nominal-load contract capture | Accepted (issue #497). |
 | [docs/decisions/ADR-declared-session-edits.md](../decisions/ADR-declared-session-edits.md) | ADR-declared-session-edits — Declared edits preserve treatment identity | PROPOSED — engineering interpretation; no protocol or collection approval. |
 | [docs/decisions/ADR-dora-source-pin.md](../decisions/ADR-dora-source-pin.md) | ADR-dora-source-pin — Support a source-pinned Dora CLI | ACCEPTED — maintainer-authorized source installation; candidate adoption remains gated. |
-| [docs/decisions/ADR-g1-driver.md](../decisions/ADR-g1-driver.md) | ADR-g1-driver — G1 hardware driver (`g1-driver`) | PROPOSED (G1-D/G1-D-r1, outer-loop entries #2/#3; draft amendment lane, not for main) |
-| [docs/decisions/ADR-g1-embodiment.md](../decisions/ADR-g1-embodiment.md) | ADR-g1-embodiment — Unitree G1 support, scope A: `g1_right` wire, mode-15 machine, held-DOF mechanism | PROPOSED — draft for owner review under CON-14/CON-7. This work |
-| [docs/decisions/ADR-g1-shelf-lattice.md](../decisions/ADR-g1-shelf-lattice.md) | ADR-g1-shelf-lattice — G1 slot re-lattice, shoulder-roll planning bound, grasp/carry clearance | PROPOSED — operator rulings 2026-10-22 (re-lattice) and 2026-10-23 |
 | [docs/decisions/ADR-h1-protocol.md](../decisions/ADR-h1-protocol.md) | ADR-h1-protocol — H1 composition-experiment protocol (design doc §8.2.4) | accepted (CON-15: §8.2.4 defines what to record but not the |
 | [docs/decisions/ADR-h2-campaign-protocol.md](../decisions/ADR-h2-campaign-protocol.md) | ADR-h2-campaign-protocol — single-scenario research campaign runner (design doc §8.3 item 6) | accepted (CON-15: §8.3 names the campaign but not the mechanics; |
 | [docs/decisions/ADR-h3-campaign-protocol.md](../decisions/ADR-h3-campaign-protocol.md) | ADR-h3-campaign-protocol — H3 accumulation campaign, S1→S2→S3 (design doc §11.5, §8.4) | accepted 2026-07-27 (decisions D1–D6 resolved by human; D1 |
 | [docs/decisions/ADR-h4-iteration-protocol.md](../decisions/ADR-h4-iteration-protocol.md) | ADR-h4-iteration-protocol — H4 iteration-latency protocol (hot-swap vs relaunch) | ACCEPTED (CON-15 — interpretation recorded, proceeding). |
 | [docs/decisions/ADR-h6-operation-protocol.md](../decisions/ADR-h6-operation-protocol.md) | ADR-h6-operation-protocol — H6 (Operation) campaign protocol | ACCEPTED (CON-15 — interpretation recorded, proceeding). |
 | [docs/decisions/ADR-m3-protocol.md](../decisions/ADR-m3-protocol.md) | ADR-m3-protocol — M3: neural-env ranking agreement, v0 surrogate | ACCEPTED (CON-15 — protocol pre-registered before any scored |
+| [docs/decisions/ADR-p3-chain-completion.md](../decisions/ADR-p3-chain-completion.md) | ADR-p3-chain-completion — Require the recovery result before completion | implementation interpretation of HAR-1/2/4, TC-7 and ADR-32; |
+| [docs/decisions/ADR-p3-chain-deadlines.md](../decisions/ADR-p3-chain-deadlines.md) | ADR-p3-chain-deadlines — Startup has its own bound; the active clock starts at the first task event | implementation decision, approved by the owner on 2026-12-03 (#644, |
+| [docs/decisions/ADR-p3-chain-launch.md](../decisions/ADR-p3-chain-launch.md) | ADR-p3-chain-launch — The launch step of a P3 chain | implementation decision. The owner approved a bounded simulated run of |
+| [docs/decisions/ADR-p3-chain-runner.md](../decisions/ADR-p3-chain-runner.md) | ADR-p3-chain-runner — Prepare and close a P3 chain; the launch step is separate | implementation decision. No staged graph, simulator or provider has |
+| [docs/decisions/ADR-p3-chain-shutdown.md](../decisions/ADR-p3-chain-shutdown.md) | ADR-p3-chain-shutdown — Controller-owned P3 chain completion, shutdown and phase timing | implementation decision; live runtime and measured P3 admission remain pending. |
+| [docs/decisions/ADR-p3-codex-participant.md](../decisions/ADR-p3-codex-participant.md) | ADR-p3-codex-participant — The P3 participant runs on the admitted Codex path | implementation decision, offline phase only. On 2026-12-03 the owner |
+| [docs/decisions/ADR-p3-dora-task-transport.md](../decisions/ADR-p3-dora-task-transport.md) | ADR-p3-dora-task-transport — Public task RPC over lockstep Arrow transport | engineering implementation of TC-2/6/7 and VAL-2/6; no protocol freeze, |
+| [docs/decisions/ADR-p3-graph-stage.md](../decisions/ADR-p3-graph-stage.md) | ADR-p3-graph-stage — Source-bound offline staging of the P3 participant graph | implementation decision; runtime and measured P3 admission remain pending. |
+| [docs/decisions/ADR-p3-guard-traversal.md](../decisions/ADR-p3-guard-traversal.md) | ADR-p3-guard-traversal — Guard traversal is concluded from evidence plus topology | implementation decision; not yet exercised on the staged graph. |
+| [docs/decisions/ADR-p3-private-dora-host.md](../decisions/ADR-p3-private-dora-host.md) | ADR-p3-private-dora-host — Keep worker ownership outside blocking Dora callbacks | engineering interpretation of HAR-4 and TRT-5/6/7/9/10; no production |
+| [docs/decisions/ADR-p3-public-task-worker.md](../decisions/ADR-p3-public-task-worker.md) | ADR-p3-public-task-worker — Public T4 requests across an isolated worker boundary | implementation interpretation of TC-6/7/8, VAL-2/6 and the existing |
+| [docs/decisions/ADR-p3-recovery-sequencing.md](../decisions/ADR-p3-recovery-sequencing.md) | ADR-p3-recovery-sequencing — Wait for correlated executor completion | proposed implementation interpretation of TC-2/7, HAR-3 and ADR-32; |
+| [docs/decisions/ADR-p3-return-orientation.md](../decisions/ADR-p3-return-orientation.md) | ADR-p3-return-orientation — Point the return gripper toward the tray | implementation interpretation of CAP-5, TC-1/2 and ADR-32; |
+| [docs/decisions/ADR-p3-task-feedback.md](../decisions/ADR-p3-task-feedback.md) | ADR-p3-task-feedback — Controller-owned P3 task feedback | implementation decision; measured P3 admission remains pending. |
 | [docs/decisions/ADR-phase6-prep.md](../decisions/ADR-phase6-prep.md) | ADR-phase6-prep — the hardware entry, prepared while gated | ACCEPTED (CON-15). Date: 2026-08-27. Scope: next-phases |
 | [docs/decisions/ADR-pilot-public-observations.md](../decisions/ADR-pilot-public-observations.md) | ADR-pilot-public-observations — Public observations for the admitted L2 candidate | PROPOSED; Class C review required before merge (CON-10). |
 | [docs/decisions/ADR-powder-spike.md](../decisions/ADR-powder-spike.md) | ADR-powder-spike — T20 solver spike for the powder family (SPEC 300 PW-0) | **ACCEPTED** — ratified by the owner 2026-08-27 ("ratify PW-0 |

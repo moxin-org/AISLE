@@ -143,7 +143,15 @@ def test_every_shipped_graph_validates(graph):
     `ok` (not zero warnings) because the sibling tests above own the
     stricter no-warnings claim for the graphs they name."""
     mobile = {"expert_s1", "eval_s1_driver_v2", "eval_s3_driver_v1", "agent_campaign"}
-    extra = ["--embodiment", "mobile"] if graph.stem in mobile else []
+    # the SPEC vendor-node graphs drive the SO-101 adapter, whose manifest is so101-only
+    so101 = {"spec_so101_pick", "spec_so101_smoke"}
+    extra = (
+        ["--embodiment", "mobile"]
+        if graph.stem in mobile
+        else ["--embodiment", "so101"]
+        if graph.stem in so101
+        else []
+    )
     code, report = run_validate(graph, *extra)
     assert code == 0, report
     assert report["ok"] is True and report["errors"] == [], report["errors"]
@@ -406,6 +414,41 @@ def test_malformed_manifests_reported_as_json(tmp_path):
 
 
 GUARD_ROOT = REPO_ROOT / "tests" / "fixtures" / "roots" / "with_guard"
+
+
+@pytest.mark.parametrize(
+    "port, driver", [("joint_cmd", "arm-driver-sim"), ("gripper_cmd", "gripper-driver-sim")]
+)
+@pytest.mark.parametrize("suffix", ["", "_0", "_12"])
+@pytest.mark.parametrize("route", ["raw", "guarded", "timer"])
+def test_motion_gate_covers_indexed_ports(tmp_path, port, driver, suffix, route):
+    """VAL-5, VAL-3: indexed command inputs require the guard and retain their edge identity."""
+    root = fixture_root(tmp_path, {"ik-trajectory": {}, "budget-guard": {}, driver: {}})
+    source = {
+        "raw": f"ik-trajectory/{port}",
+        "guarded": f"budget-guard/{port}_safe",
+        "timer": "dora/timer/millis/10",
+    }[route]
+    graph = write_graph(
+        root,
+        [
+            {"id": "ik-trajectory", "outputs": [port]},
+            {
+                "id": "budget-guard",
+                "inputs": {f"{port}_0": f"ik-trajectory/{port}"},
+                "outputs": [f"{port}_safe"],
+            },
+            {"id": driver, "inputs": {port + suffix: {"source": source, "queue_size": 10}}},
+        ],
+    )
+    code, report = run_validate(graph, "--root", str(root))
+    if route == "guarded":
+        assert code == 0, report
+        assert report["errors"] == []
+    else:
+        assert code != 0, report
+        assert codes(report, "errors") == {"MOTION_UNGATED"}, report
+        assert report["errors"][0]["edge"] == f"{source} -> {driver}/{port}{suffix}"
 
 
 def test_motion_gate_is_topological(tmp_path):

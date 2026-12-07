@@ -2002,16 +2002,14 @@ def _held_replan_stages(stages: list, grasp_cmd: float, held: bool = True) -> li
 
 
 def plan_done_declared(turn_outputs: str) -> bool:
-    """HAR-3 vs ADR-30: is `plan_done` among the outputs THIS graph
+    """HAR-3 with ADR-30: is `plan_done` among the outputs this graph
     declared for the node?
 
-    The declared set is AISLE_TURN_OUTPUTS — the same variable the typed
-    host exports from the graph config in BOTH modes (harness/typed_node_host
-    pins it from config["outputs"]; dora-genesis's bridge already guards
-    against it). Under lockstep aisle.turns rejects any undeclared send
-    with ProtocolError, and expert_t0 (the frozen T0 graph) does NOT
-    declare plan_done — so the retry-arming signal may only go out on
-    graphs that wired it (the 15 eval/shield/expert graphs)."""
+    The declared set is AISLE_TURN_OUTPUTS, which the typed host exports from
+    the graph's node config. Under lockstep `aisle.turns` rejects an
+    undeclared send with ProtocolError, and `expert_t0` does not declare
+    `plan_done`, so the retry-arming signal may only go out on graphs that
+    wired it. (Fix carried from #601, G1-F4.)"""
     return "plan_done" in {
         name.strip() for name in str(turn_outputs or "").split(",") if name.strip()
     }
@@ -2184,9 +2182,16 @@ def main() -> None:
     grasp_cmd_profile = float(
         load_physics()["embodiment"][embodiment].get("gripper_grasp_cmd", 1.0)
     )
-    node = Node()
+    capture = None
+    if "AISLE_EXECUTION_CAPTURE_CONFIG" in os.environ:
+        from aisle.harness.execution_capture import captured_node
+
+        node, capture = captured_node(os.environ)
+    else:
+        node = Node()
     send = make_sender(node, env_pin)
     streamer: StageStreamer | None = None
+    grasp_identity: dict = {}
     # G1-F6: the gripper value the LAST plan ended on — a bail-completed
     # plan leaves the box latched, and the next grasp_pose must not open
     # it in mid-air (see _held_replan_stages)
@@ -2228,14 +2233,24 @@ def main() -> None:
             continue  # fleet mode (BRG-5): another env's stream
         if event["id"] == "reset_done":
             held_grip = 0.0  # episode boundary: nothing is carried
+            if capture:
+                capture.reset(event)
             # episode boundary: NEVER keep executing a stale plan — in the
             # first live run a stale stream fought the post-reset guard
             # reference until the wall timeout froze everything
             streamer = None
+            grasp_identity = {}
             pending_read = None
             parked_at_read = False
         elif event["id"] == "read_move":
+            invocation = (
+                capture.propose(event, {"operation": "read", "request": event["value"][0].as_py()})
+                if capture
+                else None
+            )
             if streamer is not None and not streamer.done:
+                if capture:
+                    capture.reject(invocation, "controller_busy")
                 print("read_move refused: a plan is executing", file=sys.stderr)
                 continue
             request = json.loads(event["value"][0].as_py())
@@ -2249,6 +2264,8 @@ def main() -> None:
                 # entries, whose margin floor (0.04) is the trustworthy one
                 attempts = [a for a in attempts if a[2] == 0.0]
             if offset >= len(attempts):
+                if capture:
+                    capture.reject(invocation, "read_ladder_exhausted")
                 # ladder exhausted (or unreachable face / non-franka):
                 # REPLY with failure so the tour advances instead of
                 # hanging on a silent drop
@@ -2266,8 +2283,29 @@ def main() -> None:
                 "attempt_idx": offset,
             }
             start_read_attempt(pending_read)
-        elif event["id"] == "grasp_pose":
+            grasp_identity = {}
+            if capture:
+                capture.accept(invocation)
+        elif event["id"] == "grasp_pose" or (
+            event["id"].startswith("grasp_pose_") and event["id"].rpartition("_")[2].isdigit()
+        ):
+            invocation = (
+                capture.propose(
+                    event,
+                    {
+                        "operation": "grasp",
+                        "pose": event["value"].to_pylist(),
+                        "place_xy": metadata.get("place_xy", list(tray_xy)),
+                        "place_tcp_z": metadata.get("place_tcp_z", PLACE_TCP_Z),
+                        "approach_m": metadata.get("approach_m", 0.15),
+                    },
+                )
+                if capture
+                else None
+            )
             if streamer is not None and not streamer.done:
+                if capture:
+                    capture.reject(invocation, "controller_busy")
                 continue  # one plan at a time; re-plan only after home
             # T4 inc-2 (return_item): a plan whose metadata carries
             # place_xy delivers to THAT destination instead of the tray
@@ -2286,6 +2324,8 @@ def main() -> None:
                 embodiment=embodiment,
             )
             if not candidate.ok:
+                if capture:
+                    capture.reject(invocation, "planning_failed")
                 print(f"grasp plan failed: {candidate.error}", file=sys.stderr)
                 continue
             stages = list(candidate.stages)
@@ -2322,11 +2362,24 @@ def main() -> None:
                 embodiment=embodiment,
                 max_waypoints=plan_waypoint_cap(stages) if h6_fault == "traj_short" else None,
             )
+            grasp_identity = {
+                key: metadata[key] for key in ("goal_id", "request_id") if key in metadata
+            }
+            if capture:
+                capture.accept(invocation)
             print(f"plan ready: {len(stages)} stages", file=sys.stderr)
         elif event["id"] == "joint_state" and streamer is not None and not streamer.done:
             qpos = np.asarray(
                 event["value"].to_numpy(zero_copy_only=False), dtype=np.float32
             ).reshape(-1)
+            if capture:
+                capture.observe(
+                    event,
+                    stage={
+                        "name": streamer.stages[streamer.stage_idx].name,
+                        "read_attempt": pending_read["attempt_idx"] if pending_read else None,
+                    },
+                )
             full_cmd, grip_out, logs = streamer.step(qpos)
             if grip_out is not None:
                 send("gripper_cmd", pa.array(np.array([grip_out], dtype=np.float32)), metadata)
@@ -2337,20 +2390,25 @@ def main() -> None:
             if streamer.done:
                 held_grip = float(streamer.current_grip)  # latch state carries
                 streamer = None  # finished: idle until the next episode
+                if capture and pending_read is None:
+                    capture.finish(metadata)
                 if pending_read is None and plan_done_declared(
                     os.environ.get("AISLE_TURN_OUTPUTS", "")
                 ):
                     # a GRASP plan completed (read parks reply on
                     # move_done): tell the state machine so it can arm
-                    # an in-context retry if no verdict lands (HAR-3).
-                    # G1-F4 (lane1 smoke 20261019-224058): the send is
-                    # GATED on the graph declaring the output — under
-                    # lockstep aisle.turns raises ProtocolError for any
-                    # undeclared send (expert_t0 does NOT declare it; 15
-                    # eval/shield/expert graphs do and keep the signal).
-                    # Free-run reads the same variable the typed host
-                    # exports from the graph config in both modes.
-                    send("plan_done", pa.array([json.dumps({"ok": True})]), metadata)
+                    # an in-context retry if no verdict lands (HAR-3)
+                    completion_meta = {
+                        key: value
+                        for key, value in metadata.items()
+                        if key not in ("goal_id", "request_id")
+                    }
+                    send(
+                        "plan_done",
+                        pa.array([json.dumps({"ok": True})]),
+                        {**completion_meta, **grasp_identity},
+                    )
+                    grasp_identity = {}
                 if pending_read is not None:
                     q_read, range_m, pitch, _ = pending_read["attempts"][
                         pending_read["attempt_idx"]
@@ -2374,6 +2432,8 @@ def main() -> None:
                             pa.array([json.dumps({"ok": False})]),
                             {"request_id": pending_read["request_id"]},
                         )
+                        if capture:
+                            capture.finish(metadata)
                         print(f"read_move untrackable (err {track_err:.2f})", file=sys.stderr)
                         pending_read = None
                         continue
@@ -2417,6 +2477,8 @@ def main() -> None:
                         pa.array([json.dumps(payload)]),
                         {"request_id": pending_read["request_id"]},
                     )
+                    if capture:
+                        capture.finish(metadata)
                     pending_read = None
 
 

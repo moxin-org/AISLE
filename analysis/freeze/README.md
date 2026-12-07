@@ -238,3 +238,71 @@ the rollout runner and the simulator bridge now select the physics engine
 behind `AISLE_SIM_ENGINE`. Calibration rules, seed lineages, decision rules and
 every pending gate are preserved, and Genesis remains the default and the only
 engine behind these campaigns.
+
+BND v16, CSE v28 and pilot v14 supersede v15, v27 and pilot v13 after ADR-70
+moved the Nexus and rapier wheels into the lock: `pyproject.toml` and `uv.lock`
+gained `dimforge-nexus3d` 0.2.1 and `rapier3d` 0.36.1 in the `sim` extra, and
+the CSE pair also binds the revised rollout runner and the regenerated
+treatment table. FLT v7 does not bind the lock and stays current. Calibration
+rules, seed lineages, decision rules and every pending gate are preserved, and
+Genesis remains the default and the only engine behind these campaigns.
+
+CSE v29 and pilot v15 supersede v28 and pilot v14 after ADR-69's exclusive
+relay transport changed seven matched sources and added two
+(`relay_reservation.py`, `loopback_capability.py`): a TCP-only `loopback`
+grant on one pinned port, the relay served from a controller reservation of
+that port on every host address with a per-session token, and address-drift
+stop checks. Seed commitments are inherited unverified and every pending gate
+is preserved, the TRT gate included; these registrations do not authorize
+collection.
+
+CSE v30, pilot v16, BND v17, FLT v8 and SFE v5 supersede their predecessors
+after ADR-72's palm clearance: `src/aisle/scenes/physics.toml` gained the
+franka palm geometry (a frozen-set change, so the CON-7 gate record moved for
+BND, FLT and SFE), and the CSE pair also binds the regenerated treatment table
+for the `grasp_topdown.py` and `ik_trajectory.py` changes. Seed commitments are
+inherited, every pending gate is preserved, and no registration authorizes
+collection.
+
+BND v18 supersedes v17 after three SO-101 SPEC vendor-node manifests entered
+the registry (`spec-so101`, and the sandbox entries `spec-so101-planner` and
+`spec-verb-script`). Only the registry hash and the seed-lineage pointer moved;
+the seed commitment is inherited, every pending gate is preserved, and the
+registration does not authorize collection.
+
+BND v19 supersedes v18 after the sandbox `p3-task-host` manifest entered the
+registry for P3 graph staging (CAP-7, ADR-40). Only the registry hash and the
+seed-lineage pointer moved; the seed commitment is inherited, every pending
+gate is preserved, and the registration does not authorize collection.
+
+CSE v31 and pilot v17 supersede v30 and pilot v16 after P3's opt-in executor
+capture hook changed the shared rollout source and the indexed recovery-input
+repair changed generated current-source treatment/expert records. The optional
+capture helper is now explicitly bound. Study rules, instrument sets, budgets,
+seed commitments, analysis and all pending gates are preserved. These pending
+successors do not authorize CSE or P3 collection, establish physical outcomes,
+or replace the separate P3 calibration and matched-pilot protocols.
+
+CSE v32 and pilot v18 preserve v31 and pilot v17 after the separate P3
+recovery-sequencing repair updates generated current-source treatment/expert
+identities. Only source bindings and predecessor lineage move; study rules,
+instruments, budgets, seed commitments, analysis and every pending gate remain
+unchanged. The completed T4 calibration at `3738fe0` remains historical,
+ineligible development evidence. These registrations authorize no new study.
+
+CSE v33 and pilot v19 preserve v32 and pilot v18 after the shared rollout
+runner's T4 chain-completion repair. Only the rollout source binding, its
+derived treatment-table identity, and predecessor lineage move. Study rules,
+instruments, budgets, seed commitments, analysis and every pending gate remain
+unchanged. The stopped development
+calibration at `389d83c` remains incomplete historical evidence; these records
+authorize neither a replacement batch nor study collection.
+
+CSE v34 and pilot v20 preserve v33 and pilot v19 after PR #627's indexed
+motion-input guard fix is integrated with the P3 stack. Only the validator
+source binding, derived treatment-table identity, the regenerated T1-L2
+treatment record (stale against the rollout runner in v33/pilot v19), and
+predecessor lineage move. The earlier P3 v31–v33 and pilot v17–v19 records remain unchanged; #627's
+parallel proposed v31/pilot v17 identities are replaced by these successors.
+Study rules, instruments, budgets, seed commitments, analysis, and every pending
+gate remain unchanged. These records authorize no collection or API invocation.

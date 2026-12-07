@@ -5,12 +5,15 @@ runs/*
 __pycache__/
 *.pyc
 .venv/
+.venv-unit/
+.venv-sim-gates/
 .pytest_cache/
 .ruff_cache/
 dist/
 *.egg-info/
 .DS_Store
 out/
+/native/nano/target/
 
 # `dora graph <graph>.yaml` renders a mermaid visualization to
 # <stem>-graph.html in the CWD. Useful while reading a dataflow, never an
@@ -18,12 +21,5 @@ out/
 # second copy of the topology that silently goes stale.
 *-graph.html
 
-# ADR-67: receipt of the locally built Nexus wheel (tools/nexus_runtime.py)
-.nexus-runtime-receipt.json
-# ADR-68: receipt of the locally built rapier wheel (tools/rapier_runtime.py)
-.rapier-runtime-receipt.json
-
-# ADR-67/ADR-68: pinned engine checkouts fetched by tools/engine_sources.py
-.engine-sources/
 # ADR-g1-driver: receipt of the out-of-lock Unitree SDK2 install (tools/g1_runtime.py)
 .g1-runtime-receipt.json

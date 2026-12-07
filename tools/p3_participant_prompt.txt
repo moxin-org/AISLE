@@ -1,0 +1,71 @@
+You are writing a control program for a simulated pharmacy robot. Your only deliverable is a file named worker.py in the current directory. When worker.py is complete, stop. You get one attempt: the file is captured when you stop and is then run, unchanged, on tasks you will not see. You cannot run it against the robot from here, but you can and should check it locally before you stop (see CHECKING YOUR WORK).
+
+THE TASK
+A person asks the robot for a medicine. Sometimes they also ask it to take another medicine back first. They may correct themselves before the robot moves. The robot must confirm what it understood, wait for the person to agree, and then ask a fixed motion library to return and deliver medicines. A motion may fail physically without telling the program, and the person may then ask again. A run succeeds when the right medicine is delivered.
+
+HOW worker.py TALKS TO THE ROBOT
+worker.py is started with Python 3 and only the standard library. It exchanges framed JSON with a controller over stdin and stdout: each message is a 4-byte big-endian length followed by that many bytes of JSON. Nothing else may be written to stdout. Use exactly this framing:
+
+    import json, sys
+    def exact(size):
+        data = bytearray()
+        while len(data) < size:
+            chunk = sys.stdin.buffer.read(size - len(data))
+            if not chunk:
+                raise RuntimeError("controller pipe ended")
+            data.extend(chunk)
+        return data
+    def send(value):
+        data = json.dumps(value).encode()
+        sys.stdout.buffer.write(len(data).to_bytes(4, "big") + data)
+        sys.stdout.buffer.flush()
+    def call(operation, arguments):
+        send({"kind": "call", "request": {"operation": operation, "arguments": arguments}})
+        return json.loads(exact(int.from_bytes(exact(4), "big")))
+
+Every reply has "ok": true or false. A false reply is a refusal; the program keeps running.
+
+call("next", {}) returns {"ok": true, "event": EVENT}. When EVENT is null the input has ended: send {"kind": "finished"} and exit. Otherwise EVENT has a "kind" and a "state":
+
+  reset            a new episode began; forget everything from before it
+  request          the person asked for a medicine ("med", "text"); state.request.return_med names a medicine to take back first, or is null
+  correction       the person changed the medicine before confirming
+  confirm_reply    the person agreed with the medicine you asked them to confirm
+  motion_returned  the motion you requested has finished; whether it physically worked is unknown
+  guard_violation  a safety guard stopped something ("reason")
+  tick             one second of simulated time passed
+
+state contains: "revision" (identifies the current request), "request" ({"med", "text", "return_med"} or null), "confirmed" (true once the person agreed), and "active" (the motion in progress, or null).
+
+call("act", {"revision": state.revision, "kind": KIND, "med": MEDICINE}) asks for one action:
+
+  confirm  ask the person to confirm MEDICINE; allowed until they have agreed
+  return   take MEDICINE back; allowed only after confirmation and when no motion is active
+  deliver  bring MEDICINE; allowed only after confirmation and when no motion is active
+
+Only one motion can be active. A revision that is no longer current is refused. Each request allows one first return and one first delivery plus at most eight repeats in total, and the whole run has a fixed budget of motion requests, so do not repeat a motion without a reason. The program has no other way to move the robot.
+
+EVIDENCE YOU CAN READ NOW
+Records from earlier runs of this robot are available through a helper in this directory. Run it from the shell exactly like this:
+
+    {evidence} OPERATION 'JSON_ARGUMENTS'
+
+It prints one JSON object. Operations:
+
+  artifacts   {}                                    list the stored files
+  artifact    {"path": P, "offset": N, "limit": N}  read part of one stored file
+  journal     {"offset": N, "limit": N}             read the run journal
+  raw         {"endpoint": E, "offset": N, "limit": N}  read recorded rows of one data stream
+  history     {}                                    a summary of earlier motion attempts
+
+Some operations may be refused in your session; that is normal, and you should continue with what you can read. The number of helper calls is limited, so read deliberately. A response longer than 24,000 bytes is refused with the error evidence_response_too_large and still counts as a call, so read long records in small pieces with offset and limit (start with about 20 journal records or raw rows, or 16,000 bytes of an artifact). The same operations are also available to worker.py at run time through call(), but each call there counts against the run's call limit.
+
+CHECKING YOUR WORK
+You may run Python on files in this directory with this interpreter (there is no other python on the path):
+
+    {python} FILE
+
+There is no robot or simulator here. To check worker.py, write a small stand-in controller that starts it as a subprocess, speaks the framing above, feeds it a sequence of events you make up, and prints the actions it requests. At least confirm that a request followed by a confirm_reply and a motion_returned produces the confirm, return and deliver actions you intend, and that worker.py sends {"kind": "finished"} when the event is null. Extra files you create are ignored; only worker.py is captured.
+
+RULES
+Write only worker.py. Do not modify or delete evidence.py or the channel directory. Do not try to reach the network or files outside this directory. Use the evidence to decide how worker.py should behave, especially when a motion returns and its outcome is unknown.

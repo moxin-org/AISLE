@@ -22,6 +22,18 @@ from aisle.harness.freeze import FreezeError, build_manifest, check_manifest, ha
 pytestmark = pytest.mark.unit
 
 
+def _assert_validator_successor_current(previous_id):
+    successor_id = {
+        "cse-causal-study-v33": "cse-causal-study-v34",
+        "cse-causal-study-pilot-v19": "cse-causal-study-pilot-v20",
+    }[previous_id]
+    successor = json.loads(
+        (REPO_ROOT / "analysis/freeze" / successor_id / "freeze-manifest.json").read_text()
+    )
+    assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
+    assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
+
+
 def _tree(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / "graphs").mkdir(parents=True)
@@ -409,7 +421,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 69
+    assert len(manifests) == 89
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -492,6 +504,35 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     )
 
 
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("bnd-task-band-calibration-v15", "bnd-task-band-calibration-v16"),
+        ("cse-causal-study-v27", "cse-causal-study-v28"),
+        ("cse-causal-study-pilot-v13", "cse-causal-study-pilot-v14"),
+    ],
+)
+def test_engine_lock_successors_preserve_protocol_and_gates(previous_id, current_id):
+    """BND-12/BND-13/CSE-15, ADR-70: moving the engine wheels into the lock needs
+    successors that change only identity and lineage, and bind the new lock."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert current["gate_record_hashes"] == previous["gate_record_hashes"]
+    assert not current["frozen"]
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    assert current["declaration"]["seed_commitment"]["inherited_from"] == lineage
+    assert current["declaration"]["superseded"].startswith(f"{previous_id} (")
+    unchanged = set(previous["declaration"]) - {"campaign_id", "superseded", "artifacts"}
+    unchanged.discard("seed_commitment")
+    for key in unchanged:
+        assert current["declaration"][key] == previous["declaration"][key], key
+    lock = "lock" if "lock" in current["artifact_hashes"] else "dependency_lock"
+    assert current["artifact_hashes"][lock] == hash_path(REPO_ROOT, "uv.lock")
+
+
 def test_pilot_purpose_registers_as_its_own_campaign(tmp_path):
     """STA-3 / CSE-8 / ADR-66: `pilot` is an accepted registration purpose,
     so a pilot can be registered under its own campaign id and checked like
@@ -548,3 +589,328 @@ def test_public_observation_successors_preserve_study_and_gate_state(previous_id
     if current_id.startswith("cse-"):
         assert "graphs/pilot_t1_l2_typed.yaml" in new["artifacts"].values()
         assert "graphs/pilot_t1_l2_monolithic.yaml" in new["artifacts"].values()
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("bnd-task-band-calibration-v16", "bnd-task-band-calibration-v17"),
+        ("cse-causal-study-v29", "cse-causal-study-v30"),
+        ("cse-causal-study-pilot-v15", "cse-causal-study-pilot-v16"),
+        ("flt-bank-calibration-v7", "flt-bank-calibration-v8"),
+        ("sfe-held-command-ablation-v4", "sfe-held-command-ablation-v5"),
+    ],
+)
+def test_palm_clearance_successors_preserve_protocol_and_gates(previous_id, current_id):
+    """BND-12/BND-13/CSE-15/FLT-9/SFE-9, ADR-72: the palm-clearance change to
+    the frozen scene config and the motion nodes needs successors that change
+    only identity, and bind the new bytes."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert not current["frozen"]
+    assert current["declaration"]["superseded"].startswith(f"{previous_id} (")
+    # `artifacts` names the predecessor manifest as the seed lineage, so it
+    # moves with the identity; its other entries are checked by path below
+    unchanged = set(previous["declaration"]) - {
+        "campaign_id",
+        "superseded",
+        "seed_commitment",
+        "artifacts",
+        "commands",
+    }
+    for key in unchanged:
+        assert current["declaration"][key] == previous["declaration"][key], key
+    # a command may check the predecessor manifest by path; nothing else moves
+    older = previous["declaration"]["seed_commitment"].get("inherited_from", "")
+    assert current["declaration"]["commands"] == [
+        command.replace(older, f"analysis/freeze/{previous_id}/freeze-manifest.json")
+        if older
+        else command
+        for command in previous["declaration"]["commands"]
+    ]
+    lineage = {"seed_commitment_predecessor"}
+    assert {
+        name: path
+        for name, path in current["declaration"]["artifacts"].items()
+        if name not in lineage
+    } == {
+        name: path
+        for name, path in previous["declaration"]["artifacts"].items()
+        if name not in lineage
+    }
+    # CSE's later P3 capture successor now binds the live controller bytes;
+    # the palm-clearance registration above remains historical evidence.
+    successor_id = {
+        "cse-causal-study-v30": "cse-causal-study-v32",
+        "cse-causal-study-pilot-v16": "cse-causal-study-pilot-v18",
+    }.get(current_id)
+    if successor_id:
+        successor = json.loads((root / successor_id / "freeze-manifest.json").read_text())
+        immediate = {
+            "cse-causal-study-v30": "cse-causal-study-v31",
+            "cse-causal-study-pilot-v16": "cse-causal-study-pilot-v17",
+        }[current_id]
+        predecessor = json.loads((root / immediate / "freeze-manifest.json").read_text())
+        assert predecessor["declaration"]["superseded"].startswith(f"{current_id} (")
+        assert successor["declaration"]["superseded"].startswith(f"{immediate} (")
+        latest_id = {
+            "cse-causal-study-v32": "cse-causal-study-v33",
+            "cse-causal-study-pilot-v18": "cse-causal-study-pilot-v19",
+        }[successor_id]
+        latest = json.loads((root / latest_id / "freeze-manifest.json").read_text())
+        assert latest["declaration"]["superseded"].startswith(f"{successor_id} (")
+        _assert_validator_successor_current(latest_id)
+    elif current_id == "bnd-task-band-calibration-v17":
+        # the SO-101 SPEC manifests moved the registry hash; v18 binds the current bytes
+        test_spec_so101_registry_successor_preserves_protocol_and_gates()
+    else:
+        assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+
+
+def test_spec_so101_registry_successor_preserves_protocol_and_gates():
+    """BND-12/BND-13, CAP-7: three SO-101 SPEC manifests entered the registry, so
+    BND needs a successor that changes only identity and binds the new bytes."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous_id, current_id = "bnd-task-band-calibration-v17", "bnd-task-band-calibration-v18"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert not current["frozen"] and current["status"] == "registered_pending_review"
+    assert current["declaration"]["superseded"].startswith(f"{previous_id} (")
+    for key in set(previous["declaration"]) - {
+        "campaign_id",
+        "superseded",
+        "seed_commitment",
+        "artifacts",
+    }:
+        assert current["declaration"][key] == previous["declaration"][key], key
+    lineage = "seed_commitment_predecessor"
+    assert {k: v for k, v in current["declaration"]["artifacts"].items() if k != lineage} == {
+        k: v for k, v in previous["declaration"]["artifacts"].items() if k != lineage
+    }
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {"registry", lineage}
+    # the P3 task-host manifest moved the registry hash again; v19 binds the current bytes
+    test_p3_task_host_registry_successor_preserves_protocol_and_gates()
+
+
+def test_p3_task_host_registry_successor_preserves_protocol_and_gates():
+    """BND-12/BND-13, CAP-7: the sandbox P3 task-host manifest entered the registry, so
+    BND needs a successor that changes only identity and binds the new bytes."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous_id, current_id = "bnd-task-band-calibration-v18", "bnd-task-band-calibration-v19"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert not current["frozen"] and current["status"] == "registered_pending_review"
+    assert current["declaration"]["superseded"].startswith(f"{previous_id} (")
+    for key in set(previous["declaration"]) - {
+        "campaign_id",
+        "superseded",
+        "seed_commitment",
+        "artifacts",
+    }:
+        assert current["declaration"][key] == previous["declaration"][key], key
+    lineage = "seed_commitment_predecessor"
+    assert {k: v for k, v in current["declaration"]["artifacts"].items() if k != lineage} == {
+        k: v for k, v in previous["declaration"]["artifacts"].items() if k != lineage
+    }
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {"registry", lineage}
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("cse-causal-study-v30", "cse-causal-study-v31"),
+        ("cse-causal-study-pilot-v16", "cse-causal-study-pilot-v17"),
+    ],
+)
+def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, current_id):
+    """CSE-15/CON-5: capture source drift needs a pending successor, never a rewritten freeze."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert current["gate_record_hashes"] == previous["gate_record_hashes"]
+    assert current["analysis_script_hashes"] == previous["analysis_script_hashes"]
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    assert current["timestamp"] is None
+    assert new["superseded"].startswith(f"{previous_id} (")
+    for key in set(old) - {"campaign_id", "superseded", "seed_commitment", "artifacts", "commands"}:
+        assert new[key] == old[key], key
+    predecessor = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    assert new["seed_commitment"] == old["seed_commitment"] | {"inherited_from": predecessor}
+    helper = "src/aisle/harness/execution_capture.py"
+    assert new["artifacts"] == old["artifacts"] | {
+        "seed_commitment_predecessor": predecessor,
+        f"matched_source:{helper}": helper,
+    }
+    assert new["commands"] == [
+        command.replace(old["seed_commitment"]["inherited_from"], predecessor)
+        for command in old["commands"]
+    ]
+    assert current["artifact_hashes"][f"matched_source:{helper}"] == hash_path(REPO_ROOT, helper)
+    latest_id = {
+        "cse-causal-study-v31": "cse-causal-study-v32",
+        "cse-causal-study-pilot-v17": "cse-causal-study-pilot-v18",
+    }[current_id]
+    latest = json.loads((root / latest_id / "freeze-manifest.json").read_text())
+    assert latest["declaration"]["superseded"].startswith(f"{current_id} (")
+    successor_id = {
+        "cse-causal-study-v32": "cse-causal-study-v33",
+        "cse-causal-study-pilot-v18": "cse-causal-study-pilot-v19",
+    }[latest_id]
+    successor = json.loads((root / successor_id / "freeze-manifest.json").read_text())
+    assert successor["declaration"]["superseded"].startswith(f"{latest_id} (")
+    _assert_validator_successor_current(successor_id)
+    drift = check_manifest(REPO_ROOT, previous, require_seed_sources=False)
+    assert drift["ok"] is False
+    assert {entry.split(": sha256:", 1)[0] for entry in drift["drift"]} == {
+        "artifact_hashes.matched_source:src/aisle/harness/rollout.py",
+        "artifact_hashes.matched_source:src/aisle/harness/validate.py",
+        "artifact_hashes.public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json",
+        "artifact_hashes.public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+        "artifact_hashes.treatment_table",
+    }
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("cse-causal-study-v31", "cse-causal-study-v32"),
+        ("cse-causal-study-pilot-v17", "cse-causal-study-pilot-v18"),
+    ],
+)
+def test_p3_sequence_successors_preserve_study_and_pending_gates(previous_id, current_id):
+    """CSE-15/CON-5: sequencing source updates never rewrite a historical registration."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    assert new["superseded"].startswith(f"{previous_id} (")
+    for key in set(old) - {"campaign_id", "superseded", "seed_commitment", "artifacts", "commands"}:
+        assert new[key] == old[key], key
+    predecessor = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    assert new["seed_commitment"] == old["seed_commitment"] | {"inherited_from": predecessor}
+    assert new["artifacts"] == old["artifacts"] | {"seed_commitment_predecessor": predecessor}
+    assert new["commands"] == [
+        command.replace(old["seed_commitment"]["inherited_from"], predecessor)
+        for command in old["commands"]
+    ]
+    successor_id = {
+        "cse-causal-study-v32": "cse-causal-study-v33",
+        "cse-causal-study-pilot-v18": "cse-causal-study-pilot-v19",
+    }[current_id]
+    successor = json.loads((root / successor_id / "freeze-manifest.json").read_text())
+    assert successor["declaration"]["superseded"].startswith(f"{current_id} (")
+    _assert_validator_successor_current(successor_id)
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("cse-causal-study-v32", "cse-causal-study-v33"),
+        ("cse-causal-study-pilot-v18", "cse-causal-study-pilot-v19"),
+    ],
+)
+def test_p3_completion_successors_change_only_source_and_lineage(previous_id, current_id):
+    """CSE-15/CON-5: completion source/table bindings preserve study design and pending gates."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    assert new["superseded"].startswith(f"{previous_id} (")
+    for key in set(old) - {"campaign_id", "superseded", "seed_commitment", "artifacts", "commands"}:
+        assert new[key] == old[key], key
+    predecessor = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    assert new["seed_commitment"] == old["seed_commitment"] | {"inherited_from": predecessor}
+    assert new["artifacts"] == old["artifacts"] | {"seed_commitment_predecessor": predecessor}
+    assert new["commands"] == [
+        command.replace(old["seed_commitment"]["inherited_from"], predecessor)
+        for command in old["commands"]
+    ]
+    changed = {
+        key
+        for key in current["artifact_hashes"]
+        if current["artifact_hashes"][key] != previous["artifact_hashes"][key]
+    }
+    assert changed == {
+        "seed_commitment_predecessor",
+        "matched_source:src/aisle/harness/rollout.py",
+        "treatment_table",
+    }
+    _assert_validator_successor_current(current_id)
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    [
+        ("cse-causal-study-v33", "cse-causal-study-v34"),
+        ("cse-causal-study-pilot-v19", "cse-causal-study-pilot-v20"),
+    ],
+)
+def test_validator_safety_successors_preserve_protocol_and_gates(previous_id, current_id):
+    """CSE-15, MON-1, VAL-5: validator fixes rebind pending records without changing the study."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((REPO_ROOT / lineage).read_text())
+    current = json.loads(
+        (REPO_ROOT / "analysis/freeze" / current_id / "freeze-manifest.json").read_text()
+    )
+    old, new = previous["declaration"], current["declaration"]
+    assert new["campaign_id"] == current_id
+    assert new["superseded"].startswith(previous_id + " (")
+    assert new["seed_commitment"] == {**old["seed_commitment"], "inherited_from": lineage}
+    assert new["artifacts"] == {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    for key in set(old) - {"campaign_id", "superseded", "seed_commitment", "artifacts", "commands"}:
+        assert new[key] == old[key], key
+    assert new["commands"] == [
+        command.replace(old["seed_commitment"]["inherited_from"], lineage)
+        for command in old["commands"]
+    ]
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    assert current["timestamp"] is None and current["timestamp_source"] is None
+    assert current["artifact_hashes"]["seed_commitment_predecessor"] == hash_path(
+        REPO_ROOT, lineage
+    )
+    assert {
+        key
+        for key in current["artifact_hashes"]
+        if current["artifact_hashes"][key] != previous["artifact_hashes"][key]
+    } == {
+        "seed_commitment_predecessor",
+        "matched_source:src/aisle/harness/validate.py",
+        "treatment_table",
+        # v33/pilot-v19 bound a T1-L2 record already stale against rollout.py.
+        "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+    }
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

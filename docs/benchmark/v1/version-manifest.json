@@ -1,6 +1,6 @@
 {
   "benchmark_version": "aisle-benchmark-v1-draft",
-  "manifest_sha256": "513617f4d2d27aa6cd85748dfa25cbee6e402ed1142605f2164f966632f58a57",
+  "manifest_sha256": "b430058963f818b2be90749350c2ccfd1b9d921eb63b6630027ca43a4aacecce",
   "missing_surfaces": [],
   "schema_version": "aisle.benchmark.version-manifest.v1",
   "status": "draft",
@@ -79,7 +79,7 @@
     },
     "safety_boundary_validator": {
       "path": "src/aisle/harness/validate.py",
-      "sha256": "sha256:6324c0a684e4d56a8711ff7ed5851a23c1c6131f1040f3f6e80c2f896a2ac955"
+      "sha256": "sha256:3d9bbfaa7b7d00ced031496c6e9186f492826c1a6be4872ae9aa3c90342f7b4d"
     },
     "scorer": {
       "path": "src/aisle/verifier",
@@ -111,11 +111,11 @@
     },
     "typed_surface_graphs": {
       "path": "graphs",
-      "sha256": "sha256:35586f5cec8496fe613e685489707fb949a2e6bd87cc3917947ef609ef28b03a"
+      "sha256": "sha256:521b65694f4b33f51c8c970dde3322cd7420fa23c9d87a58b19756b260fed98d"
     },
     "typed_surface_registry": {
       "path": "registry/manifests",
-      "sha256": "sha256:2c3bb1574fddde14007e63c5e7a579c8de0b34cbbf74e874e7170b84ec9cce45"
+      "sha256": "sha256:faf7f0a4e72a760b1341651cc0fa32f89c82cd5547327032e0cf3c486a1b8622"
     }
   }
 }

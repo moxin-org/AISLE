@@ -14,30 +14,13 @@ uv sync --extra sim
 Anything that touches the simulator needs the extra; plain sync is only
 for pure-unit work.
 
-That sync also removes the optional engine wheels, silently: neither
-`nexus3d` nor `rapier3d` is in the
-lock ([getting started](getting-started.md) §3b and §3c), so any `uv sync`
-drops them and `--sim-engine nexus` then refuses at the `sim_engine` gate
-with `simulation engine 'nexus' is not installed in this environment`.
-The complete install and selection matrix is in the
-[simulation backend guide](simulation-backends.md).
-Reinstall them from the commits `engine-runtime.json` pins:
-
-```bash
-uv run --no-sync python tools/nexus_runtime.py install
-```
-
-```bash
-uv run --no-sync python tools/rapier_runtime.py install
-```
-
-Keep `--no-sync` on the installers and subsequent commands so no sync step
-runs or changes the environment containing the out-of-lock wheels.
-
-A pinned install that fails with `upload-pack: not our ref` means the pinned
-commit is not on the remote, usually because a local engine commit has not
-been pushed yet. The fetch refuses rather than silently building something
-else; push the branch, or pass a local checkout path to build from it.
+The Nexus and Rapier wheels (`dimforge-nexus3d`, `rapier3d`) are part of the
+same extra, so plain sync removes them too and `--sim-engine nexus` then
+refuses at the `sim_engine` gate with `simulation engine 'nexus' is not
+installed in this environment`. The same sync with `--extra sim` restores
+them. They are published for macOS arm64, Linux x86_64 and aarch64, and
+Windows x64 only; on other platforms the extra skips them. The complete install and selection
+matrix is in the [simulation backend guide](simulation-backends.md).
 
 ## Leaked simulator processes (the first thing to check)
 
@@ -136,13 +119,14 @@ The refusal JSON says why; the common ones:
   'Y'`**: like `gs.init`, the backend is fixed at the first build and
   cannot be mixed within a process. Set `AISLE_SIM_BACKEND` once
   (`metal`, `webgpu`, `cuda` or `cpu`) and restart.
-- **`the installed nexus3d was built without the metal feature`** (or
-  `cuda`): the wheel was built for another GPU API. Rebuild it with
-  `tools/nexus_runtime.py install`, which defaults the feature per host
-  (`metal` on macOS, `webgpu` elsewhere) and takes `--feature` to override.
-- Nexus stepping determinism is not established, so a Nexus run that does
-  not replicate is not by itself a bug report; see
-  [determinism](determinism.md).
+- **`this nexus3d build has no cuda backend`** (or `metal`): `AISLE_SIM_BACKEND`
+  asked for a GPU API the installed wheel was not built with. The macOS wheel
+  supports `metal` (its default), `webgpu` and `cpu`; the Linux and Windows
+  wheels `webgpu` and `cpu`. `cuda` needs a development build of Nexus
+  ([simulation backend guide](simulation-backends.md)).
+- Nexus steps in its deterministic mode, so two runs of the same seed and
+  commands on one machine, wheel and backend should match bit for bit; one
+  that does not is a bug report. See [determinism](determinism.md).
 
 ## Nondeterminism (same seed, different result)
 
@@ -161,3 +145,27 @@ same-seeds replicate check.
   citing test — grep the spec id, add the test docstring citation.
 - CI has no simulator; `-m unit` must not import sim deps at
   collection time.
+
+## Local unit tests fail with `infrastructure_exclusion` or expired deadlines
+
+The matched-run tests launch real sandboxed workers, and each worker's runtime
+record walks and hashes the interpreter trees it is granted: the base Python
+and the virtual environment. Two local conditions make that too large or too
+slow, and both look like scattered timeouts (issue #598):
+
+- **Packages installed into the base interpreter.** A uv-managed Python that
+  has had packages installed into its own `site-packages` (bare `pip`, outside
+  any venv) can grow to gigabytes. Check with
+  `ls "$(uv python find --system 3.13 | xargs dirname)/../lib/python3.13/site-packages"`:
+  a clean install lists only `pip` and a README. Repair with
+  `uv python uninstall 3.13.5 && uv python install 3.13.5`, then `uv sync`.
+- **Running the unit suite in the `sim` environment.** The `sim` extra adds
+  about 49,000 files to `.venv`. Run the unit suite in a lean environment
+  instead, leaving `.venv` for simulation work:
+
+  ```bash
+  UV_PROJECT_ENVIRONMENT=.venv-unit uv run --locked pytest -m unit
+  ```
+
+`AdmissionError: run configuration exceeds size limit` is the same cause: the
+serialized tree record passed the 16 MiB cap.
