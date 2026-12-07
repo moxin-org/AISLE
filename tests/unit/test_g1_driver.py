@@ -191,6 +191,90 @@ def test_release_is_gradual_monotone_after_lease_expiry():
     assert len(released) >= 49  # ~ceil(takeover_s/dt) = 50 beats, not one drop
 
 
+def _driver_at_full_weight(clock, *, lease_s=0.2, takeover_s=0.5):
+    arm, grip = LoopbackArmBus(), LoopbackGripperBus()
+    driver = G1Driver(arm, grip, lease_s=lease_s, takeover_s=takeover_s, now_ns=lambda: clock[0])
+    while driver.weight < 1.0:
+        driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+        clock[0] += DT_NS
+        driver.tick()
+    return driver, arm
+
+
+def test_a_stalled_tick_does_not_spend_the_whole_release_ramp():
+    """G1H-3: a one-beat weight drop from 1 to 0 is forbidden. When the loop
+    stalls past the lease, the first tick after the stall releases by one
+    beat of the takeover window, not by the time the loop was stalled."""
+    clock = [0]
+    driver, arm = _driver_at_full_weight(clock)
+    beat = DT_NS / 0.5e9
+    clock[0] += int(1e9)  # the loop stalls for 1 s: twice the takeover window
+    out = driver.tick()
+    assert "lease_expired" in out["reason"]
+    assert arm.last_weight == pytest.approx(1.0 - beat)
+    released = [arm.last_weight]
+    while driver.weight > 0.0:
+        clock[0] += DT_NS
+        driver.tick()
+        released.append(arm.last_weight)
+    assert all(w1 - w2 <= beat + 1e-9 for w1, w2 in zip(released, released[1:], strict=False))
+    assert len(released) >= 49
+
+
+def test_a_stalled_tick_does_not_spend_the_whole_takeover_ramp():
+    """G1H-3: the takeover is gradual too. A stall while the weight is ramping
+    up, with the lease still alive, adds one beat on the next tick."""
+    clock = [0]
+    arm, grip = LoopbackArmBus(), LoopbackGripperBus()
+    driver = G1Driver(arm, grip, lease_s=10.0, takeover_s=0.5, now_ns=lambda: clock[0])
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+    clock[0] += DT_NS
+    driver.tick()
+    clock[0] += int(1e9)
+    driver.tick()
+    assert arm.last_weight == pytest.approx(2 * DT_NS / 0.5e9)
+
+
+def test_reset_at_full_weight_releases_gradually_and_needs_a_fresh_command():
+    """G1H-3/TC-6: a reset while the arm is fully following does not drop the
+    weight. The arm releases over the takeover window, and only a command
+    sent after the reset takes it back."""
+    clock = [0]
+    driver, arm = _driver_at_full_weight(clock, lease_s=10.0)
+    beat = DT_NS / 0.5e9
+    driver.on_reset(request_id="r1")
+    assert driver.armed is True and driver.weight == pytest.approx(1.0)
+    clock[0] += DT_NS
+    driver.tick()
+    assert arm.last_weight == pytest.approx(1.0 - beat)
+    for _ in range(9):  # no command since the reset: the release continues
+        clock[0] += DT_NS
+        driver.tick()
+    assert arm.last_weight == pytest.approx(1.0 - 10 * beat)
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))  # the fresh command
+    clock[0] += DT_NS
+    driver.tick()
+    assert arm.last_weight == pytest.approx(1.0 - 9 * beat)  # back up, one beat
+
+
+def test_reset_midway_through_a_lease_release_keeps_the_weight():
+    """G1H-3: a reset that arrives while the weight is ramping down after a
+    lease expiry re-arms the driver without changing the weight on the bus."""
+    clock = [0]
+    driver, arm = _driver_at_full_weight(clock)
+    while driver.weight > 0.5:  # commands stop; the lease dies and the release starts
+        clock[0] += DT_NS
+        driver.tick()
+    before = arm.last_weight
+    assert driver.armed is False and 0.0 < before <= 0.5
+    driver.on_reset()
+    assert driver.armed is True
+    clock[0] += DT_NS
+    driver.tick()
+    assert arm.last_weight == pytest.approx(before - DT_NS / 0.5e9)
+    assert driver.reason is None
+
+
 def test_startup_without_lowstate_awaits_instead_of_mismatch():
     """G1-D-r1 def.3/HWP-8: before the first rt/lowstate (mode_machine
     None) the driver awaits — reason awaiting_state, no following, weight

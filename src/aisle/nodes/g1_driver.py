@@ -322,9 +322,15 @@ class G1Driver:
 
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
         """TC-6: hardware has no teleport — always refuse; the refusal is
-        the explicit re-arm after a lease expiry (ADR-g1-driver)."""
+        the explicit re-arm after a lease expiry (ADR-g1-driver).
+
+        G1H-3: the weight on the bus is kept, not zeroed. The command target
+        is dropped instead, so the arm releases over the takeover window while
+        holding its pose, and only a command sent after the reset takes it
+        back, ramping from whatever weight the release had reached."""
         self.armed = True
-        self.weight = 0.0
+        self.target = None
+        self.last_cmd_ns = None
         self.reason = None
         payload = {
             "refused": True,
@@ -365,7 +371,10 @@ class G1Driver:
         elif self.reason and "awaiting_state" in self.reason:
             self.reason = None  # first real state arrived: clear the startup reason
         following = self.armed and mode_ok and self.target is not None
-        step = dt / self.takeover_ns if self.takeover_ns > 0 else 1.0
+        # G1H-3: one tick moves the weight by at most one nominal beat. Time
+        # the loop spent stalled was never transmitted as a ramp, so it does
+        # not count toward one: a late tick resumes the ramp where it stopped.
+        step = min(dt, DT_NS) / self.takeover_ns if self.takeover_ns > 0 else 1.0
         self.weight = float(np.clip(self.weight + (step if following else -step), 0.0, 1.0))
         q7 = state["q"]
         if following:
