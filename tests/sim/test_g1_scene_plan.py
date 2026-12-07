@@ -196,7 +196,8 @@ def _aabb_gap(a_lo, a_hi, b_lo, b_hi) -> float:
 #: numpy vertex transform below.
 from pathlib import Path  # noqa: E402
 
-import trimesh  # noqa: E402
+# trimesh comes with the sim extra only: skip, not fail, where it is absent
+trimesh = pytest.importorskip("trimesh")
 
 from aisle.kinematics import load_urdf_chain  # noqa: E402
 
