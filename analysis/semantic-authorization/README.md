@@ -28,7 +28,8 @@ and wrong-carrier permits.
 SEM-10 conditions x 4 seeded variants, expected decision per transition
 declared per arm from the condition's semantics), `result.json` (three-arm
 replay), `tcb.json` (SEM-2 trusted computing base record). Registration:
-`analysis/freeze/sem-held-plan-adversarial-v2/` (pending CON-14 approval of
+`analysis/freeze/sem-held-plan-adversarial-v3/`, which supersedes v2 after G1
+support moved the budget-guard bytes (pending CON-14 approval of
 SPEC 480 and the SEM-8 containment gate, which a synthetic replay cannot
 model).
 
