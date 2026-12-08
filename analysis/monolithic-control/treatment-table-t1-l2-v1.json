@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:7d2374224427c8b1041f6cfc498eda828ca3f7dece6efc862dfd1bcf3f75eb2b",
+  "immutable_id": "sha256:de27f69b89439cb9132b6624aa174d89ad7bb1bd4d2f1a7843cc7b281baf458a",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -8,7 +8,7 @@
       "justification": "this is the treatment: bundled typed-dataflow engineering surface versus one ordinary module",
       "monolithic": "experts/monolithic/expert_t1_l2.py#sha256:01821c12b1a49e60f41711ef9d00450052f5a5a85d6e5fea020d3fe449bdbeb4",
       "surface": "agent deliverable",
-      "typed": "graphs/pilot_t1_l2_typed.yaml#sha256:aba26aa4be0aaf61bcb7be3d91a7c00d57b5ffcd5093b7a59e8e1bf4c09ebddb"
+      "typed": "graphs/pilot_t1_l2_typed.yaml#sha256:8415bd0f87fb719d509617a781f678468a875b10df73a93b00d2caa560a635bd"
     },
     {
       "analysis": "recorded as treatment property; check/run attempt and error events compared descriptively",
@@ -17,7 +17,7 @@
       "justification": "part of the bundled treatment; absence is a declared property, not missing data (MON-12)",
       "monolithic": "src/aisle/harness/monolith.py#sha256:a19225bef036fd797208c8c1f35cf08165aab8e0dc3ab36282172b737206bbf3",
       "surface": "static validation and diagnostics",
-      "typed": "src/aisle/harness/validate.py#sha256:f0e8281a49a54bc8f9bc5c2a973382512b3c2f775a52899f0e79e7d0e358bb00"
+      "typed": "src/aisle/harness/validate.py#sha256:ea5550b7024cdb8b813916a2583ce6092619a96831c9b7647f4ebdbece172829"
     },
     {
       "analysis": "treatment property",
@@ -35,7 +35,7 @@
       "justification": "each arm documents its own representation; task, goals, budgets and evaluator text are shared",
       "monolithic": "docs/monolithic/primitive-api.md#sha256:acbb2e5f2618555d17301be643124e0eded242b195fc0661a7acfd3a811fab6b",
       "surface": "documentation given to the agent",
-      "typed": "harness/CLAUDE.research.md#sha256:4294608b814889307577e6ade7ed4f0dde5dba098f91a69ca441d070590a3daf"
+      "typed": "harness/CLAUDE.research.md#sha256:9c1fb1561bf6c20d6e43e6ffd46f8903203379f3fd6d91a14adddff7bbd988e1"
     },
     {
       "analysis": "held fixed; pinned by tests/unit/test_monolith_surface.py (same objects)",
@@ -44,7 +44,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/monolith/primitives.py#sha256:b408cf09cb4a2dc76a43bee63f0b61a46e247361cad307ec71f182e3d797a06d",
       "surface": "robot primitives (pose, grasp, trajectory, executor)",
-      "typed": "src/aisle/nodes/l2_pose.py#sha256:ddb41aae838bb2f76b33b5ae4a71f422b5af3186a207bdb7f3e79a4cffca9b9f"
+      "typed": "src/aisle/nodes/l2_pose.py#sha256:c57fa3fe3b7dd97352d58a386882400964ef3c03b053506dde47f0e1593d6452"
     },
     {
       "analysis": "held fixed; exactness checked by harness monolith interface",
@@ -71,7 +71,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "graphs/pilot_t1_l2_monolithic.yaml#sha256:f79288ca5fa5e933d77c572b352dd16b7ed03b5a0c026744e8b1e5bd84e4310b",
       "surface": "guard route and limits",
-      "typed": "src/aisle/nodes/budget_guard.py#sha256:0131a0f321f7e8f60c86b18870eeb2d1267a62508029c3c6c04e99b5c61f8e97"
+      "typed": "src/aisle/nodes/budget_guard.py#sha256:9423e941ad0f31a38d944009f4d1d595926207f55854842d372c0a62ce9b9428"
     },
     {
       "analysis": "held fixed; graphs differ only inside the agent region (tests/graph/test_monolithic_graph.py)",
@@ -80,7 +80,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/nodes/monolith_broker.py#sha256:872741da1be8cfa0c89a4ee77ee4fb8a457f130a48228d39ebb8e09a84ee3d46",
       "surface": "trusted controller (bridge, reset, verifier, rollout client, turn barrier)",
-      "typed": "src/aisle/nodes/dora_genesis.py#sha256:1d2bfb3aaecf60e664649ed2ee9b09deded448080b7efcdc9b655af4c70fb3aa"
+      "typed": "src/aisle/nodes/dora_genesis.py#sha256:bed470349b679d59f8329caefabe4356cf14b54f45be23b9326f8a302f463b58"
     },
     {
       "analysis": "excluded from task authority (MON-4); no analysis treatment",
@@ -123,7 +123,7 @@
       "classification": "intentionally-different",
       "id": "mon1-14",
       "justification": "the module runs in the broker's process, so an in-process denial layer is needed in addition to #353",
-      "monolithic": "src/aisle/monolith/confinement.py#sha256:cede488ddcbb5fabc59de80f17f486afe57da27b462fd5f03d60c6649c11b688",
+      "monolithic": "src/aisle/monolith/confinement.py#sha256:2cbf156330623150faf7ce10d6cb03dba928c579bafc72b12abcc78cc88e0330",
       "surface": "confinement",
       "typed": "specs/460-actuation-threat-model.md#sha256:3127ee11b74545a2fb4fbef11c3966527ce87fdbab18140975d41d9f40819ec0"
     }
