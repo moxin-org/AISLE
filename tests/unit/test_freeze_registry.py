@@ -31,6 +31,26 @@ def _assert_validator_successor_current(previous_id):
         (REPO_ROOT / "analysis/freeze" / successor_id / "freeze-manifest.json").read_text()
     )
     assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
+    _assert_g1_successor_current(successor_id)
+
+
+G1_SUCCESSORS = {
+    "bnd-task-band-calibration-v19": "bnd-task-band-calibration-v20",
+    "cse-causal-study-v34": "cse-causal-study-v35",
+    "cse-causal-study-pilot-v20": "cse-causal-study-pilot-v21",
+    "flt-bank-calibration-v8": "flt-bank-calibration-v9",
+    "sem-held-plan-adversarial-v2": "sem-held-plan-adversarial-v3",
+    "sfe-held-command-ablation-v5": "sfe-held-command-ablation-v6",
+}
+
+
+def _assert_g1_successor_current(previous_id):
+    """The G1 frozen-set change moved shared bytes; the successor binds the current ones."""
+    successor_id = G1_SUCCESSORS[previous_id]
+    successor = json.loads(
+        (REPO_ROOT / "analysis/freeze" / successor_id / "freeze-manifest.json").read_text()
+    )
+    assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -421,7 +441,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 89
+    assert len(manifests) == 95
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -499,7 +519,9 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
         assert current["declaration"][key] == previous["declaration"][key]
     assert current["pending_gates"] == previous["pending_gates"]
     assert not current["frozen"]
-    assert current["artifact_hashes"]["perception_cli"] == hash_path(
+    # G1 support changed the shared CLI again; the latest BND successor binds it
+    latest = json.loads((root / "bnd-task-band-calibration-v20/freeze-manifest.json").read_text())
+    assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
 
@@ -667,7 +689,8 @@ def test_palm_clearance_successors_preserve_protocol_and_gates(previous_id, curr
         # the SO-101 SPEC manifests moved the registry hash; v18 binds the current bytes
         test_spec_so101_registry_successor_preserves_protocol_and_gates()
     else:
-        assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+        # flt v8 and sfe v5: the G1 frozen-set change moved their bound bytes
+        _assert_g1_successor_current(current_id)
 
 
 def test_spec_so101_registry_successor_preserves_protocol_and_gates():
@@ -730,7 +753,7 @@ def test_p3_task_host_registry_successor_preserves_protocol_and_gates():
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved == {"registry", lineage}
-    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+    _assert_g1_successor_current(current_id)
 
 
 @pytest.mark.parametrize(
@@ -789,6 +812,17 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json",
         "artifact_hashes.public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
         "artifact_hashes.treatment_table",
+        # moved by Unitree G1 support; bound again by the G1 successors
+        "artifact_hashes.matched_source:env/limits.toml",
+        "artifact_hashes.matched_source:src/aisle/embodiment.py",
+        "artifact_hashes.matched_source:src/aisle/harness/cli.py",
+        "artifact_hashes.matched_source:src/aisle/kinematics.py",
+        "artifact_hashes.matched_source:src/aisle/monolith/confinement.py",
+        "artifact_hashes.matched_source:src/aisle/nodes/budget_guard.py",
+        "artifact_hashes.matched_source:src/aisle/scenes/pharmacy.py",
+        "artifact_hashes.matched_source:src/aisle/scenes/physics.toml",
+        "artifact_hashes.research_prompt",
+        "artifact_hashes.simulator_bridge",
     }
 
 
@@ -913,4 +947,32 @@ def test_validator_safety_successors_preserve_protocol_and_gates(previous_id, cu
         # v33/pilot-v19 bound a T1-L2 record already stale against rollout.py.
         "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
     }
+    _assert_g1_successor_current(current_id)
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(G1_SUCCESSORS.items()))
+def test_g1_successors_change_only_identity_lineage_and_bound_bytes(previous_id, current_id):
+    """CSE-15, FLT-9, SFE-9, SEM-9, BND-12, CON-7: Unitree G1 support changed the frozen
+    set and shared sources, so each registration that bound those bytes has a successor.
+    It changes identity and lineage only, keeps the seed commitment and every pending
+    gate, stays unfrozen, and binds the current bytes."""
+    root = REPO_ROOT / "analysis/freeze"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    assert new["campaign_id"] == current_id
+    assert new["superseded"].startswith(previous_id + " (")
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    if "inherited_from" in old["seed_commitment"]:
+        expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    if "seed_commitment_predecessor" in old["artifacts"]:
+        expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    assert current["timestamp"] is None and current["timestamp_source"] is None
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

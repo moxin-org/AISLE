@@ -21,3 +21,5 @@ out/
 # second copy of the topology that silently goes stale.
 *-graph.html
 
+# ADR-g1-driver: receipt of the out-of-lock Unitree SDK2 install (tools/g1_runtime.py)
+.g1-runtime-receipt.json

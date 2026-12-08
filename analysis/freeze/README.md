@@ -306,3 +306,13 @@ predecessor lineage move. The earlier P3 v31–v33 and pilot v17–v19 records r
 parallel proposed v31/pilot v17 identities are replaced by these successors.
 Study rules, instruments, budgets, seed commitments, analysis, and every pending
 gate remain unchanged. These records authorize no collection or API invocation.
+
+BND v20, CSE v35 and pilot v21, FLT v9, SEM v3 and SFE v6 supersede BND v19,
+CSE v34 and pilot v20, FLT v8, SEM v2 and SFE v5 after Unitree G1 right-arm
+support (#676) changed the CON-7 frozen set and shared sources: `assets/g1`,
+`env/limits.toml`, the `g1_right` scene profile, the kinematics chain, the
+budget-guard branch, the embodiment gate in the CLI and the registry manifests
+opened to `g1_right`. Only identity, predecessor lineage and the bound bytes
+move, including the regenerated treatment tables. Study rules, instruments,
+budgets, seed commitments, analysis, commands and every pending gate remain
+unchanged. These records authorize no collection or API invocation.
