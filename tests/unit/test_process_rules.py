@@ -111,6 +111,9 @@ def test_commit_history_is_conventional():
         "0ad4f874c2cfa04469320083b8b1557b8fbac546",
         "bf475f0bd4f8774a3817c96f431e6f4cabd3e703",
         "4fef85106d3396878f33f9663fa4c1cb7ac9afd7",
+        # two commits of the G1 branch (#601), kept when #676 landed as a merge commit
+        "c5e22c0577673a10abdff1268861258376c8027f",
+        "87d8e3065e10434ed6dd65425649b5c6b6cd441c",
     }
     lines = subprocess.run(
         ["git", "log", "--no-merges", "--format=%H %s", mainline],
