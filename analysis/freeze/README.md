@@ -339,3 +339,10 @@ SPEC 460 on 2026-12-09 (CON-14). The MON-1 treatment tables carry that spec's
 hash in the confinement row, so both table records were regenerated. Only
 identity, predecessor lineage and the bound treatment tables move. Every
 pending gate is unchanged and the records authorize no collection.
+
+CSE v37 and pilot v23 supersede v36 and pilot v22 after issue #519 removed the
+unused `validate_common_evidence` helper from the hash-pinned
+`src/aisle/harness/monolithic.py`. Only identity, predecessor lineage and that
+source binding move. Every pending gate is unchanged, including the
+MON-8/MON-12 matched-session acceptance gate, and the records authorize no
+collection.
