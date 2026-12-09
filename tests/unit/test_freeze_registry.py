@@ -45,6 +45,7 @@ G1_SUCCESSORS = {
 
 
 SPEC_APPROVAL_SUCCESSORS = {
+    "flt-bank-calibration-v9": "flt-bank-calibration-v10",
     "sem-held-plan-adversarial-v3": "sem-held-plan-adversarial-v4",
     "sfe-held-command-ablation-v6": "sfe-held-command-ablation-v7",
 }
@@ -455,7 +456,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 97
+    assert len(manifests) == 98
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -992,7 +993,10 @@ def test_g1_successors_change_only_identity_lineage_and_bound_bytes(previous_id,
     _assert_g1_successor_current(previous_id)
 
 
-@pytest.mark.parametrize(("previous_id", "current_id"), sorted(SPEC_APPROVAL_SUCCESSORS.items()))
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    sorted(item for item in SPEC_APPROVAL_SUCCESSORS.items() if not item[0].startswith("flt-")),
+)
 def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_id):
     """SFE-9, SEM-9, CON-14: the owner's acceptance of SPEC 470 and SPEC 480 changes
     each spec's status line, so the registration that bound those bytes has a successor.
@@ -1022,4 +1026,53 @@ def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved - {"seed_commitment_predecessor"} == {"spec"}
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+
+
+def test_spec_450_approval_successor_corrects_two_gate_entries_only():
+    """FLT-9, CON-14: the owner's acceptance of SPEC 450 changes the spec's status line,
+    so FLT v10 succeeds v9. Beyond identity, lineage and the spec bytes it corrects two
+    gate entries that still described bank v1: the coverage gate names the v2 commitment
+    and the FLT-8 text records the existing leakage probe. No gate changes status, the
+    seed commitment is kept, and the registration stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous_id, current_id = "flt-bank-calibration-v9", "flt-bank-calibration-v10"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(previous_id + " (")
+    old_gates = {gate["gate"]: gate for gate in old["integrity_checks"]}
+    new_gates = {gate["gate"]: gate for gate in new["integrity_checks"]}
+    assert [g["gate"] for g in new["integrity_checks"]] == [
+        g["gate"] for g in old["integrity_checks"]
+    ]
+    changed = {name for name in new_gates if new_gates[name] != old_gates[name]}
+    assert changed == {"FLT-1/2/3/11 bank coverage", "FLT-8 sham parity"}
+    assert {name: gate["status"] for name, gate in new_gates.items()} == {
+        name: gate["status"] for name, gate in old_gates.items()
+    }
+    assert new_gates["FLT-1/2/3/11 bank coverage"]["record"] == (
+        "analysis/fault-bank/commitment-v2.json"
+    )
+    assert new_gates["FLT-8 sham parity"]["record"] is None
+    expected = {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "integrity_checks": new["integrity_checks"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    assert new == expected
+    for key in ("seed_commitment", "pending_gates", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {"spec", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

@@ -1,6 +1,6 @@
 # ADR-51 — Hidden faults live in a sealed external bank
 
-Status: PROPOSED — owner review required under CON-14. Date: 2026-08-31.
+Status: ACCEPTED (owner, 2026-12-09, CON-14). Date: 2026-08-31.
 Issue: #348.
 
 ## Decision
@@ -54,3 +54,13 @@ created and sealed by an authorized evaluator outside the public repository.
 No pilot or scoring begins until issue #353 confinement, leak conformance,
 safety/efficacy calibration, sham parity, commitment, and exact replay tests all
 pass. Historical H6 records remain explicitly unblinded.
+
+## Recorded state at acceptance (owner, 2026-12-09, issue #348)
+
+Issue #348 closed with the bank as a calibrated draft (v2), not sealed.
+Coverage, the frozen-asset allowlist, residency and `excluded_pilot` severity
+calibration are met in simulation. The agent-surface scan, the FLT-4 denial
+proof, session-start sham parity beyond file metadata, sealed-record
+reproducibility and post-campaign reveal and replay are not demonstrated: each
+needs a participant session of the SPEC 510 fault study, which has no
+authorized campaign. Acceptance of SPEC 450 authorizes no collection.
