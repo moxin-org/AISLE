@@ -316,3 +316,10 @@ opened to `g1_right`. Only identity, predecessor lineage and the bound bytes
 move, including the regenerated treatment tables. Study rules, instruments,
 budgets, seed commitments, analysis, commands and every pending gate remain
 unchanged. These records authorize no collection or API invocation.
+
+SFE v7 supersedes v6 and SEM v4 supersedes v3 after the owner accepted SPEC 470
+and SPEC 480 on 2026-12-08 (CON-14). Acceptance changes each spec's status
+line, so only identity, predecessor lineage and the bound spec bytes move. The
+CON-14 gate stays pending in both: a registration cannot attest its own
+approval, and clearing the last gate of SFE v7 would be a freeze, which is a
+separate owner decision. These records authorize no collection.

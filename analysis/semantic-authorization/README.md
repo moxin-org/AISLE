@@ -28,10 +28,11 @@ and wrong-carrier permits.
 SEM-10 conditions x 4 seeded variants, expected decision per transition
 declared per arm from the condition's semantics), `result.json` (three-arm
 replay), `tcb.json` (SEM-2 trusted computing base record). Registration:
-`analysis/freeze/sem-held-plan-adversarial-v3/`, which supersedes v2 after G1
-support moved the budget-guard bytes (pending CON-14 approval of
-SPEC 480 and the SEM-8 containment gate, which a synthetic replay cannot
-model).
+`analysis/freeze/sem-held-plan-adversarial-v4/`, which supersedes v3 after
+the owner accepted SPEC 480 on 2026-12-08 (v3 superseded v2 after G1 support
+moved the budget-guard bytes). Its CON-14 gate is not yet attested by a
+record, and the SEM-8 containment gate is pending, which a synthetic replay
+cannot model. H5 is permanently narrowed by the ADR-54 disposition.
 
 | arm | identity source | plans with any false allow | plans with any false block | permits | halts requested |
 |---|---|---|---|---|---|

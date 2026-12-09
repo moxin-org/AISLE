@@ -1,6 +1,6 @@
 # ADR-54 — Semantic prevention requires a separate trusted authorizer
 
-Status: PROPOSED — owner review required under CON-14. Date: 2026-08-31.
+Status: ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31.
 Issue: #352.
 
 ## Context and alternatives
@@ -62,3 +62,15 @@ SPEC 480 is implemented tests-first only after this spec-change and its
 #345/#350/#351 dependencies merge. Human approval creates no empirical evidence.
 No semantic-prevention wording is permitted until the held-plan, bypass, and
 hardware criteria pass from retained raw records under the frozen protocol.
+
+## Disposition (owner, 2026-12-08, issue #352)
+
+No deployable identity-aware mechanism is justified on the retained evidence.
+In `analysis/semantic-authorization/live/shakeout-01/` the sensor-backed shield
+refuses every gripper closure at the frozen 0.80 confidence threshold, on the
+correct goal and under the adversary alike, so it is not deployable as built.
+The exit named in the Decision therefore applies: H5 is permanently limited to
+zero observed wrong-object events with their uncertainty, and AISLE makes no
+semantic-prevention claim. The oracle-backed result stays a privileged ceiling
+and cannot support one. A later sensor mechanism needs a new registered
+protocol and its own decision record; it does not reopen this one.

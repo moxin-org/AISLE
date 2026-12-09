@@ -44,6 +44,12 @@ G1_SUCCESSORS = {
 }
 
 
+SPEC_APPROVAL_SUCCESSORS = {
+    "sem-held-plan-adversarial-v3": "sem-held-plan-adversarial-v4",
+    "sfe-held-command-ablation-v6": "sfe-held-command-ablation-v7",
+}
+
+
 def _assert_g1_successor_current(previous_id):
     """The G1 frozen-set change moved shared bytes; the successor binds the current ones."""
     successor_id = G1_SUCCESSORS[previous_id]
@@ -51,6 +57,14 @@ def _assert_g1_successor_current(previous_id):
         (REPO_ROOT / "analysis/freeze" / successor_id / "freeze-manifest.json").read_text()
     )
     assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
+    latest_id = SPEC_APPROVAL_SUCCESSORS.get(successor_id)
+    if latest_id:
+        # the owner's acceptance of SPEC 470/480 moved the bound spec bytes once more
+        latest = json.loads(
+            (REPO_ROOT / "analysis/freeze" / latest_id / "freeze-manifest.json").read_text()
+        )
+        assert latest["declaration"]["superseded"].startswith(f"{successor_id} (")
+        successor = latest
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -441,7 +455,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 95
+    assert len(manifests) == 97
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -975,4 +989,37 @@ def test_g1_successors_change_only_identity_lineage_and_bound_bytes(previous_id,
     assert current["frozen"] is False
     assert current["timestamp"] is None and current["timestamp_source"] is None
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    _assert_g1_successor_current(previous_id)
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(SPEC_APPROVAL_SUCCESSORS.items()))
+def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_id):
+    """SFE-9, SEM-9, CON-14: the owner's acceptance of SPEC 470 and SPEC 480 changes
+    each spec's status line, so the registration that bound those bytes has a successor.
+    It changes identity, lineage and the spec hash only, keeps every pending gate
+    (including the CON-14 gate, which a registration cannot attest for itself), and
+    stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    if "inherited_from" in old["seed_commitment"]:
+        expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    if "seed_commitment_predecessor" in old["artifacts"]:
+        expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    assert new["superseded"].startswith(previous_id + " (")
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert any("CON-14" in gate for gate in current["pending_gates"])
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved - {"seed_commitment_predecessor"} == {"spec"}
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

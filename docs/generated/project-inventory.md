@@ -269,8 +269,8 @@ inference.
 | [docs/decisions/ADR-50.md](../decisions/ADR-50.md) | ADR-50 — The causal control is a brokered single-module monolith | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
 | [docs/decisions/ADR-51.md](../decisions/ADR-51.md) | ADR-51 — Hidden faults live in a sealed external bank | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
 | [docs/decisions/ADR-52.md](../decisions/ADR-52.md) | ADR-52 — One frozen `actuation-gateway` owns driver authority | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
-| [docs/decisions/ADR-53.md](../decisions/ADR-53.md) | ADR-53 — Safety evidence uses exact exposures and fixed proposals | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
-| [docs/decisions/ADR-54.md](../decisions/ADR-54.md) | ADR-54 — Semantic prevention requires a separate trusted authorizer | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
+| [docs/decisions/ADR-53.md](../decisions/ADR-53.md) | ADR-53 — Safety evidence uses exact exposures and fixed proposals | ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31. |
+| [docs/decisions/ADR-54.md](../decisions/ADR-54.md) | ADR-54 — Semantic prevention requires a separate trusted authorizer | ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31. |
 | [docs/decisions/ADR-55.md](../decisions/ADR-55.md) | ADR-55 — Select two non-oracle tasks by blinded unscored pilots | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
 | [docs/decisions/ADR-56.md](../decisions/ADR-56.md) | ADR-56 — Use a replicated block-randomized session trial for H4 | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
 | [docs/decisions/ADR-57.md](../decisions/ADR-57.md) | ADR-57 — Compare diagnostic evidence with sealed paired fault sessions | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
