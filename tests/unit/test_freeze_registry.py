@@ -1071,12 +1071,14 @@ def test_spec_460_approval_successors_move_only_the_treatment_tables(previous_id
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
 
 
-def test_spec_450_approval_successor_corrects_two_gate_entries_only():
+def test_spec_450_approval_successor_corrects_three_gate_entries_only():
     """FLT-9, CON-14: the owner's acceptance of SPEC 450 changes the spec's status line,
-    so FLT v10 succeeds v9. Beyond identity, lineage and the spec bytes it corrects two
-    gate entries that still described bank v1: the coverage gate names the v2 commitment
-    and the FLT-8 text records the existing leakage probe. No gate changes status, the
-    seed commitment is kept, and the registration stays unfrozen."""
+    so FLT v10 succeeds v9. Beyond identity, lineage and the spec bytes it corrects three
+    gate entries that still described bank v1: the coverage gate names the v2 commitment,
+    the FLT-8 text records the existing leakage probe, and the FLT-4 text records that
+    the bank is an unsealed calibration draft. The instrument note is inherited
+    unchanged because seed-commitment inheritance forbids changing it. No gate changes
+    status, the seed commitment is kept, and the registration stays unfrozen."""
     root = REPO_ROOT / "analysis/freeze"
     previous_id, current_id = "flt-bank-calibration-v9", "flt-bank-calibration-v10"
     lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
@@ -1090,7 +1092,11 @@ def test_spec_450_approval_successor_corrects_two_gate_entries_only():
         g["gate"] for g in old["integrity_checks"]
     ]
     changed = {name for name in new_gates if new_gates[name] != old_gates[name]}
-    assert changed == {"FLT-1/2/3/11 bank coverage", "FLT-8 sham parity"}
+    assert changed == {
+        "FLT-1/2/3/11 bank coverage",
+        "FLT-4 sealed location denial",
+        "FLT-8 sham parity",
+    }
     assert {name: gate["status"] for name, gate in new_gates.items()} == {
         name: gate["status"] for name, gate in old_gates.items()
     }
@@ -1098,6 +1104,14 @@ def test_spec_450_approval_successor_corrects_two_gate_entries_only():
         "analysis/fault-bank/commitment-v2.json"
     )
     assert new_gates["FLT-8 sham parity"]["record"] is None
+    denial = new_gates["FLT-4 sealed location denial"]
+    assert "unsealed calibration draft" in denial["owner_role"]
+    assert denial["status"] == "pending" and denial["record"] is None
+    commitment = json.loads((REPO_ROOT / "analysis/fault-bank/commitment-v2.json").read_text())
+    assert commitment["lifecycle_state"] == "calibration"
+    # seed-commitment inheritance forbids changing instrument_set, so its note is inherited
+    assert new["instrument_set"] == old["instrument_set"]
+    assert "not a statement of current state" in new["superseded"]
     expected = {
         **old,
         "campaign_id": current_id,

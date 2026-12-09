@@ -59,6 +59,16 @@ evidence; physical behavior remains open until real hardware execution.
 
 ## Recorded state at acceptance (owner, 2026-12-09, issue #350)
 
+This entry records the owner's acceptance of the SPEC 460 contract and this
+decision under CON-14. It is not the THR-13 ratification of the threat model.
+THR-13 requires a retained review record that identifies the reviewed hashes
+and the disposition of every finding across the actor and asset model, the
+attacker powers, every out-of-scope decision, the gateway security properties,
+the attack catalog, the watchdog deadline, the residual paths and the claim
+wording. No such record exists yet, so model ratification stays pending, the
+out-of-scope registry still awaits it (`analysis/threat-model/README.md`), and
+the "threat model human-ratified" criterion of issue #350 stays unticked.
+
 Issue #350 closed with named limitations. The boundary name, the negative
 tests and the fail-closed behavior are met at fixture level: the real gateway
 and guard code against a fake authenticated driver, inside one process. Two

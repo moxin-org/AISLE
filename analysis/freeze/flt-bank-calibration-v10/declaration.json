@@ -150,7 +150,7 @@
     {
       "gate": "FLT-4 sealed location denial",
       "kind": "machine_check",
-      "owner_role": "#353 confinement adapter",
+      "owner_role": "#353 confinement adapter (the bank is an unsealed calibration draft held outside the worktree: analysis/fault-bank/commitment-v2.json reports lifecycle state calibration; sealing and the denial proof are pending)",
       "record": null,
       "status": "pending"
     },
@@ -186,5 +186,5 @@
     "seeds_source": "~/aisle-private/freeze/flt-bank-calibration-v2/seeds.json"
   },
   "spec": "450",
-  "superseded": "flt-bank-calibration-v9 (The owner accepted SPEC 450 on 2026-12-09 (CON-14), which changes the spec's status line. Bind the current spec bytes and predecessor lineage, and correct two gate entries that described bank v1: the coverage gate now names the v2 commitment, and the FLT-8 gate text records that the leakage probe exists and covers file metadata only. No gate changes status. Study protocol, instruments, budgets, seed commitment and analysis remain unchanged. No collection authorization or new measured outcomes.)"
+  "superseded": "flt-bank-calibration-v9 (The owner accepted SPEC 450 on 2026-12-09 (CON-14), which changes the spec's status line. Bind the current spec bytes and predecessor lineage, and correct three gate entries that described bank v1: the coverage gate now names the v2 commitment, and the FLT-8 gate text records that the leakage probe exists and covers file metadata only. The FLT-4 gate text now records that the bank is an unsealed calibration draft. The inherited instrument note still says the bytes are sealed: seed-commitment inheritance forbids changing instrument_set, so that wording is superseded by the FLT-4 gate text and is not a statement of current state. No gate changes status. Study protocol, instruments, budgets, seed commitment and analysis remain unchanged. No collection authorization or new measured outcomes.)"
 }
