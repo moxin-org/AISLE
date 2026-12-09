@@ -1,7 +1,7 @@
 """G1-H-r1 structural home-clearance test (SCN-4; fast, planning-free).
 
 The planning lattice (every slot x med plans and passes the guard, the
-execution-duration budget) moved to tests/sim/test_g1_scene_plan.py in
+execution-duration budget) moved to tests/sim/test_g1_scene_plan_sim.py in
 G1-I-a: 25 real IK plans at ~5.5s each cannot fit the unit marker's <1s
 definition. Assertions are unchanged there. This file keeps the
 mesh-AABB home-clearance check, which needs no solving."""
