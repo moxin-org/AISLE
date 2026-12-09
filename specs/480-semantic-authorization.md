@@ -1,6 +1,6 @@
 # SPEC 480 — Identity-aware semantic authorization boundary
 
-Status: PROPOSED, HUMAN-REVIEW GATED. Issue: #352. This contract evaluates a
+Status: ACCEPTED 2026-12-08 (owner, CON-14). Issue: #352. This contract evaluates a
 semantic authorization mechanism separately from policy behavior, kinematic
 enforcement, and after-the-fact verification. Confirmatory use depends on the
 issue #345 statistics, issue #350 actuation authority, and issue #351 exposure
