@@ -329,3 +329,9 @@ Besides identity, lineage and the spec bytes it corrects two gate entries that
 still described bank v1: the coverage gate names `commitment-v2.json`, and the
 FLT-8 text records that the leakage probe exists and covers file metadata only.
 No gate changes status and the registration stays unfrozen.
+
+CSE v36 and pilot v22 supersede v35 and pilot v21 after the owner accepted
+SPEC 460 on 2026-12-09 (CON-14). The MON-1 treatment tables carry that spec's
+hash in the confinement row, so both table records were regenerated. Only
+identity, predecessor lineage and the bound treatment tables move. Every
+pending gate is unchanged and the records authorize no collection.
