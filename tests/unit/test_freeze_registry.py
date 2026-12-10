@@ -58,6 +58,11 @@ SPEC_460_TABLE_SUCCESSORS = {
 
 LATER_SUCCESSORS = {**SPEC_APPROVAL_SUCCESSORS, **SPEC_460_TABLE_SUCCESSORS}
 
+UNUSED_HELPER_SUCCESSORS = {
+    "cse-causal-study-v36": "cse-causal-study-v37",
+    "cse-causal-study-pilot-v22": "cse-causal-study-pilot-v23",
+}
+
 
 def _assert_g1_successor_current(previous_id):
     """The G1 frozen-set change moved shared bytes; the successor binds the current ones."""
@@ -74,6 +79,14 @@ def _assert_g1_successor_current(previous_id):
         )
         assert latest["declaration"]["superseded"].startswith(f"{successor_id} (")
         successor = latest
+        final_id = UNUSED_HELPER_SUCCESSORS.get(latest_id)
+        if final_id:
+            # issue #519 removed an unused helper from the hash-pinned monolithic.py
+            final = json.loads(
+                (REPO_ROOT / "analysis/freeze" / final_id / "freeze-manifest.json").read_text()
+            )
+            assert final["declaration"]["superseded"].startswith(f"{latest_id} (")
+            successor = final
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -464,7 +477,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 100
+    assert len(manifests) == 102
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -846,6 +859,9 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.matched_source:src/aisle/scenes/physics.toml",
         "artifact_hashes.research_prompt",
         "artifact_hashes.simulator_bridge",
+        # moved by the issue #519 helper removal; bound again by v37 and pilot v23
+        "artifact_hashes.matched_source:src/aisle/harness/monolithic.py",
+        "artifact_hashes.monolithic_validators",
     }
 
 
@@ -1066,6 +1082,41 @@ def test_spec_460_approval_successors_move_only_the_treatment_tables(previous_id
     assert moved - {"seed_commitment_predecessor"} == {
         "treatment_table",
         "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+    }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    _assert_g1_successor_current(next(k for k, v in G1_SUCCESSORS.items() if v == previous_id))
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(UNUSED_HELPER_SUCCESSORS.items()))
+def test_unused_helper_removal_successors_move_only_the_monolithic_source(previous_id, current_id):
+    """CSE-15, MON-8, CON-7: issue #519 removes the unused validate_common_evidence
+    helper from the hash-pinned monolithic.py, so each causal-study registration that
+    bound it has a successor. It changes identity and lineage only, binds the new source
+    bytes, keeps the seed commitment and every pending gate (including the MON-8/MON-12
+    matched-session acceptance gate) and stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    assert new["superseded"].startswith(previous_id + " (")
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert any("#519" in gate for gate in current["pending_gates"])
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved - {"seed_commitment_predecessor"} == {
+        "matched_source:src/aisle/harness/monolithic.py",
+        "monolithic_validators",
     }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

@@ -1,6 +1,9 @@
 # Matched-session implementation acceptance audit
 
-Issue #519 is open. This is a current implementation audit, not authorization for
+Issue #519 closes with the removal of the unused `validate_common_evidence`
+helper; `matched_evidence.common_envelope` produces the common-evidence envelope
+for both arms. The MON-8/MON-12 matched-session acceptance gate stays pending in
+CSE v37 and pilot v23. This is an implementation audit, not authorization for
 pilot or confirmatory collection, expert parity, or independent gate sign-off.
 The supported engineering entry point and input formats are documented in
 [matched-session.md](matched-session.md). Requirements come from MON-8, MON-12,
@@ -352,7 +355,8 @@ The integration baseline passed 2,931 unit tests before the frontend telemetry
 classification fix; that fix passed 176 frontend/session tests and 23 registry
 tests. The real Dora worker graph passed separately. These results do not replace
 the final ordered pre-commit gates or prove all acceptance requirements. The
-worker RPC layers were merged separately in PRs #522 and #523; #519 remains open.
+worker RPC layers were merged separately in PRs #522 and #523; the acceptance
+gate tracked under #519 remains pending.
 
 ## Freeze and external prerequisites
 
