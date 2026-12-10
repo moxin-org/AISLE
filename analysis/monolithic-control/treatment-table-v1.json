@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:9a8c83c576bf08debc7180d72518b0df8f40ea2c71a5e673a2fd9de5ce3922c2",
+  "immutable_id": "sha256:23cc393c61568073d02995a30893dbd239a9986a307f969671d4ba4638b77745",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -125,7 +125,7 @@
       "justification": "the module runs in the broker's process, so an in-process denial layer is needed in addition to #353",
       "monolithic": "src/aisle/monolith/confinement.py#sha256:2cbf156330623150faf7ce10d6cb03dba928c579bafc72b12abcc78cc88e0330",
       "surface": "confinement",
-      "typed": "specs/460-actuation-threat-model.md#sha256:3127ee11b74545a2fb4fbef11c3966527ce87fdbab18140975d41d9f40819ec0"
+      "typed": "specs/460-actuation-threat-model.md#sha256:9842a0d0097ab92543c3a25fd2aef9e33b0447839ac18ada2975b742c17efb49"
     }
   ],
   "schema_version": "aisle.monolithic-treatment.v1",

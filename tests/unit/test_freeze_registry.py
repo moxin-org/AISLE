@@ -45,9 +45,18 @@ G1_SUCCESSORS = {
 
 
 SPEC_APPROVAL_SUCCESSORS = {
+    "flt-bank-calibration-v9": "flt-bank-calibration-v10",
     "sem-held-plan-adversarial-v3": "sem-held-plan-adversarial-v4",
     "sfe-held-command-ablation-v6": "sfe-held-command-ablation-v7",
 }
+
+
+SPEC_460_TABLE_SUCCESSORS = {
+    "cse-causal-study-v35": "cse-causal-study-v36",
+    "cse-causal-study-pilot-v21": "cse-causal-study-pilot-v22",
+}
+
+LATER_SUCCESSORS = {**SPEC_APPROVAL_SUCCESSORS, **SPEC_460_TABLE_SUCCESSORS}
 
 
 def _assert_g1_successor_current(previous_id):
@@ -57,9 +66,9 @@ def _assert_g1_successor_current(previous_id):
         (REPO_ROOT / "analysis/freeze" / successor_id / "freeze-manifest.json").read_text()
     )
     assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
-    latest_id = SPEC_APPROVAL_SUCCESSORS.get(successor_id)
+    latest_id = LATER_SUCCESSORS.get(successor_id)
     if latest_id:
-        # the owner's acceptance of SPEC 470/480 moved the bound spec bytes once more
+        # a spec acceptance moved the bound spec bytes, or a table that carries them, once more
         latest = json.loads(
             (REPO_ROOT / "analysis/freeze" / latest_id / "freeze-manifest.json").read_text()
         )
@@ -455,7 +464,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 97
+    assert len(manifests) == 100
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -992,7 +1001,10 @@ def test_g1_successors_change_only_identity_lineage_and_bound_bytes(previous_id,
     _assert_g1_successor_current(previous_id)
 
 
-@pytest.mark.parametrize(("previous_id", "current_id"), sorted(SPEC_APPROVAL_SUCCESSORS.items()))
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    sorted(item for item in SPEC_APPROVAL_SUCCESSORS.items() if not item[0].startswith("flt-")),
+)
 def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_id):
     """SFE-9, SEM-9, CON-14: the owner's acceptance of SPEC 470 and SPEC 480 changes
     each spec's status line, so the registration that bound those bytes has a successor.
@@ -1022,4 +1034,101 @@ def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved - {"seed_commitment_predecessor"} == {"spec"}
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(SPEC_460_TABLE_SUCCESSORS.items()))
+def test_spec_460_approval_successors_move_only_the_treatment_tables(previous_id, current_id):
+    """CSE-15, MON-1, CON-14: the owner's acceptance of SPEC 460 changes the spec's
+    status line, and the MON-1 treatment tables carry that spec's hash, so each
+    causal-study registration that bound the tables has a successor. It changes identity
+    and lineage only, binds the regenerated tables, keeps the seed commitment and every
+    pending gate, and stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    assert new["superseded"].startswith(previous_id + " (")
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved - {"seed_commitment_predecessor"} == {
+        "treatment_table",
+        "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+    }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+
+
+def test_spec_450_approval_successor_corrects_three_gate_entries_only():
+    """FLT-9, CON-14: the owner's acceptance of SPEC 450 changes the spec's status line,
+    so FLT v10 succeeds v9. Beyond identity, lineage and the spec bytes it corrects three
+    gate entries that still described bank v1: the coverage gate names the v2 commitment,
+    the FLT-8 text records the existing leakage probe, and the FLT-4 text records that
+    the bank is an unsealed calibration draft. The instrument note is inherited
+    unchanged because seed-commitment inheritance forbids changing it. No gate changes
+    status, the seed commitment is kept, and the registration stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    previous_id, current_id = "flt-bank-calibration-v9", "flt-bank-calibration-v10"
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(previous_id + " (")
+    old_gates = {gate["gate"]: gate for gate in old["integrity_checks"]}
+    new_gates = {gate["gate"]: gate for gate in new["integrity_checks"]}
+    assert [g["gate"] for g in new["integrity_checks"]] == [
+        g["gate"] for g in old["integrity_checks"]
+    ]
+    changed = {name for name in new_gates if new_gates[name] != old_gates[name]}
+    assert changed == {
+        "FLT-1/2/3/11 bank coverage",
+        "FLT-4 sealed location denial",
+        "FLT-8 sham parity",
+    }
+    assert {name: gate["status"] for name, gate in new_gates.items()} == {
+        name: gate["status"] for name, gate in old_gates.items()
+    }
+    assert new_gates["FLT-1/2/3/11 bank coverage"]["record"] == (
+        "analysis/fault-bank/commitment-v2.json"
+    )
+    assert new_gates["FLT-8 sham parity"]["record"] is None
+    denial = new_gates["FLT-4 sealed location denial"]
+    assert "unsealed calibration draft" in denial["owner_role"]
+    assert denial["status"] == "pending" and denial["record"] is None
+    commitment = json.loads((REPO_ROOT / "analysis/fault-bank/commitment-v2.json").read_text())
+    assert commitment["lifecycle_state"] == "calibration"
+    # seed-commitment inheritance forbids changing instrument_set, so its note is inherited
+    assert new["instrument_set"] == old["instrument_set"]
+    assert "not a statement of current state" in new["superseded"]
+    expected = {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "integrity_checks": new["integrity_checks"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    assert new == expected
+    for key in ("seed_commitment", "pending_gates", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {"spec", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True

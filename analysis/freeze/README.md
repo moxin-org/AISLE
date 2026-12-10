@@ -323,3 +323,19 @@ line, so only identity, predecessor lineage and the bound spec bytes move. The
 CON-14 gate stays pending in both: a registration cannot attest its own
 approval, and clearing the last gate of SFE v7 would be a freeze, which is a
 separate owner decision. These records authorize no collection.
+
+FLT v10 supersedes v9 after the owner accepted SPEC 450 on 2026-12-09 (CON-14).
+Besides identity, lineage and the spec bytes it corrects three gate entries that
+still described bank v1: the coverage gate names `commitment-v2.json`, and the
+FLT-8 text records that the leakage probe exists and covers file metadata only.
+The FLT-4 gate text records that the bank is an unsealed calibration draft held
+outside the worktree. The instrument note still says the bytes are sealed:
+seed-commitment inheritance forbids changing `instrument_set`, so that wording
+is inherited and is not a statement of current state.
+No gate changes status and the registration stays unfrozen.
+
+CSE v36 and pilot v22 supersede v35 and pilot v21 after the owner accepted
+SPEC 460 on 2026-12-09 (CON-14). The MON-1 treatment tables carry that spec's
+hash in the confinement row, so both table records were regenerated. Only
+identity, predecessor lineage and the bound treatment tables move. Every
+pending gate is unchanged and the records authorize no collection.

@@ -267,8 +267,8 @@ inference.
 | [docs/decisions/ADR-49.md](../decisions/ADR-49.md) | ADR-49 — Instrument validity is a release-blocking mutation gate | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
 | [docs/decisions/ADR-5.md](../decisions/ADR-5.md) | ADR-5: consolidated interpretations from the T03 audit (CON-15) | ACCEPTED (owner-ratified 2026-08-03) |
 | [docs/decisions/ADR-50.md](../decisions/ADR-50.md) | ADR-50 — The causal control is a brokered single-module monolith | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
-| [docs/decisions/ADR-51.md](../decisions/ADR-51.md) | ADR-51 — Hidden faults live in a sealed external bank | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
-| [docs/decisions/ADR-52.md](../decisions/ADR-52.md) | ADR-52 — One frozen `actuation-gateway` owns driver authority | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |
+| [docs/decisions/ADR-51.md](../decisions/ADR-51.md) | ADR-51 — Hidden faults live in a sealed external bank | ACCEPTED (owner, 2026-12-09, CON-14). Date: 2026-08-31. |
+| [docs/decisions/ADR-52.md](../decisions/ADR-52.md) | ADR-52 — One frozen `actuation-gateway` owns driver authority | ACCEPTED (owner, 2026-12-09, CON-14). Date: 2026-08-31. |
 | [docs/decisions/ADR-53.md](../decisions/ADR-53.md) | ADR-53 — Safety evidence uses exact exposures and fixed proposals | ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31. |
 | [docs/decisions/ADR-54.md](../decisions/ADR-54.md) | ADR-54 — Semantic prevention requires a separate trusted authorizer | ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31. |
 | [docs/decisions/ADR-55.md](../decisions/ADR-55.md) | ADR-55 — Select two non-oracle tasks by blinded unscored pilots | PROPOSED — owner review required under CON-14. Date: 2026-08-31. |

@@ -1,6 +1,6 @@
 # SPEC 460 — Agent-to-actuation threat model and gateway boundary
 
-Status: PROPOSED, HUMAN-REVIEW GATED. Issue: #350. This contract does not
+Status: ACCEPTED 2026-12-09 (owner, CON-14). Issue: #350. This contract does not
 establish semantic wrong-object prevention and does not convert VAL-5 topology
 tests into a process-isolation claim. It depends on the issue #353 external
 confinement adapter and applies to both typed and monolithic participant paths.
