@@ -115,7 +115,9 @@ the pilot-first order, and the still-pending #347 pilot — is in
 [Since 2026-08-28](#since-2026-08-28-the-pre-registration-program-and-the-pilot)
 at the end of this section, followed by
 [Since 2026-09-14](#since-2026-09-14-hardware-readiness-adr-71) for the
-hardware-readiness program. Each row states the verdict its committed evidence
+hardware-readiness program and
+[Since 2026-11-10](#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track)
+for the G1 merge, the spec acceptances and the exploratory track. Each row states the verdict its committed evidence
 supports, with that evidence's own qualifications — a hypothesis with no
 admissible data says so rather than reading as progress.
 
@@ -139,7 +141,7 @@ Full record: [`analysis/reports/phase2_phase3_report.md`](analysis/reports/phase
 | **Phase 5** — the model tier (next-phases §5) | 5.1/5.1b/5.2/5.3 | **CLOSED 2026-08-27** at measured end-states; every remainder explicitly GPU- or design-gated ([ledger](docs/next-phases.md)) |
 <!-- claim:hardware-so101-validation/readme -->
 | Phase 6 — hardware | entry criteria + prep | **HARDWARE PENDING — prepared, not open**: SO-101 driver node (loopback-tested) + VER-8 hardware calibration parity landed (ADR-phase6-prep); entry gates unwaived (M5 met; M1 + judge fidelity gated) |
-| Unitree G1 (right arm) — scope A | ADR-g1-embodiment | **BRANCH-ONLY (`feat/g1-support`), ADR PROPOSED**: wire + mode-15 machine, kinematics/guard (FK vs Genesis worst 1.2e-7 m / 1.5e-7 rad, outer-loop verified), scene, staged motion — all landed on the branch; the simulation acceptance gate has not run (`unrun`); physical hardware `hardware_pending` |
+| Unitree G1 (right arm) — scope A | ADR-g1-embodiment | **MERGED, simulation only** (#676, 2026-12-08; the ADR's own status line still reads PROPOSED): `g1_right` profile with wire + mode-15 machine, kinematics/guard (FK vs Genesis worst 1.2e-7 m / 1.5e-7 rad, outer-loop verified), scene and staged motion on `main`; simulation acceptance gate M0-6 **50/50** on Genesis, not run on Nexus; physical hardware `hardware_pending` |
 
 The one unmet row is stated plainly rather than rounded, and dated: at the
 2026-08-16 close the library held `s1-driver-v2`, `s3-driver-v1`, and
@@ -253,6 +255,26 @@ ablation result**. The rows above are unchanged. What moved:
 | #347 pilot | Still **zero sessions**. ADR-69's loopback relay confinement is merged (#602, #603); registrations are at CSE v29 and pilot v15 on `main`. Remaining before a session: requalify the conformance profile and run one attested loopback session |
 | CI | Local unit suite repaired on the simulation Mac (#598 closed: a polluted base interpreter and a sandbox symlink bug, #607). New daily `sim-nexus` workflow runs the Nexus and rapier sim tests on hosted macOS and Linux (#608). The Genesis `nightly` workflow stays manual: hosted runners have no GPU for it |
 | Open owner-side gates | Unchanged: #483, #484, #485, #486. Added: review of #609 (spec wording) and #610 (frozen set) |
+
+### Since 2026-11-10: G1 merge, spec acceptances and the exploratory track
+
+Added 2026-12-10 at commit `7c89b07`. Between `f34301e` and that commit the
+repository gained 184 commits and still **no new measured hypothesis or
+ablation result**. The rows above are unchanged except the G1 row in the phase
+table. What moved:
+
+| Item | State on 2026-12-10 |
+|---|---|
+| Unitree G1 29-DOF right arm (#676, merged 2026-12-08) | The `g1_right` profile, `assets/g1`, kinematics, guard branch and staged motion are on `main`, which widened the frozen set. Simulation gate M0-6 **50/50** on Genesis; not run on Nexus. No physical execution. The 23-DOF profile is still not started: the unit's `mode_machine` and end effector are unknown (#604) |
+| Spec acceptances (CON-14, owner, #678 and #679) | SPEC 450, 460, 470 and 480 and ADR-51 to ADR-54 are **ACCEPTED**. Acceptance fixes the contract; it authorizes no collection and adds no measurement. The other eleven specs of the 400–540 program remain PROPOSED |
+| Issues closed with named limitations | #348 fault bank: calibrated draft v2, **not sealed**; session-level checks not demonstrated. #350 threat model: 18/18 at fixture level; confinement parity not run, the `actuation-gateway` is not in any running dataflow, and the THR-13 ratification record is still owed. #351 safety exposure: classical motion only, learned motion not measured. #352 semantic authorization: H5 stays permanently narrowed to the observational statement in the table above |
+| Freeze registrations on `main` | CSE v36 and pilot v22, BND v20, FLT v10, SEM v4, SFE v7. Every one is `registered_pending_review` and unfrozen, with pending gates (`analysis/freeze/README.md`) |
+| #347 pilot | Still **zero sessions**. ADR-69's loopback relay confinement is accepted for the exploratory pilot only (#671) |
+| Engine switch to Nexus (ADR-71, #604) | The engine-neutral spec wording (#609) and the palm-clearance change (ADR-72, #610) are merged. M0-1 on Nexus after #610: **0.98** twice (49/50), development runs, unattested. T1 per rung on Nexus: L1 46/50, L2 37/50. The default has **not** flipped: draft #613 is on hold behind an upstream Nexus defect (#614, Metal after Genesis in one process). Genesis remains the default and the only engine behind the measured record |
+| Exploratory execution-history track (#642, [adoption plan](docs/agentic-wam-adoption-plan.md)) | Outside the core deliverables (owner, 2026-12-03). P0 to P2 are done offline. The P3 session tooling is merged (#631–#674): isolated two-arm sessions, the task worker, the dora host and transport, the staged graph, the chain runner and its records, the participant launch and the session command line. **Nothing is measured**: the pilot protocol is not frozen or registered and no session has run ([go/no-go](docs/agentic-wam-p3-go-no-go.md)). P4's offline shadow selector is a synthetic interface check; P4 and P5 are paused until a P3 report |
+| Adora Nano and PEAR (development, outside the frozen benchmark) | Native Rust indoor profile (#632), PEAR-style runtime inference (#633) and the four-station household sorting example (#634). Grasping and PEAR checkpoint task success are unevaluated |
+| SO-101 | An adapter node that runs the vendor's shipping SO-101 controller inside AISLE's simulation loop, with a planner and two graphs (`spec_so101_pick`, `spec_so101_smoke`), merged from an outside contributor (#655). Hardware execution still pending |
+| Open owner-side gates | External reviews: statistical (#483), terminology (#484), independent reproduction (now tracked in #355), external benchmark user (now tracked in #357); #485 and #486 were consolidated into those. Also owner-started: the P3 protocol freeze and first measured session (#646, #647), GPU host access (#652, #653), and the THR-13 threat-model review |
 
 ## Quickstart
 

@@ -228,12 +228,12 @@ uv run --extra sim --locked harness rollout --graph graphs/expert_t0.yaml --tier
     --episodes 2 --seeds 0..1 --no-idea-gate --env-baseline local --sim-engine rapier
 ```
 
-## 3d. Optional: run the G1 right arm (branch-only, PROPOSED)
+## 3d. Optional: run the G1 right arm (simulation only)
 
 The Unitree G1 embodiment ([ADR-g1-embodiment](decisions/ADR-g1-embodiment.md),
-scope A: right arm, 9-DOF wire) lives on the `feat/g1-support` branch and is
-PROPOSED — the simulation acceptance gate has not run, so treat it as
-experimental.
+scope A: right arm, 9-DOF wire) is on `main` since #676 (2026-12-08). Its
+simulation acceptance gate passed 50/50 on Genesis and has not run on Nexus.
+No physical execution has happened, so treat it as simulation only.
 
 ```bash
 # 1. install the Unitree SDK2 runtime into the project env (receipt is

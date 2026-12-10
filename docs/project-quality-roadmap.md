@@ -2,6 +2,11 @@
 
 Date: 2026-08-31
 Status: ACTIVE planning program
+
+Update 2026-12-10: #348, #350, #351 and #352 are closed with named
+limitations, and H5 is permanently narrowed. #485 and #486 were consolidated
+into #355 and #357. The sections below keep the original 2026-08-31 plan; the
+current state is in the [README status section](../README.md#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track).
 Umbrella tracker: [#359 — AISLE 10/10 project-quality
 program](https://github.com/moxin-org/aisle/issues/359)
 

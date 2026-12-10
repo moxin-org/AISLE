@@ -145,6 +145,15 @@ with collection pending on the session-bound confinement attestation
 limitation of any pilot on that surface. Phase 6 scope and entry gates are
 unchanged; the GPU budget line in decision point 2 now also gates them.
 
+## Ledger entry 2026-12-10 — G1 merged, four specs accepted
+
+No new measured hypothesis or ablation result since the entry above. Unitree
+G1 29-DOF right-arm support merged (#676, simulation only; ADR-71 puts G1
+ahead of SO-101 in the hardware order). The owner accepted SPEC 450, 460, 470
+and 480 (CON-14), which authorizes no collection. The #347 pilot still has
+zero sessions; registrations are at CSE v36 and pilot v22. The dated detail
+is in the [README status section](../README.md#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track).
+
 ## Owner decision points (in order of when they block)
 
 1. **Ratify this phase plan** (it is PROPOSED; protocol ADRs follow

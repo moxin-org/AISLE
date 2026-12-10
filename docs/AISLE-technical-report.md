@@ -2848,7 +2848,9 @@ understood.
 | [#269](https://github.com/moxin-org/aisle/issues/269) | **"Safe Learning" is undefined** in the project's own naming gloss | Students reasonably expect a training loop and find none | §3.5 |
 
 Refreshed 2026-09-14. All six gaps above have since closed (#264 and #265
-through ADR-41 and ADR-40; #267 and #268 on 2026-08-17). The current register:
+through ADR-41 and ADR-40; #267 and #268 on 2026-08-17). The register as of
+2026-09-14 follows; later changes are in the
+[README status section](../README.md#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track):
 
 | # | Gap | Why it matters | Where |
 |---|---|---|---|
