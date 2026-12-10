@@ -42,7 +42,7 @@ Reproducible from (graph hash, env hash, seed list); `--run-id` pins
 the id when you need a stable path.
 
 Flags you will actually use: `--tier` (T0..T4, S1..S3), `--embodiment
-{franka,so101,mobile}`, `--seeds a..b|comma list`, `--reset
+{franka,so101,mobile,g1_right}`, `--seeds a..b|comma list`, `--reset
 {teleport,behavioral}`, `--timeout-s`. The two human-override flags —
 `--no-idea-gate` (skip the open-idea requirement, HAR-8) and
 `--env-baseline local` (trust the local frozen set) — are recorded in

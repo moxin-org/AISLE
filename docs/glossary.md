@@ -41,8 +41,10 @@ audit), MON (440 monolithic control), FLT (450 sealed fault bank), THR (460
 actuation threat model), SFE (470 safety exposure), SEM (480 semantic
 authorization), BND (490 non-oracle task band), CSE (500 causal study), FEL
 (510 fault-evidence localization), HWP (520 SO-101 hardware gate), RPR (530
-reproduction archive), BMK (540 public benchmark). All fifteen are PROPOSED and
-human-review gated; `tools/trace_check.py` requires every MUST to have a citing
+reproduction archive), BMK (540 public benchmark). SPEC 450, 460, 470 and 480
+were accepted by the owner in December 2026 (CON-14); the other eleven are
+PROPOSED and human-review gated. Acceptance authorizes no collection.
+`tools/trace_check.py` requires every MUST to have a citing
 test or an explicit, reviewable waiver, while strict gates ignore waivers.
 
 ### "Learning", defined (issue #269)
@@ -221,7 +223,7 @@ prose.** What the attestation hash actually covers:
 | `src/aisle/verifier/` | The scorer. |
 | `src/aisle/reset/` | Episode initial conditions. |
 | `graphs/expert_*.yaml` | The hand-written baselines agent graphs are compared against. |
-| `assets/so101/` | Robot model assets. |
+| `assets/so101/`, `assets/g1/` | Robot model assets. |
 | `env/` | Limits and environment configuration. |
 | `src/aisle/nodes/budget_guard.py` | The safety envelope (SPEC 080). |
 | `harness/budget.toml` | Campaign ceilings (ADR-21). |

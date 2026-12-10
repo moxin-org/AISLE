@@ -1,6 +1,6 @@
 # Agentic WAM adoption plan for AISLE
 
-Status: proposed work breakdown, 2026-11-11. Repository baseline: `ed70b59`.
+Status: work breakdown proposed 2026-11-11 (repository baseline `ed70b59`); progress notes below updated 2026-12-10.
 
 P0 completed on 2026-11-11: see the [data audit](agentic-wam-p0-audit.md).
 It verifies the shared pipeline using retained stock-controller recordings
@@ -15,7 +15,10 @@ and a bounded repair/pilot draft. Since then the worker half of a P3 session
 has run on the real staged graph ([bounded validation](agentic-wam-p3-capture-parity.md)),
 and the participant half runs end to end in unmeasured rehearsals with a
 locally hosted model ([participant launch](agentic-wam-p3-participant-launch.md)).
-The pilot protocol is not frozen or registered. The measured P3 pilot is unrun.
+The P3 session tooling is merged (#631–#674). The pilot protocol is not frozen
+or registered, and the measured P3 pilot is unrun: the protocol freeze and the
+first measured session wait for the owner (#646, #647), and the GPU host for
+the P6 smoke test is not yet available (#652, #653).
 P4's [offline shadow-selector prototype](agentic-wam-p4-shadow.md) prepares
 synthetic interface checks; useful candidate policies and runtime acceptance
 remain outstanding. Full P4 and P5–P6 remain proposed.
