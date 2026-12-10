@@ -258,8 +258,8 @@ ablation result**. The rows above are unchanged. What moved:
 
 ### Since 2026-11-10: G1 merge, spec acceptances and the exploratory track
 
-Added 2026-12-10 at commit `7c89b07`. Between `f34301e` and that commit the
-repository gained 184 commits and still **no new measured hypothesis or
+Added 2026-12-10 at commit `933e52a`. Between `f34301e` and that commit the
+repository gained 185 commits and still **no new measured hypothesis or
 ablation result**. The rows above are unchanged except the G1 row in the phase
 table. What moved:
 
@@ -268,7 +268,7 @@ table. What moved:
 | Unitree G1 29-DOF right arm (#676, merged 2026-12-08) | The `g1_right` profile, `assets/g1`, kinematics, guard branch and staged motion are on `main`, which widened the frozen set. Simulation gate M0-6 **50/50** on Genesis; not run on Nexus. No physical execution. The 23-DOF profile is still not started: the unit's `mode_machine` and end effector are unknown (#604) |
 | Spec acceptances (CON-14, owner, #678 and #679) | SPEC 450, 460, 470 and 480 and ADR-51 to ADR-54 are **ACCEPTED**. Acceptance fixes the contract; it authorizes no collection and adds no measurement. The other eleven specs of the 400–540 program remain PROPOSED |
 | Issues closed with named limitations | #348 fault bank: calibrated draft v2, **not sealed**; session-level checks not demonstrated. #350 threat model: 18/18 at fixture level; confinement parity not run, the `actuation-gateway` is not in any running dataflow, and the THR-13 ratification record is still owed. #351 safety exposure: classical motion only, learned motion not measured. #352 semantic authorization: H5 stays permanently narrowed to the observational statement in the table above |
-| Freeze registrations on `main` | CSE v36 and pilot v22, BND v20, FLT v10, SEM v4, SFE v7. Every one is `registered_pending_review` and unfrozen, with pending gates (`analysis/freeze/README.md`) |
+| Freeze registrations on `main` | CSE v37 and pilot v23, BND v20, FLT v10, SEM v4, SFE v7. Every one is `registered_pending_review` and unfrozen, with pending gates (`analysis/freeze/README.md`) |
 | #347 pilot | Still **zero sessions**. ADR-69's loopback relay confinement is accepted for the exploratory pilot only (#671) |
 | Engine switch to Nexus (ADR-71, #604) | The engine-neutral spec wording (#609) and the palm-clearance change (ADR-72, #610) are merged. M0-1 on Nexus after #610: **0.98** twice (49/50), development runs, unattested. T1 per rung on Nexus: L1 46/50, L2 37/50. The default has **not** flipped: draft #613 is on hold behind an upstream Nexus defect (#614, Metal after Genesis in one process). Genesis remains the default and the only engine behind the measured record |
 | Exploratory execution-history track (#642, [adoption plan](docs/agentic-wam-adoption-plan.md)) | Outside the core deliverables (owner, 2026-12-03). P0 to P2 are done offline. The P3 session tooling is merged (#631–#674): isolated two-arm sessions, the task worker, the dora host and transport, the staged graph, the chain runner and its records, the participant launch and the session command line. **Nothing is measured**: the pilot protocol is not frozen or registered and no session has run ([go/no-go](docs/agentic-wam-p3-go-no-go.md)). P4's offline shadow selector is a synthetic interface check; P4 and P5 are paused until a P3 report |

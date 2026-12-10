@@ -151,7 +151,7 @@ No new measured hypothesis or ablation result since the entry above. Unitree
 G1 29-DOF right-arm support merged (#676, simulation only; ADR-71 puts G1
 ahead of SO-101 in the hardware order). The owner accepted SPEC 450, 460, 470
 and 480 (CON-14), which authorizes no collection. The #347 pilot still has
-zero sessions; registrations are at CSE v36 and pilot v22. The dated detail
+zero sessions; registrations are at CSE v37 and pilot v23. The dated detail
 is in the [README status section](../README.md#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track).
 
 ## Owner decision points (in order of when they block)

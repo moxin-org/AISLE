@@ -163,7 +163,7 @@ This table is more useful than a single “done/not done” label.
 | Powder bench family | Specified/gated | Only the spike tooling and draft decision record exist today. |
 | Real hardware | Future/stretch | Topic contract is designed to make drivers swappable, but hardware proof is pending. |
 | Pre-registration program (SPEC 400–540) | Implemented as tooling; four specs accepted | `harness freeze/stats/exposure/semantic/threat/fault/monolith/perception` exist with fixtures. SPEC 450, 460, 470 and 480 are accepted (CON-14, December 2026); the other eleven are PROPOSED and human-review gated. Acceptance authorizes no collection. |
-| Typed-vs-monolithic causal study (#347) | Registered, unrun | Zero sessions. Registrations are at CSE v36 and pilot v22, unfrozen with gates pending; the only task-band candidate fails BND-7 eligibility. |
+| Typed-vs-monolithic causal study (#347) | Registered, unrun | Zero sessions. Registrations are at CSE v37 and pilot v23, unfrozen with gates pending; the only task-band candidate fails BND-7 eligibility. |
 | Pilot evidence tier (ADR-66) | Accepted 2026-09-11 | Pilots run unscored under their own registration; never enter a confirmatory estimate; one measured result every two weeks or infrastructure stops. |
 
 ## 4. Architecture
