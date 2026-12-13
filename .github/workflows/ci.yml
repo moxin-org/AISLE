@@ -83,8 +83,8 @@ jobs:
       # workspace so no repo-tree scan sees it; a checkout that does not import
       # fails those tests instead of skipping them. Bump the SHA deliberately.
       - run: |
-          git clone --quiet https://github.com/dorarobotics/so-arm101-dora-node "$RUNNER_TEMP/so-arm101-dora-node"
-          git -C "$RUNNER_TEMP/so-arm101-dora-node" checkout --quiet 120e642f8a4e5099b07431c81ed464cdd74e4a25
+          git clone --quiet https://github.com/dorobot-org/so-arm101-dora-node "$RUNNER_TEMP/so-arm101-dora-node"
+          git -C "$RUNNER_TEMP/so-arm101-dora-node" checkout --quiet e115c43958e0a7eb37a37df0320b093d37303c39
       - run: uv run pytest -m unit
         env:
           AISLE_SO101_NODE_SRC: ${{ runner.temp }}/so-arm101-dora-node
