@@ -89,6 +89,24 @@ IDENTITY_TOPICS = {
 }
 
 
+ROUTINE_NON_INPUT = frozenset({"STOP", "INPUT_CLOSED"})
+
+
+def skipped_event_note(event) -> str | None:
+    """One JSON log line for an event the recorder does not write, else None.
+
+    The recorder writes inputs only. Every run ends with STOP and INPUT_CLOSED
+    events, which are routine. Anything else (an ERROR event for an input that
+    could not be delivered, an unknown type) would otherwise leave no trace of
+    a row that never reached the file.
+    """
+    kind = event.get("type")
+    if kind == "INPUT" or kind in ROUTINE_NON_INPUT:
+        return None
+    detail = {k: str(event[k])[:300] for k in ("id", "error") if event.get(k) is not None}
+    return json.dumps({"trace_recorder_skipped": str(kind), **detail}, sort_keys=True)
+
+
 def trace_row_digest(row: dict) -> str:
     """HAR-4: hash the five stored Arrow fields, independent of metadata extras."""
     captured = {name: row[name] for name in TRACE_SCHEMA.names}
@@ -423,6 +441,9 @@ def main() -> None:
                 for pending in list(buffers):
                     flush(pending)
             if event["type"] != "INPUT":
+                note = skipped_event_note(event)
+                if note is not None:
+                    print(note, file=sys.stderr, flush=True)
                 continue
             topic = event["id"]  # <producer>__<topic> endpoint key
             metadata = event.get("metadata") or {}

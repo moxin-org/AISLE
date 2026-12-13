@@ -306,3 +306,43 @@ predecessor lineage move. The earlier P3 v31–v33 and pilot v17–v19 records r
 parallel proposed v31/pilot v17 identities are replaced by these successors.
 Study rules, instruments, budgets, seed commitments, analysis, and every pending
 gate remain unchanged. These records authorize no collection or API invocation.
+
+BND v20, CSE v35 and pilot v21, FLT v9, SEM v3 and SFE v6 supersede BND v19,
+CSE v34 and pilot v20, FLT v8, SEM v2 and SFE v5 after Unitree G1 right-arm
+support (#676) changed the CON-7 frozen set and shared sources: `assets/g1`,
+`env/limits.toml`, the `g1_right` scene profile, the kinematics chain, the
+budget-guard branch, the embodiment gate in the CLI and the registry manifests
+opened to `g1_right`. Only identity, predecessor lineage and the bound bytes
+move, including the regenerated treatment tables. Study rules, instruments,
+budgets, seed commitments, analysis, commands and every pending gate remain
+unchanged. These records authorize no collection or API invocation.
+
+SFE v7 supersedes v6 and SEM v4 supersedes v3 after the owner accepted SPEC 470
+and SPEC 480 on 2026-12-08 (CON-14). Acceptance changes each spec's status
+line, so only identity, predecessor lineage and the bound spec bytes move. The
+CON-14 gate stays pending in both: a registration cannot attest its own
+approval, and clearing the last gate of SFE v7 would be a freeze, which is a
+separate owner decision. These records authorize no collection.
+
+FLT v10 supersedes v9 after the owner accepted SPEC 450 on 2026-12-09 (CON-14).
+Besides identity, lineage and the spec bytes it corrects three gate entries that
+still described bank v1: the coverage gate names `commitment-v2.json`, and the
+FLT-8 text records that the leakage probe exists and covers file metadata only.
+The FLT-4 gate text records that the bank is an unsealed calibration draft held
+outside the worktree. The instrument note still says the bytes are sealed:
+seed-commitment inheritance forbids changing `instrument_set`, so that wording
+is inherited and is not a statement of current state.
+No gate changes status and the registration stays unfrozen.
+
+CSE v36 and pilot v22 supersede v35 and pilot v21 after the owner accepted
+SPEC 460 on 2026-12-09 (CON-14). The MON-1 treatment tables carry that spec's
+hash in the confinement row, so both table records were regenerated. Only
+identity, predecessor lineage and the bound treatment tables move. Every
+pending gate is unchanged and the records authorize no collection.
+
+CSE v37 and pilot v23 supersede v36 and pilot v22 after issue #519 removed the
+unused `validate_common_evidence` helper from the hash-pinned
+`src/aisle/harness/monolithic.py`. Only identity, predecessor lineage and that
+source binding move. Every pending gate is unchanged, including the
+MON-8/MON-12 matched-session acceptance gate, and the records authorize no
+collection.

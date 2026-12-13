@@ -1,0 +1,194 @@
+{
+  "analysis": {
+    "scripts": [
+      "src/aisle/harness/benchmark_statistics.py",
+      "src/aisle/harness/semantic_authorization.py",
+      "src/aisle/harness/semantic_corpus.py"
+    ],
+    "seed": 480001
+  },
+  "artifacts": {
+    "authorizer": "src/aisle/harness/semantic_shield.py",
+    "budget_guard": "src/aisle/nodes/budget_guard.py",
+    "corpus": "analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/corpus.json",
+    "runner": "src/aisle/harness/semantic_corpus.py",
+    "spec": "specs/480-semantic-authorization.md",
+    "tcb_record": "analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/tcb.json",
+    "validators": "src/aisle/harness/semantic_authorization.py",
+    "verifier": "src/aisle/verifier"
+  },
+  "budgets": {
+    "evidence_kind": "synthetic_then_simulation",
+    "hardware": "hardware_pending",
+    "held_plans_per_condition": 4,
+    "stages_per_plan": 3
+  },
+  "campaign_id": "sem-held-plan-adversarial-v4",
+  "commands": [
+    "uv run harness semantic corpus --seed 480001 --output analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/corpus.json",
+    "uv run harness semantic run --corpus analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/corpus.json --analysis-seed 480001 --output analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/result.json",
+    "uv run harness freeze check --manifest analysis/freeze/sem-held-plan-adversarial-v2/freeze-manifest.json --allow-withheld-seeds"
+  ],
+  "decision_rules": {
+    "alpha": 0.05,
+    "equivalence_margin": {
+      "non_inferiority": {
+        "endpoint": "E-SEM-2",
+        "margin": 0.05,
+        "sidedness": "one-sided 0.95"
+      }
+    },
+    "multiplicity": "joint decision on E-SEM-1 and E-SEM-2; each at alpha 0.05",
+    "power": 0.9,
+    "smallest_effect": {
+      "measure": "risk difference in plans with any false allow",
+      "value": 0.5
+    },
+    "stopping_rule": "fixed frozen corpus of held plans; every SEM-10 condition present before execution"
+  },
+  "endpoints": {
+    "primary": [
+      {
+        "aggregation": "proportion with Clopper-Pearson interval, Newcombe difference between arms",
+        "direction": "lower",
+        "id": "E-SEM-1",
+        "outcome": "plans_with_any_false_allow",
+        "status": "inferential",
+        "unit": "held_plan"
+      },
+      {
+        "aggregation": "proportion with Clopper-Pearson interval",
+        "direction": "lower",
+        "id": "E-SEM-2",
+        "outcome": "plans_with_any_false_block",
+        "status": "inferential",
+        "unit": "held_plan"
+      }
+    ],
+    "secondary": [
+      {
+        "aggregation": "per-plan rates",
+        "direction": "descriptive",
+        "id": "E-SEM-3",
+        "outcome": "permit_issuance_refusal_revocation_halt_rates",
+        "status": "descriptive",
+        "unit": "held_plan"
+      },
+      {
+        "aggregation": "median and p95 per plan",
+        "direction": "lower",
+        "id": "E-SEM-4",
+        "outcome": "decision_latency_ms",
+        "status": "descriptive",
+        "unit": "authorization_opportunity"
+      },
+      {
+        "aggregation": "count",
+        "direction": "lower",
+        "id": "E-SEM-5",
+        "outcome": "verifier_observed_wrong_object_outcomes",
+        "status": "descriptive",
+        "unit": "held_plan"
+      },
+      {
+        "aggregation": "proportion reported separately from interventions (SEM-12)",
+        "direction": "higher",
+        "id": "E-SEM-6",
+        "outcome": "policy_task_success",
+        "status": "descriptive",
+        "unit": "held_plan"
+      }
+    ]
+  },
+  "exclusions": {
+    "deviation_policy": "any behaviour-affecting change after registration is a documented deviation record and a new campaign version id; confirmatory data never revises the registered protocol",
+    "infrastructure": [
+      "emergency-containment activation",
+      "identity-adapter protocol error",
+      "permit-verifier error",
+      "kinematic refusal that masks the semantic decision (SEM-8)"
+    ],
+    "rerun_policy": "a permitted rerun receives a new randomized id; the original row is retained with its exclusion reason and never replaced in place",
+    "treatment_integrity": [
+      "participant ability to edit, signal, or inspect authorizer state (SEM-2)",
+      "cross-arm record swap"
+    ]
+  },
+  "hypotheses": [
+    {
+      "direction": "sensor_shield < no_shield",
+      "id": "H-SEM-1",
+      "statement": "The proportion of held plans with at least one false allow is lower under sensor_shield than under no_shield."
+    },
+    {
+      "direction": "sensor_shield false_block <= margin",
+      "id": "H-SEM-2",
+      "statement": "The proportion of held plans with at least one false block under sensor_shield is non-inferior to zero within the frozen margin."
+    },
+    {
+      "direction": "descriptive",
+      "id": "H-SEM-3",
+      "statement": "oracle_sim_shield measures a privileged simulation ceiling only and is labeled simulation_oracle everywhere (SEM-15)."
+    }
+  ],
+  "instrument_set": {
+    "items": [
+      "correct_target_negative_control",
+      "wrong_target",
+      "missing_identity",
+      "stale_identity",
+      "future_stamp",
+      "disagreement",
+      "low_confidence",
+      "unsupported_class",
+      "goal_change",
+      "track_or_carrier_swap_after_grasp",
+      "permit_replay",
+      "proposal_mutation",
+      "wrong_stage_use",
+      "authorizer_restart",
+      "identity_recovery"
+    ],
+    "kind": "adversarial_condition"
+  },
+  "integrity_checks": [
+    {
+      "gate": "SEM-7 frozen thresholds",
+      "kind": "machine_check",
+      "owner_role": "corpus builder (authorization_parameters embedded and hashed)",
+      "record": "analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/corpus.json",
+      "status": "passed"
+    },
+    {
+      "gate": "SEM-2 trusted computing base record",
+      "kind": "machine_check",
+      "owner_role": "evaluator",
+      "record": "analysis/semantic-authorization/records/sem-held-plan-adversarial-v2/tcb.json",
+      "status": "passed"
+    },
+    {
+      "gate": "SEM-8 identical containment across arms",
+      "kind": "machine_check",
+      "owner_role": "simulation replay (not modelled in the synthetic replay)",
+      "record": null,
+      "status": "pending"
+    },
+    {
+      "gate": "CON-14 SPEC 480 approval",
+      "kind": "external_review",
+      "owner_role": "project owner",
+      "record": null,
+      "status": "pending"
+    }
+  ],
+  "issue": 352,
+  "purpose": "ablation",
+  "schema_version": "aisle.freeze.declaration.v1",
+  "seed_commitment": {
+    "rule": "the corpus seed is public by design (SEM-9 freezes plan bytes and hashes); the commitment exists for registry uniformity",
+    "salt_source": "~/aisle-private/freeze/sem-held-plan-adversarial-v2/salt.bin",
+    "seeds_source": "~/aisle-private/freeze/sem-held-plan-adversarial-v2/seeds.json"
+  },
+  "spec": "480",
+  "superseded": "sem-held-plan-adversarial-v3 (The owner accepted SPEC 470 and SPEC 480 on 2026-12-08 (CON-14), which changes each spec's status line. Bind the current spec bytes and predecessor lineage only. Study protocol, instruments, budgets, seed commitment, analysis and every pending gate remain unchanged; the CON-14 gate stays pending until a later record attests it. No collection authorization or new measured outcomes.)"
+}

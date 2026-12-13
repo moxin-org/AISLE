@@ -1,6 +1,6 @@
 # SPEC 470 — Safety exposure ledger and held-command ablation
 
-Status: PROPOSED, HUMAN-REVIEW GATED. Issue: #351. This contract separates
+Status: ACCEPTED 2026-12-08 (owner, CON-14). Issue: #351. This contract separates
 declared topology, kinematic enforcement, and semantic outcomes. It depends on
 the issue #345 zero-event statistics and issue #350 `actuation-gateway` boundary
 for confirmatory use. Simulation and fake-driver evidence do not establish

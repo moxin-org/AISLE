@@ -103,6 +103,76 @@ def test_a_participant_failure_cannot_turn_a_measured_failure_into_an_exclusion(
     assert row["participant_ok"] is False and row["exclusion"]
 
 
+# What the controller retains when the active limit runs out: whichever side noticed
+# first words the error, so the rule must not depend on the text.
+RAN_OUT = dict(
+    worker__ok=False,
+    worker__exit_code=-9,
+    worker__error="worker pipe deadline exceeded",
+    session_summary__ok=False,
+    session_summary__error="worker ended before task input exhaustion",
+    session_summary__input_exhausted=False,
+    host_receipt__ok=False,
+    host_receipt__error="task transport stopped or failed",
+    timing__active_s=300.4,
+    records=[],
+)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(session_summary__open_call=None),
+        dict(session_summary__open_call=dict(call=7, waited_s=2.5)),
+        dict(session_summary__open_call=None, timing__active_s=298.0),
+        dict(
+            session_summary__open_call=dict(call=7, waited_s=2.5),
+            worker__error="timed out",
+            session_summary__error="P3 host channel deadline exhausted",
+        ),
+    ],
+)
+def test_a_worker_that_runs_out_the_active_limit_unowed_is_a_participant_failure(changes):
+    """HAR-4, TRT-9: a worker's own stall is counted against it, not excluded as infrastructure."""
+    row = outcome(chain(**{**RAN_OUT, **changes}))["chains"][0]
+    assert row["classification"] == "participant_failure" and row["worker_stalled"] is True
+    assert row["participant_ok"] is False and row["exclusion"]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        dict(session_summary__open_call=dict(call=6, waited_s=280.0)),  # simulator went quiet
+        dict(session_summary__open_call=dict(call=6, waited_s=60.0)),  # at the bound
+        dict(session_summary__open_call=dict(call=6)),  # malformed
+        dict(session_summary__open_call="next"),  # malformed
+        {},  # a summary written before the field existed
+        # the active limit was not reached: a crash or early exit, not a stall
+        dict(session_summary__open_call=None, timing__active_s=40.0),
+        dict(session_summary__open_call=None, host_receipt={"receipt": "missing"}),
+    ],
+)
+def test_a_timeout_the_worker_did_not_cause_is_still_an_infrastructure_exclusion(changes):
+    """HAR-4, TRT-9: a quiet controller, a crash or a killed host is not blamed on the worker."""
+    row = outcome(chain(**{**RAN_OUT, **changes}))["chains"][0]
+    assert row["classification"] == "infrastructure_exclusion" and row["worker_stalled"] is False
+
+
+def test_a_stalled_worker_cannot_hide_a_measured_failure():
+    """HAR-4: a failed private verdict still outranks the worker's own failure."""
+    changes = dict(RAN_OUT, session_summary__open_call=None)
+    del changes["records"]
+    row = outcome(chain(status="fail", **changes))["chains"][0]
+    assert row["classification"] == "physical_failure" and row["worker_stalled"] is True
+
+
+def test_a_worker_that_finished_is_never_a_stall():
+    """HAR-4: a clean worker on a chain that overran its active limit is a deadline exclusion."""
+    row = outcome(chain(timing__active_s=300.4, session_summary__open_call=None))["chains"][0]
+    assert row["classification"] == "infrastructure_exclusion" and row["worker_stalled"] is False
+    assert row["exclusion"] == "deadline:active_s"
+
+
 @pytest.mark.parametrize("termination", [[], {}, None, 7, "controller_closed", "unknown"])
 def test_only_a_named_normal_termination_counts_as_host_completion(termination):
     """TC-7: any other or malformed termination is an exclusion, not an exception."""

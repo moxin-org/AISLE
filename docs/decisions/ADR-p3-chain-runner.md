@@ -47,6 +47,13 @@ Interpretations chosen (CON-15):
   `infrastructure_exclusion`. Malformed verdict rows are refused.
 - Without capture evidence the guard-traversal summary is
   `guard_traversal_verified: false` with the reason; closing does not fail.
+- Added 2026-12-04: closing also writes `trace_gaps`, the recorded streams
+  whose sequence numbers skip, with the missing numbers. It is a diagnostic
+  and changes no classification. It exists because one rehearsal chain failed
+  its traversal check on a single joint-state row that never reached the
+  recorder, and nothing named the row. For the same reason the trace recorder
+  now logs any event it does not write, other than the routine `STOP` and
+  `INPUT_CLOSED`, as one JSON line on stderr (`trace_recorder_skipped`).
 
 ## Deadlines
 

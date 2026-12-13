@@ -1,6 +1,6 @@
 # ADR-53 — Safety evidence uses exact exposures and fixed proposals
 
-Status: PROPOSED — owner review required under CON-14. Date: 2026-08-31.
+Status: ACCEPTED (owner, 2026-12-08, CON-14). Date: 2026-08-31.
 Issue: #351.
 
 ## Decision
@@ -50,3 +50,11 @@ dependencies merge. Human approval does not create exposure data. No H5 safety
 claim is promoted until raw-ledger reconciliation, fixed-trace ablation,
 zero-event bounds, source strata, and wording checks pass. Physical rows and
 claims stay open until real hardware produces calibrated evidence.
+
+## Recorded limitation (owner, 2026-12-08, issue #351)
+
+Proposal and intervention rates are reported for classical motion only. No
+learned controller has been run through the exposure ledger, so the
+learned-motion stratum that SFE-7 names is not measured. Issue #351 was closed
+with this limitation stated; hardware ledgers remain `hardware_pending`
+(SFE-15).

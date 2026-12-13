@@ -278,6 +278,42 @@ def _traversal(plan):
         )
 
 
+def trace_gaps(traces, *, listed=8):
+    """Streams whose recorded sequence numbers skip, keyed by endpoint; a diagnostic only.
+
+    A producer numbers its messages per environment, so a number missing between
+    the first and last recorded ones is a row that never reached the recorder.
+    Each stream reports its first affected environment: up to `listed` missing
+    numbers and their count. An unreadable file is reported, never raised.
+    """
+    import pyarrow as pa
+
+    report = {}
+    for source in sorted(Path(traces).glob("*.arrow")):
+        endpoint = source.stem.replace("__", "/")
+        try:
+            _require(source.stat().st_size <= 512 * 1024 * 1024, "oversized trace source")
+            with pa.memory_map(str(source), "r") as stream:
+                table = pa.ipc.open_stream(stream).read_all().select(["env_id", "seq"])
+            seen = {}
+            columns = (table.column(n).to_pylist() for n in ("env_id", "seq"))
+            for env_id, seq in zip(*columns, strict=True):
+                seen.setdefault(env_id, set()).add(seq)
+            for env_id, seqs in sorted(seen.items()):
+                count = max(seqs) - min(seqs) + 1 - len(seqs)
+                if count:
+                    missing = [n for n in range(min(seqs), max(seqs)) if n not in seqs]
+                    report[endpoint] = dict(
+                        env_id=env_id,
+                        missing=missing[:listed],
+                        missing_count=count,
+                    )
+                    break
+        except Exception as exc:
+            report[endpoint] = dict(error=f"{type(exc).__name__}: {exc}")
+    return report
+
+
 def close_chain(plan, *, chain_id, seeds, timing, envelope):
     """Build and retain the private outcome of one chain from what is on disk."""
     stored = Path(plan["work"]) / "outcome.json"
@@ -294,7 +330,13 @@ def close_chain(plan, *, chain_id, seeds, timing, envelope):
     outcome = chain_outcome(
         candidate_sha256=plan["candidate_sha256"], chain=record, envelope=envelope
     )
-    outcome = dict(outcome, guard_traversal=_traversal(plan), measured_sessions=0, provider_calls=0)
+    outcome = dict(
+        outcome,
+        guard_traversal=_traversal(plan),
+        trace_gaps=trace_gaps(plan["traces"]),
+        measured_sessions=0,
+        provider_calls=0,
+    )
     partial = stored.with_name("outcome.json.partial")
     partial.unlink(missing_ok=True)
     _write_private(partial, json.dumps(outcome, sort_keys=True).encode())

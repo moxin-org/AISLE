@@ -25,8 +25,10 @@ Sealed task/fault contents and held-out assignments are intended to be
 **inaccessible** to the participant. Direct actuation outside declared
 participant interfaces is **forbidden** by protocol but is not yet proven
 inaccessible. The broader bypass boundary and attack classes are deferred to
-issue **#350**; until that threat model is ratified and evaluated, AISLE claims
-declared-topology gating only.
+SPEC 460 (issue **#350**, closed with named limitations). The contract is
+accepted, but the threat-model ratification (THR-13) and the matched
+confinement run are still pending; until then AISLE claims declared-topology
+gating only.
 
 ## The stack in one picture
 
@@ -120,7 +122,7 @@ marked superseded there.)
 stale, which is exactly how `src/aisle/mobility` stayed outside it (issue
 #189, ADR-33). As orientation only: the scenes, verifier and reset packages,
 the mobility verdicts, the budget guard, the topic/turn/kinematics modules,
-the SO-101 assets, the budget ledger, and — as the set has widened — the
+the SO-101 and G1 assets, the budget ledger, and — as the set has widened — the
 expert *and* evaluation graphs together with their committed ADR-30 turn
 plans.
 

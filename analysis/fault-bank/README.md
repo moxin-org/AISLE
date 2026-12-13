@@ -122,5 +122,8 @@ fault) does not beat chance: balanced accuracy 0.37, permutation p 0.80
 (`leakage-v2.json`). `commitment-v2.json` binds the v2 manifest hash,
 clean commit and counts. The bank is still not sealed: FLT-9/FLT-10
 sealing waits on CON-14 approval of SPEC 450 and the FLT-4 denial proof
-(issue #353). Registration: `analysis/freeze/flt-bank-calibration-v6/`.
+(issue #353). Registration: `analysis/freeze/flt-bank-calibration-v10/`, the
+current successor of the v6 record this round was registered under. The owner
+accepted SPEC 450 on 2026-12-09; issue #348 closed with the bank as a
+calibrated draft and the session-level checks deferred (ADR-51).
 Raw runs: `~/aisle-private/raw/fault-calibration-v2/`.

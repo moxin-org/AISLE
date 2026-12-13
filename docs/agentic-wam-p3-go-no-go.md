@@ -1,6 +1,6 @@
 # P3 matched pilot: no-provider admission check and go/no-go checklist
 
-Status on 2026-12-02: **no-go for measured collection.** Zero P3 sessions have
+Status on 2026-12-02, gate table refreshed 2026-12-10: **no-go for measured collection.** Zero P3 sessions have
 been assigned, launched or scored. This page is the checklist asked for by
 #646. It freezes nothing and authorizes nothing. The pilot design in
 `analysis/aw0_p3/pilot_design_draft.json` is still a draft with
@@ -33,9 +33,9 @@ a retained artifact or a merged change, not a statement.
 
 | Gate | Needed evidence | State today |
 | --- | --- | --- |
-| Source-bound graph staging (#643) | merged staging and a verified stage report | **no-go**: PR #657 open; it carries a freeze-registry successor and waits for owner review |
-| Private chain shutdown and deadlines (#644) | merged shutdown path; phase timings from a real chain | **no-go**: PR #658 open; timings are from mock exchanges only |
-| Guarded execution and arm parity on the final graph (#645) | capture, traversal and identical projections from a run of the staged graph | **no-go**: offline checks in PR #659; no staged graph has been launched; the bounded run proposed in `agentic-wam-p3-capture-parity.md` is not approved |
+| Source-bound graph staging (#643) | merged staging and a verified stage report | go: merged in #657 (2026-12-02) |
+| Private chain shutdown and deadlines (#644) | merged shutdown path; phase timings from a real chain | partial: shutdown path merged in #658; see `agentic-wam-p3-capture-parity.md` for the bounded validation run |
+| Guarded execution and arm parity on the final graph (#645) | capture, traversal and identical projections from a run of the staged graph | partial: offline checks merged in #659; the bounded validation run of the staged graph is recorded in `agentic-wam-p3-capture-parity.md` |
 | Development qualification of the task | retained chains with both outcomes and reconstructable recovery | go for the `task-state-machine` graph only: 12 chains, 8 successes, 4 failures, 8 recovery sequences on instrument `44118c9f`. Not yet shown for the staged host graph |
 | One treatment difference | parity tests that the arms differ only in derived history access | partial: policy projection and mock isolation are arm-symmetric; provider, model, settings and prompt are unset |
 | Provider, model, settings, prompt | named and hashed in the protocol | **no-go**: `provider`, `model`, `model_settings`, `prompt_sha256` are null |
@@ -49,9 +49,9 @@ a retained artifact or a merged change, not a statement.
 
 ## Decisions only the owner can make
 
-1. Review PR #657 (freeze-registry successor) so #658 and #659 can follow.
-2. Approve, change or decline the bounded simulated validation run of the
-   staged graph (four chains, mock worker, no provider).
+1. Done: #657, #658 and #659 are merged.
+2. Done: the bounded simulated validation run is recorded in
+   `agentic-wam-p3-capture-parity.md`.
 3. Name the provider, model and settings, and the rate assumptions for the
    USD 200 ceiling.
 4. Resolve the engine and program slot under ADR-71.

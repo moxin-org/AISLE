@@ -1,6 +1,6 @@
 # AISLE contributor wiki
 
-> DeepWiki-style repository guide for contributors. Snapshot: 2026-08-10; maturity map refreshed 2026-09-14.
+> DeepWiki-style repository guide for contributors. Snapshot: 2026-08-10; maturity map refreshed 2026-12-10. Project status lives in the [README status section](../README.md#status).
 > This page describes the implementation in this tree; dated research results
 > remain tied to the commits recorded in their evidence.
 
@@ -155,14 +155,15 @@ This table is more useful than a single “done/not done” label.
 | S1–S3 retail infrastructure | Implemented | Reset-anchored startup is fixed; full-episode outcomes are statistical, while wall-coupled timing remains an issue #71 residual. |
 | Franka embodiment | Implemented | Main desk arm. |
 | SO-101 embodiment | Implemented | Official 5+1 joint model and shared contract. |
+| Unitree G1 right arm (`g1_right`) | Implemented, simulation only | Merged in #676; simulation gate 50/50 on Genesis, not run on Nexus; no physical execution. |
 | Mobile base + Franka | Implemented | Kinematic/waypoint navigation, not SLAM. |
 | macOS Metal/MPS | Primary platform | Full-episode outcomes are statistical under chaotic physics. |
 | Linux CPU simulation | Supported dependency path | Selected with `--extra sim`. |
 | Linux CUDA simulation | Explicit optional path | Selected with mutually exclusive `--extra cuda` and attested by rollout. |
 | Powder bench family | Specified/gated | Only the spike tooling and draft decision record exist today. |
 | Real hardware | Future/stretch | Topic contract is designed to make drivers swappable, but hardware proof is pending. |
-| Pre-registration program (SPEC 400–540) | Implemented as tooling; specs PROPOSED | `harness freeze/stats/exposure/semantic/threat/fault/monolith/perception` exist with fixtures; every spec is human-review gated; nine are parked under ADR-66. |
-| Typed-vs-monolithic causal study (#347) | Registered, unrun | Twenty-two confirmatory registrations, all gates pending; pilot v8 registered with collection pending; the only task-band candidate fails BND-7 eligibility. |
+| Pre-registration program (SPEC 400–540) | Implemented as tooling; four specs accepted | `harness freeze/stats/exposure/semantic/threat/fault/monolith/perception` exist with fixtures. SPEC 450, 460, 470 and 480 are accepted (CON-14, December 2026); the other eleven are PROPOSED and human-review gated. Acceptance authorizes no collection. |
+| Typed-vs-monolithic causal study (#347) | Registered, unrun | Zero sessions. Registrations are at CSE v37 and pilot v23, unfrozen with gates pending; the only task-band candidate fails BND-7 eligibility. |
 | Pilot evidence tier (ADR-66) | Accepted 2026-09-11 | Pilots run unscored under their own registration; never enter a confirmatory estimate; one measured result every two weeks or infrastructure stops. |
 
 ## 4. Architecture
@@ -318,8 +319,8 @@ preventing three divergent definitions of shelf truth.
 [`src/aisle/scenes/pharmacy.py`](../src/aisle/scenes/pharmacy.py) builds the
 desk world, robots, medicine boxes, tray, sensors, and oracle state. Configuration
 is data-driven by [`meds.toml`](../src/aisle/scenes/meds.toml) and
-[`physics.toml`](../src/aisle/scenes/physics.toml). It supports the Franka and
-SO-101 profiles and chooses Metal/CPU/CUDA explicitly rather than silently.
+[`physics.toml`](../src/aisle/scenes/physics.toml). It supports the Franka,
+SO-101 and G1 right-arm profiles and chooses Metal/CPU/CUDA explicitly rather than silently.
 
 [`src/aisle/scenes/store.py`](../src/aisle/scenes/store.py) extends the world
 with shelves, aisles, delivery counter, bins, a mobile base, seeded scenarios,
@@ -1032,8 +1033,9 @@ the result, not a footnote to it.
 - Powder transfer is ratified at its measured floor (PW-0, 2026-08-27):
   P0/P1 primitives only, MPM sand, CPU-scored; P2+ deferred pending a CUDA
   determinism spike.
-- Multi-robot, humanoid, dynamic obstacle, liquid, and regulated-workflow
-  concerns are explicitly outside current scope.
+- Multi-robot, whole-body humanoid, dynamic obstacle, liquid, and
+  regulated-workflow concerns are explicitly outside current scope. The G1
+  profile drives the right arm only.
 
 ### Research evidence
 

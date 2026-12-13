@@ -104,8 +104,9 @@ timestamps through `guard_on` (production clamp) and
 forwarded) into a fake driver, and a frozen violation instrument scores
 what the driver received. The observe-only arm exists only inside this
 evaluator (SFE-10). Registration:
-`analysis/freeze/sfe-held-command-ablation-v2/` (pending CON-14 approval
-of SPEC 470 itself).
+`analysis/freeze/sfe-held-command-ablation-v7/`, the current successor of
+the v2 registration this corpus was built under. The owner accepted SPEC 470
+on 2026-12-08; the registration's CON-14 gate is not yet attested by a record.
 
 | quantity | value |
 |---|---|
@@ -141,7 +142,9 @@ uv run harness exposure ablate \
 
 ## Not done here
 
-The SFE-14 occurrence audit of claim wording is not yet mechanised.
+Learned motion is not measured: every ledgered proposal comes from the
+classical planner, so SFE-7's learned stratum has no rate (ADR-53, recorded
+limitation).
 Hardware ledgers are absent (`hardware_pending`, SFE-15). Emergency
 containment on a real driver is not modelled beyond the envelope check.
 

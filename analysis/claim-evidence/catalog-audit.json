@@ -1,1 +1,1 @@
-{"catalog":"docs/claim-evidence.yaml","claims":18,"errors":[],"ok":true,"output":"docs/generated/claim-evidence.md","reason":"current","release_blockers":["CLM-12"],"release_ready":false,"sha256":"023c561d9f995f3a3db5aaea4ed204220695a5764e2233cc6df3297ef5f3f4a6"}
+{"catalog":"docs/claim-evidence.yaml","claims":20,"errors":[],"ok":true,"output":"docs/generated/claim-evidence.md","reason":"current","release_blockers":["CLM-12"],"release_ready":false,"sha256":"b18acb91f7a4205d001877d01e71aabe356b193f0646b812893acb3651200e58"}

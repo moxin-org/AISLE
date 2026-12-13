@@ -1,6 +1,6 @@
 # ADR-52 — One frozen `actuation-gateway` owns driver authority
 
-Status: PROPOSED — owner review required under CON-14. Date: 2026-08-31.
+Status: ACCEPTED (owner, 2026-12-09, CON-14). Date: 2026-08-31.
 Issue: #350.
 
 ## Decision
@@ -56,3 +56,32 @@ confinement contract merge. Human ratification reviews both the protected
 property and all exclusions. No scoped actuation claim is allowed until the same
 attack catalog passes on Claude and Codex profiles with complete audit/receipt
 evidence; physical behavior remains open until real hardware execution.
+
+## Recorded state at acceptance (owner, 2026-12-09, issue #350)
+
+This entry records the owner's acceptance of the SPEC 460 contract and this
+decision under CON-14. It is not the THR-13 ratification of the threat model.
+THR-13 requires a retained review record that identifies the reviewed hashes
+and the disposition of every finding across the actor and asset model, the
+attacker powers, every out-of-scope decision, the gateway security properties,
+the attack catalog, the watchdog deadline, the residual paths and the claim
+wording. No such record exists yet, so model ratification stays pending, the
+out-of-scope registry still awaits it (`analysis/threat-model/README.md`), and
+the "threat model human-ratified" criterion of issue #350 stays unticked.
+
+Issue #350 closed with named limitations. The boundary name, the negative
+tests and the fail-closed behavior are met at fixture level: the real gateway
+and guard code against a fake authenticated driver, inside one process. Two
+limitations are recorded, and no actuation-authority claim is made beyond them.
+
+- Confinement parity is not run. The Claude and Codex campaign paths have not
+  been executed under a matched production confinement profile (THR-11). The
+  Codex path has an attestation accepted for the exploratory pilot only
+  (ADR-69); the Claude path has none.
+- The `actuation-gateway` is not deployed in a running dataflow. Live graphs
+  enforce through the `budget-guard` node, so the attack-catalog result is
+  about the gateway component, not about a deployed graph.
+
+RES-1 (OS-level confinement of the participant) and RES-2 (device credentials,
+firmware watchdog, physical stop latency) stay recorded as open residual paths.
+Acceptance of SPEC 460 authorizes no collection.

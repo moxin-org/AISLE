@@ -1,6 +1,6 @@
 # SPEC 450 — Sealed hidden fault bank and out-of-worktree injector
 
-Status: PROPOSED, HUMAN-REVIEW GATED. Issue: #348. This contract does not
+Status: ACCEPTED 2026-12-09 (owner, CON-14). Issue: #348. This contract does not
 convert the three public H6 faults into blinded evidence and does not authorize
 pilot or scored collection. It depends on the issue #353 sealed agent view,
 CON-5/CON-7/CON-8, and the frozen protocol/statistical contracts before use in

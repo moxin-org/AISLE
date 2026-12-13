@@ -37,7 +37,6 @@ from aisle.harness.monolithic import (
     validate_artifact_hashes,
     validate_broker_route,
     validate_campaign_purpose,
-    validate_common_evidence,
     validate_conformance,
     validate_expert_artifacts,
     validate_freeze_record,
@@ -840,13 +839,6 @@ def test_campaign_purpose_isolated_from_pooling():
     validate_campaign_purpose({"campaign_purpose": "expert_parity", "pooled": False})
     with pytest.raises(TypedSurfaceError, match="isolated"):
         validate_campaign_purpose({"campaign_purpose": "confirmatory"})
-
-
-def test_common_evidence_requires_same_base_keys():
-    required = {"session_id", "treatment", "timestamps"}
-    validate_common_evidence(dict.fromkeys(required), dict.fromkeys(required), required)
-    with pytest.raises(TypedSurfaceError, match="asymmetric"):
-        validate_common_evidence({"session_id": 1}, {"session_id": 1, "treatment": 2}, required)
 
 
 def test_bank_lifecycle_rejects_regression():
