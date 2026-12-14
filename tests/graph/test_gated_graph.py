@@ -1,0 +1,64 @@
+"""SPEC 460 in a live dataflow (ADR-75, issue #682): the T0 expert graph on
+the gated bridge still completes its episode, and the gateway's records
+account for every command the bridge applied.
+
+Evidence kind: development check on Genesis, one seed. Not a measured
+result and not a confinement claim."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import shutil
+
+import pytest
+from test_expert_graph import _run_expert_graph
+
+pytestmark = [
+    pytest.mark.graph,
+    pytest.mark.skipif(
+        importlib.util.find_spec("genesis") is None or shutil.which("dora") is None,
+        reason="needs the sim extra and the dora CLI",
+    ),
+]
+
+ENV = {"AISLE_SEEDS": "3,3", "AISLE_TARGET_MEDS": "ibuprofen,ibuprofen", "AISLE_TIMEOUT_S": "60"}
+ROUNDING = 1e-6
+RESET_WINDOW_NS = 500_000_000
+
+
+def _rows(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
+    """THR-5 / THR-8: two seed-3 ibuprofen episodes of the T0 expert
+    close with status=success on `gated_t0.yaml`. Every command the driver
+    side admitted has a gateway decision on disk and nothing was refused.
+    Inside an episode the gateway changes no guard output by more than a
+    float32 rounding error, so it costs the expert nothing; the only real
+    clamps are stale pre-reset commands limited just after a reset."""
+    results, stderr = _run_expert_graph(tmp_path, "gated_t0.yaml", ENV)
+    assert results.exists(), f"no results written; stderr tail: {(stderr or '')[-3000:]}"
+    records = _rows(results)
+    assert [r["status"] for r in records] == ["success", "success"], records
+
+    audit = _rows(tmp_path / "actuation-audit.jsonl")
+    receipts = _rows(tmp_path / "actuation-receipts.jsonl")
+    decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")}
+    admitted = [r for r in receipts if r["decision"] != "reset"]
+    assert admitted and all(r["decision"] == "receipt" for r in admitted), admitted[:5]
+    assert {r["correlation_id"] for r in admitted} == decided
+    assert not [r for r in audit if r["decision"] in ("refuse", "hold", "stop")]
+
+    resets = [r["monotonic_ns"] for r in receipts if r["decision"] == "reset"]
+    assert resets, "the reset boundary must be on record"
+    real_clamps = [
+        r for r in audit if r["decision"] == "clamp_detail" and r["clamp_delta"] > ROUNDING
+    ]
+    in_episode = [
+        r
+        for r in real_clamps
+        if not any(0 <= r["monotonic_ns"] - at <= RESET_WINDOW_NS for at in resets)
+    ]
+    assert not in_episode, in_episode[:5]
