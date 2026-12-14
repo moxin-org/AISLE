@@ -154,6 +154,16 @@ and 480 (CON-14), which authorizes no collection. The #347 pilot still has
 zero sessions; registrations are at CSE v37 and pilot v23. The dated detail
 is in the [README status section](../README.md#since-2026-11-10-g1-merge-spec-acceptances-and-the-exploratory-track).
 
+## Ledger entry 2026-12-14 — direction re-centred (ADR-75)
+
+No new measured hypothesis or ablation result. By owner direction,
+[ADR-75](decisions/ADR-75.md) (#682) re-centres the work on the safety and
+evidence runtime under agent-written nodes and sets the order: gateway in a
+live dataflow, agent node template and manifest generator, per-session safety
+report, then owner-authorised measured sessions. New #347 registrations,
+P4 to P6 of #642 and the SPEC 510 sealed-bank apparatus are paused. Stop
+condition: no measured session by 2027-01-08.
+
 ## Owner decision points (in order of when they block)
 
 1. **Ratify this phase plan** (it is PROPOSED; protocol ADRs follow

@@ -276,6 +276,18 @@ table. What moved:
 | SO-101 | An adapter node that runs the vendor's shipping SO-101 controller inside AISLE's simulation loop, with a planner and two graphs (`spec_so101_pick`, `spec_so101_smoke`), merged from an outside contributor (#655). Hardware execution still pending |
 | Open owner-side gates | External reviews: statistical (#483), terminology (#484), independent reproduction (now tracked in #355), external benchmark user (now tracked in #357); #485 and #486 were consolidated into those. Also owner-started: the P3 protocol freeze and first measured session (#646, #647), GPU host access (#652, #653), and the THR-13 threat-model review |
 
+### Since 2026-12-10: direction re-centred (ADR-75)
+
+Added 2026-12-14. **No new measured hypothesis or ablation result.** By owner
+direction, [ADR-75](docs/decisions/ADR-75.md) (tracking issue #682) moves the
+working centre to the safety and evidence runtime under an agent that writes
+its own dora nodes: the SPEC 460 `actuation-gateway`, the verifier, the audit
+record and private held-out evaluation. First work is to run the gateway in a
+live simulated dataflow; today it is a fixture result only. Paused, not
+deleted: new #347 registrations, stages P4 to P6 of #642, the SPEC 510 sealed
+bank apparatus, and reuse of dora hub nodes as a claim. Stop condition: no
+measured session by 2027-01-08.
+
 ## Quickstart
 
 Use macOS arm64 or Linux CPU, Python >= 3.11, Git, rustup and
