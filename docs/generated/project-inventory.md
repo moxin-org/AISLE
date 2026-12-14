@@ -31,10 +31,7 @@ stayed outside it).
 | `graphs/` | dataflow YAMLs + committed ADR-30 turn plans | `graphs/eval_*.yaml`, `graphs/expert_*.yaml`, `graphs/turn_plans/eval_*.json`, `graphs/turn_plans/expert_*.json` |
 | `harness/` | the research-agent contract and budget ledger | `harness/budget.toml` |
 | `native/` | independent Rust runtimes and policies (experimental Nano) | — |
-| `output/` |  | — |
 | `registry/` | capability schema and typed node manifests | — |
-| `reports/` |  | — |
-| `research_notes/` |  | — |
 | `runs/` | gitignored: traces, videos, run manifests | — |
 | `skills/` | registered agent-authored skills | — |
 | `skills_pending_review/` | recovered campaign skills, not registered | — |
