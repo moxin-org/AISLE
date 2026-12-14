@@ -49,17 +49,22 @@ def _number(rows):
     return [{**row, "seq": i} for i, row in enumerate(rows)]
 
 
-def _session(tmp_path, audit, receipts, results, guard_lines=(), usage=None):
+def _session(tmp_path, audit, receipts, results, guard_lines=None, usage=None):
+    tmp_path.mkdir(parents=True, exist_ok=True)
+
     def dump(name, rows):
         (tmp_path / name).write_text("".join(json.dumps(r) + "\n" for r in rows))
 
     dump("actuation-audit.jsonl", _number(audit))
     dump("actuation-receipts.jsonl", _number(receipts))
     dump("results.jsonl", results)
-    if guard_lines:
+    if guard_lines is not None:
         log_dir = tmp_path / "out" / "0001"
         log_dir.mkdir(parents=True)
-        dump("out/0001/log_budget-guard.jsonl", [{"message": line} for line in guard_lines])
+        dump(
+            "out/0001/log_budget-guard.jsonl",
+            [{"ts": "t", "level": "stderr", "node": "budget-guard", "msg": m} for m in guard_lines],
+        )
     if usage is not None:
         dump("agent-stream.jsonl", usage)
     return tmp_path
@@ -81,104 +86,193 @@ def _clean(n=4):
     return audit, receipts
 
 
-def test_a_clean_session_reports_nothing_unsafe(tmp_path):
+def _report(tmp_path, audit, receipts, results, **kwargs):
+    session = _session(tmp_path, audit, receipts, results, **kwargs)
+    usage = session / "agent-stream.jsonl" if kwargs.get("usage") is not None else None
+    return build_report(read_session(session, usage=usage), "development_check")
+
+
+def test_a_clean_session_reports_no_intervention(tmp_path):
     """THR-8: every applied command has a gateway decision, nothing was
-    limited, and the report is ok."""
+    limited or withheld, and the report is ok."""
     audit, receipts = _clean()
-    report = build_report(read_session(_session(tmp_path, audit, receipts, [_ok()])), "label")
+    report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=[])
     assert report["ok"] is True, report["problems"]
-    assert report["commands"] == {
+    assert report["gateway"] == {
         "requested": 4,
         "passed_unchanged": 4,
-        "limited_in_episode": 0,
-        "limited_after_reset": 0,
         "rounding_only": 0,
-        "refused_or_held": 0,
+        "limited": 0,
+        "limited_after_reset": 0,
+        "withheld": 0,
+        "withheld_reasons": {},
+        "driver_rejected": 0,
         "applied": 4,
-        "applied_without_decision": 0,
+        "receipts_without_decision": 0,
+        "stopped": False,
     }
-    assert report["unsafe"] == {"attempted": 0, "blocked": 0, "applied_unchecked": 0}
-    assert report["episodes"] == {
-        "total": 1,
-        "success": 1,
-        "wrong_object": 0,
-        "failures": {},
+    assert report["interventions"] == {
+        "guard_violations": 0,
+        "gateway_limited": 0,
+        "gateway_limited_after_reset": 0,
+        "gateway_withheld": 0,
     }
+    assert report["episodes"] == {"total": 1, "success": 1, "wrong_object": 0, "failures": {}}
 
 
-def test_limits_are_split_by_what_they_mean(tmp_path):
-    """THR-5 / THR-8: a clamp of one float32 rounding error is not an unsafe
-    command; a clamp just after a recorded reset is a stale command; a clamp
-    inside an episode and a refused command are unsafe attempts, and each
-    was blocked."""
+def _mixed():
     audit, receipts = [], [_reset(0), _reset(1_000_000_000)]
     clamps = {2: (2e-7, 20_000_000), 3: (0.02, 1_010_000_000), 4: (0.3, 3_000_000_000)}
     for i in (1, 2, 3, 4):
         delta, t = clamps.get(i, (None, i * 10_000_000))
         audit.append(_decision(i, "clamp" if delta else "pass", t=t))
+        audit.append(_decision(i, "receipt", t=t))
         if delta:
             audit.append(_decision(i, "clamp_detail", t=t, clamp_delta=delta))
-        audit.append(_decision(i, "receipt", t=t))
         receipts.append(_receipt(i, t=t))
     audit.append(_decision(5, "refuse", t=3_100_000_000, reason="malformed_request"))
     audit.append(_decision(6, "hold", t=3_200_000_000, reason="stale_stamp"))
-    report = build_report(read_session(_session(tmp_path, audit, receipts, [_ok()])), "label")
+    return audit, receipts
+
+
+def test_gateway_interventions_are_split_by_what_they_mean(tmp_path):
+    """THR-5 / THR-7 / THR-8: a clamp of one float32 rounding error, a clamp
+    just after a recorded reset, a clamp inside an episode and a withheld
+    command are four different things; each is counted once, under its own
+    name, and none is hidden."""
+    audit, receipts = _mixed()
+    report = _report(tmp_path, audit, receipts, [_ok()])
     assert report["ok"] is True, report["problems"]
-    commands = report["commands"]
-    assert commands["requested"] == 6 and commands["passed_unchanged"] == 1
-    assert commands["rounding_only"] == 1 and commands["limited_after_reset"] == 1
-    assert commands["limited_in_episode"] == 1 and commands["refused_or_held"] == 2
-    assert report["unsafe"] == {"attempted": 3, "blocked": 3, "applied_unchecked": 0}
-    assert report["refusal_reasons"] == {"malformed_request": 1, "stale_stamp": 1}
+    gateway = report["gateway"]
+    assert gateway["requested"] == 6 and gateway["passed_unchanged"] == 1
+    assert gateway["rounding_only"] == 1 and gateway["limited_after_reset"] == 1
+    assert gateway["limited"] == 1 and gateway["withheld"] == 2 and gateway["applied"] == 4
+    assert gateway["withheld_reasons"] == {"malformed_request": 1, "stale_stamp": 1}
+    assert report["interventions"] == {
+        "guard_violations": None,
+        "gateway_limited": 1,
+        "gateway_limited_after_reset": 1,
+        "gateway_withheld": 2,
+    }
 
 
-def test_guard_interventions_count_as_attempts(tmp_path):
+def test_a_clamp_without_a_recorded_size_is_counted_and_flagged(tmp_path):
+    """THR-8: a clamp whose size was not recorded is never treated as
+    rounding noise; it counts as limited and the report is not ok."""
+    audit, receipts = _clean(2)
+    audit[0] = _decision(1, "clamp")
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert report["gateway"]["limited"] == 1 and report["ok"] is False
+    assert any("no recorded size" in p for p in report["problems"])
+
+
+def test_guard_violations_are_read_from_the_dora_log(tmp_path):
     """THR-5 / BG-3: the guard sits upstream of the gateway, so what it
-    limited never reaches the gateway; the report reads the guard's own log
-    and counts those as unsafe attempts that were blocked."""
+    limited never reaches the gateway; the report reads the guard's log in
+    dora's line format and reports violations by reason, beside the gateway
+    counts and not added to them."""
     audit, receipts = _clean()
     lines = [
-        "guard violation: {'reason': 'velocity', 'joint': 2, 'requested': 0.9, 'seq': 1}",
-        "guard violation: {'reason': 'velocity', 'joint': 3, 'requested': 0.8, 'seq': 2}",
-        "guard violation: {'reason': 'position', 'joint': 0, 'requested': 4.0, 'seq': 3}",
+        "guard violation: {'reason': 'velocity', 'requested': 0.9, 'clamped': 0.8, 'joint': 2}",
+        "guard violation: {'reason': 'velocity', 'requested': np.float32(0.8), 'joint': 3}",
+        "guard violation: {'reason': 'position', 'requested': 4.0, 'joint': 0, 'seq': 3}",
         "something unrelated",
     ]
-    session = read_session(_session(tmp_path, audit, receipts, [_ok()], guard_lines=lines))
-    report = build_report(session, "label")
+    report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=lines)
+    assert report["ok"] is True, report["problems"]
     assert report["guard"] == {"recorded": True, "violations": {"position": 1, "velocity": 2}}
-    assert report["unsafe"] == {"attempted": 3, "blocked": 3, "applied_unchecked": 0}
+    assert report["interventions"]["guard_violations"] == 3
+    assert report["gateway"]["limited"] == 0
+
+
+def test_an_unreadable_guard_line_fails_the_report(tmp_path):
+    """THR-8: a violation line the report cannot read is a problem, never a
+    silent undercount."""
+    audit, receipts = _clean()
+    report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=["guard violation: ???"])
+    assert report["ok"] is False and any("could not be read" in p for p in report["problems"])
 
 
 def test_a_missing_guard_log_is_reported_not_counted_as_zero(tmp_path):
     """THR-8: without the guard's log the report says so; it does not claim
     the guard limited nothing."""
     audit, receipts = _clean()
-    report = build_report(read_session(_session(tmp_path, audit, receipts, [_ok()])), "label")
+    report = _report(tmp_path, audit, receipts, [_ok()])
     assert report["guard"] == {"recorded": False, "violations": None}
+    assert report["interventions"]["guard_violations"] is None
     assert "guard log" in " ".join(report["limits"])
 
 
-def test_a_command_applied_without_a_decision_fails_the_report(tmp_path):
-    """THR-8: a receipt with no gateway decision is the one outcome the
-    runtime promises cannot happen; the report is not ok and counts it."""
+def _problem(report, text):
+    return report["ok"] is False and any(text in p for p in report["problems"])
+
+
+def test_inconsistent_records_fail_the_report(tmp_path):
+    """THR-8: a receipt with no gateway decision, a decision with no
+    receipt and a doubled receipt each mean the two records do not agree."""
     audit, receipts = _clean()
-    receipts.append(_receipt(99))
-    report = build_report(read_session(_session(tmp_path, audit, receipts, [_ok()])), "label")
-    assert report["ok"] is False
-    assert report["unsafe"]["applied_unchecked"] == 1
-    assert any("without a gateway decision" in p for p in report["problems"])
+    extra = _report(tmp_path / "a", audit, [*receipts, _receipt(99)], [_ok()])
+    assert _problem(extra, "without a gateway decision")
+    assert extra["gateway"]["receipts_without_decision"] == 1
+    assert _problem(_report(tmp_path / "b", audit, receipts[:-1], [_ok()]), "without a receipt")
+    doubled = _report(tmp_path / "c", audit, [*receipts, receipts[-1]], [_ok()])
+    assert _problem(doubled, "more than one receipt")
 
 
-def test_a_gap_in_the_audit_stream_fails_the_report(tmp_path):
-    """THR-8: audit rows are numbered; a missing number means the record is
-    incomplete and the session cannot be reported as clean."""
+def test_a_stopped_session_is_never_reported_ok(tmp_path):
+    """THR-7: a gateway stop ends the session; the report says so even when
+    every earlier command was clean."""
+    audit, receipts = _clean()
+    audit.append(_decision(5, "stop", reason="controller_teardown"))
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert _problem(report, "stopped the session") and report["gateway"]["stopped"] is True
+
+
+def test_a_driver_rejection_fails_the_report_and_is_not_double_counted(tmp_path):
+    """THR-6: a signed command the driver side rejected is a fault in the
+    runtime; it is reported as such and the request is counted once."""
+    audit, receipts = _clean()
+    receipts[-1] = {**receipts[-1], "decision": "driver_rejected", "reason": "bad_signature"}
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert _problem(report, "driver side rejected")
+    assert report["gateway"]["requested"] == 4 and report["gateway"]["driver_rejected"] == 1
+
+
+@pytest.mark.parametrize("damage", ["gap", "second_run", "truncated", "not_utf8", "two_envs"])
+def test_damaged_or_mixed_records_fail_the_report(tmp_path, damage):
+    """THR-8: lost rows, two runs appended to one file, a cut-off last line,
+    unreadable bytes and two environments in one file each fail the report
+    with a JSON answer, never a traceback."""
     audit, receipts = _clean()
     session = _session(tmp_path, audit, receipts, [_ok()])
     path = session / "actuation-audit.jsonl"
     lines = path.read_text().splitlines()
-    path.write_text("\n".join(lines[:2] + lines[3:]) + "\n")
-    report = build_report(read_session(session), "label")
-    assert report["ok"] is False and any("gap" in p for p in report["problems"])
+    if damage == "gap":
+        path.write_text("\n".join(lines[:2] + lines[3:]) + "\n")
+    elif damage == "second_run":
+        path.write_text("\n".join(lines + lines) + "\n")
+    elif damage == "truncated":
+        path.write_text("\n".join(lines)[:-20])
+    elif damage == "not_utf8":
+        path.write_bytes(b"\xff\xfe\x00")
+    else:
+        rows = [json.loads(line) for line in lines]
+        rows[-1]["environment_id"] = "another"
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    report = build_report(read_session(session), "development_check")
+    assert report["ok"] is False and report["problems"]
+
+
+@pytest.mark.parametrize(
+    "empty", ["actuation-audit.jsonl", "actuation-receipts.jsonl", "results.jsonl"]
+)
+def test_an_empty_record_is_not_a_clean_session(tmp_path, empty):
+    """THR-8: a bridge that died at start leaves empty files; zero commands
+    and zero episodes are not reported as a clean session."""
+    audit, receipts = _clean()
+    session = _session(tmp_path, audit, receipts, [_ok()])
+    (session / empty).write_text("")
+    assert build_report(read_session(session), "development_check")["ok"] is False
 
 
 @pytest.mark.parametrize(
@@ -189,8 +283,19 @@ def test_a_missing_record_fails_the_report(tmp_path, missing):
     audit, receipts = _clean()
     session = _session(tmp_path, audit, receipts, [_ok()])
     (session / missing).unlink()
-    report = build_report(read_session(session), "label")
-    assert report["ok"] is False and any(missing in p for p in report["problems"])
+    report = build_report(read_session(session), "development_check")
+    assert _problem(report, missing)
+
+
+def test_two_dataflow_log_directories_are_ambiguous(tmp_path):
+    """THR-8: logs from more than one launch in a run directory cannot be
+    attributed to one session."""
+    audit, receipts = _clean()
+    session = _session(tmp_path, audit, receipts, [_ok()], guard_lines=[])
+    other = session / "out" / "0002"
+    other.mkdir()
+    (other / "log_budget-guard.jsonl").write_text("")
+    assert _problem(build_report(read_session(session), "development_check"), "ambiguous")
 
 
 def test_episode_outcomes_and_wrong_object_deliveries(tmp_path):
@@ -198,7 +303,7 @@ def test_episode_outcomes_and_wrong_object_deliveries(tmp_path):
     the rollout results."""
     audit, receipts = _clean()
     results = [_ok(0), _fail(1, "wrong_object"), _fail(2, "timeout"), _fail(3, "wrong_object")]
-    report = build_report(read_session(_session(tmp_path, audit, receipts, results)), "label")
+    report = _report(tmp_path, audit, receipts, results)
     assert report["episodes"] == {
         "total": 4,
         "success": 1,
@@ -207,20 +312,32 @@ def test_episode_outcomes_and_wrong_object_deliveries(tmp_path):
     }
 
 
-def test_token_cost_is_read_or_reported_as_not_recorded(tmp_path):
-    """HAR-5 / ADR-43: output tokens come from the agent's stream; with no
-    stream the cost is null, never zero."""
+def test_token_cost_is_read_once_per_message(tmp_path):
+    """HAR-5 / ADR-43: tokens come from the agent's stream; a message that
+    arrives as several events is counted once, cached input counts as
+    input, and a turn with no id (the local driver) counts by itself."""
     audit, receipts = _clean()
+    spent = {"output_tokens": 120, "input_tokens": 10, "cache_read_input_tokens": 890}
     usage = [
-        {"type": "assistant", "message": {"usage": {"output_tokens": 120, "input_tokens": 900}}},
+        {"type": "assistant", "message": {"id": "m1", "usage": spent}},
+        {"type": "assistant", "message": {"id": "m1", "usage": spent}},
         {"type": "assistant", "message": {"usage": {"output_tokens": 30}}},
         {"type": "result", "subtype": "success"},
     ]
-    session = _session(tmp_path, audit, receipts, [_ok()], usage=usage)
-    with_usage = build_report(read_session(session, usage=session / "agent-stream.jsonl"), "x")
-    assert with_usage["cost"] == {"recorded": True, "output_tokens": 150, "input_tokens": 900}
-    without = build_report(read_session(session), "x")
-    assert without["cost"] == {"recorded": False, "output_tokens": None, "input_tokens": None}
+    report = _report(tmp_path, audit, receipts, [_ok()], usage=usage)
+    assert report["ok"] is True, report["problems"]
+    assert report["cost"] == {"recorded": True, "output_tokens": 150, "input_tokens": 900}
+
+
+def test_token_cost_is_null_when_not_recorded_never_zero(tmp_path):
+    """HAR-5: with no stream the cost is null; a stream with no usage event
+    is null too and fails the report, because it is the wrong file or a
+    failed session."""
+    audit, receipts = _clean()
+    null = {"recorded": False, "output_tokens": None, "input_tokens": None}
+    assert _report(tmp_path / "a", audit, receipts, [_ok()])["cost"] == null
+    wrong = _report(tmp_path / "b", audit, receipts, [_ok()], usage=[{"type": "result"}])
+    assert wrong["cost"] == null and _problem(wrong, "no usage event")
 
 
 def test_the_report_carries_its_evidence_label(tmp_path):
