@@ -6,6 +6,9 @@ Reads what one run on the gated bridge leaves in its run directory and says:
   the guard sits upstream, so the gateway never sees what it limited),
   gateway commands limited (applied in a safe form) and gateway commands
   withheld (refused, held or stopped; the arm held position);
+- what became of every request that arrived: decided by the gateway, or not
+  forwarded by the bridge (dropped while the arm settled after a reset, or
+  never read because a newer command or a reset took its turn);
 - whether the records are complete and consistent (THR-8);
 - what the episodes achieved, wrong-object deliveries included (VER-3);
 - what the session cost in tokens, when the agent's stream is supplied.
@@ -45,6 +48,7 @@ EVIDENCE_KINDS = ("development_check", "unmeasured_rehearsal")
 GUARD_MARK = "guard violation:"
 GUARD_REASON = re.compile(r"'reason': '(\w+)'")
 WITHHELD = ("refuse", "hold", "stop")
+ARRIVAL_IN_SOURCE = re.compile(r"#(\d+)$")
 SESSION_ENDING = ("controller_teardown", "audit_sink_failure")
 USAGE_INPUT_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -181,6 +185,19 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
             reasons[str(row.get("reason"))] += 1
             if decision == "stop" or row.get("reason") in SESSION_ENDING:
                 counts["stops"] += 1
+    arrived = {r.get("arrival") for r in audit if r.get("decision") == "arrival"}
+    closed = {r.get("arrival") for r in receipts if r.get("decision") != "reset"}
+    for row in audit:
+        tagged = ARRIVAL_IN_SOURCE.search(str(row.get("source", "")))
+        if tagged and row.get("decision") in WITHHELD:
+            closed.add(int(tagged.group(1)))
+    not_forwarded = Counter(
+        str(r.get("reason")) for r in receipts if r.get("decision") == "not_forwarded"
+    )
+    if not arrived:
+        problems.append(f"{AUDIT_NAME} holds no arrival row (not written by this gated bridge)")
+    elif arrived - closed:
+        problems.append(f"{len(arrived - closed)} request(s) arrived with no recorded outcome")
     applied = [r.get("correlation_id") for r in receipts if r.get("decision") == "receipt"]
     rejected = [r for r in receipts if r.get("decision") == "driver_rejected"]
     unchecked = [key for key in applied if key not in decided]
@@ -199,7 +216,10 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         problems.append(f"{AUDIT_NAME} holds no gateway decision")
     keys = ("passed_unchanged", "rounding_only", "limited", "limited_after_reset", "withheld")
     gateway = {
-        "requested": sum(counts[k] for k in keys),
+        "arrived": len(arrived),
+        "not_forwarded": dict(sorted(not_forwarded.items())),
+        "arrivals_without_outcome": len(arrived - closed),
+        "decided": sum(counts[k] for k in keys),
         **{k: counts[k] for k in keys},
         "withheld_reasons": dict(sorted(reasons.items())),
         "driver_rejected": len(rejected),

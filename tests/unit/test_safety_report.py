@@ -26,7 +26,7 @@ def _decision(n, decision="pass", t=None, **extra):
         "environment_id": ENV,
         "decision": decision,
         "reason": "ok",
-        "source": "dataflow/joint_cmd",
+        "source": f"dataflow/joint_cmd#{n}",
         **extra,
     }
 
@@ -38,6 +38,17 @@ def _receipt(n, t=None):
         "correlation_id": f"{ENV}-{n}",
         "decision": "receipt",
         "reason": "ok",
+        "arrival": n,
+    }
+
+
+def _arrival(n, t=None):
+    return {**_decision(n, "arrival", t=t), "correlation_id": None, "arrival": n}
+
+
+def _not_forwarded(n, reason, t=None):
+    return {**_receipt(n, t=t), "decision": "not_forwarded", "reason": reason} | {
+        "correlation_id": None
     }
 
 
@@ -81,7 +92,7 @@ def _fail(episode, failure):
 def _clean(n=4):
     audit, receipts = [], [_reset(0)]
     for i in range(1, n + 1):
-        audit += [_decision(i), _decision(i, "receipt")]
+        audit += [_arrival(i), _decision(i), _decision(i, "receipt")]
         receipts.append(_receipt(i))
     return audit, receipts
 
@@ -99,7 +110,10 @@ def test_a_clean_session_reports_no_intervention(tmp_path):
     report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=[])
     assert report["ok"] is True, report["problems"]
     assert report["gateway"] == {
-        "requested": 4,
+        "arrived": 4,
+        "not_forwarded": {},
+        "arrivals_without_outcome": 0,
+        "decided": 4,
         "passed_unchanged": 4,
         "rounding_only": 0,
         "limited": 0,
@@ -125,12 +139,15 @@ def _mixed():
     clamps = {2: (2e-7, 20_000_000), 3: (0.02, 1_010_000_000), 4: (0.3, 3_000_000_000)}
     for i in (1, 2, 3, 4):
         delta, t = clamps.get(i, (None, i * 10_000_000))
+        audit.append(_arrival(i, t=t))
         audit.append(_decision(i, "clamp" if delta else "pass", t=t))
         audit.append(_decision(i, "receipt", t=t))
         if delta:
             audit.append(_decision(i, "clamp_detail", t=t, clamp_delta=delta))
         receipts.append(_receipt(i, t=t))
+    audit.append(_arrival(5, t=3_100_000_000))
     audit.append(_decision(5, "refuse", t=3_100_000_000, reason="malformed_request"))
+    audit.append(_arrival(6, t=3_200_000_000))
     audit.append(_decision(6, "hold", t=3_200_000_000, reason="stale_stamp"))
     return audit, receipts
 
@@ -144,7 +161,8 @@ def test_gateway_interventions_are_split_by_what_they_mean(tmp_path):
     report = _report(tmp_path, audit, receipts, [_ok()])
     assert report["ok"] is True, report["problems"]
     gateway = report["gateway"]
-    assert gateway["requested"] == 6 and gateway["passed_unchanged"] == 1
+    assert gateway["arrived"] == 6 and gateway["arrivals_without_outcome"] == 0
+    assert gateway["decided"] == 6 and gateway["passed_unchanged"] == 1
     assert gateway["rounding_only"] == 1 and gateway["limited_after_reset"] == 1
     assert gateway["limited"] == 1 and gateway["withheld"] == 2 and gateway["applied"] == 4
     assert gateway["withheld_reasons"] == {"malformed_request": 1, "stale_stamp": 1}
@@ -219,6 +237,37 @@ def test_inconsistent_records_fail_the_report(tmp_path):
     assert _problem(doubled, "more than one receipt")
 
 
+def test_requests_the_bridge_did_not_forward_are_counted_by_reason(tmp_path):
+    """THR-8: a request dropped while the arm settled after a reset, and one
+    never read because a reset took its turn, are neither applied nor
+    withheld by the gateway; they are reported under their own names and
+    the session is still consistent."""
+    audit, receipts = _clean()
+    audit += [_arrival(5), _arrival(6), _arrival(7)]
+    receipts += [
+        _not_forwarded(5, "reset_settling"),
+        _not_forwarded(6, "reset_settling"),
+        _not_forwarded(7, "superseded_or_discarded"),
+    ]
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert report["ok"] is True, report["problems"]
+    gateway = report["gateway"]
+    assert gateway["arrived"] == 7 and gateway["decided"] == 4 and gateway["applied"] == 4
+    assert gateway["not_forwarded"] == {"reset_settling": 2, "superseded_or_discarded": 1}
+
+
+def test_an_arrival_with_no_recorded_outcome_fails_the_report(tmp_path):
+    """THR-8: every request that arrived ends as a receipt, a withheld
+    decision or a not-forwarded row. One that ends as nothing, or a record
+    with no arrival rows at all, is not a complete record."""
+    audit, receipts = _clean()
+    lost = _report(tmp_path / "a", [*audit, _arrival(5)], receipts, [_ok()])
+    assert _problem(lost, "arrived with no recorded outcome")
+    assert lost["gateway"]["arrivals_without_outcome"] == 1
+    old = [r for r in audit if r["decision"] != "arrival"]
+    assert _problem(_report(tmp_path / "b", old, receipts, [_ok()]), "no arrival row")
+
+
 def test_a_stopped_session_is_never_reported_ok(tmp_path):
     """THR-7: a gateway stop ends the session; the report says so even when
     every earlier command was clean."""
@@ -235,7 +284,7 @@ def test_a_driver_rejection_fails_the_report_and_is_not_double_counted(tmp_path)
     receipts[-1] = {**receipts[-1], "decision": "driver_rejected", "reason": "bad_signature"}
     report = _report(tmp_path, audit, receipts, [_ok()])
     assert _problem(report, "driver side rejected")
-    assert report["gateway"]["requested"] == 4 and report["gateway"]["driver_rejected"] == 1
+    assert report["gateway"]["decided"] == 4 and report["gateway"]["driver_rejected"] == 1
 
 
 @pytest.mark.parametrize("damage", ["gap", "second_run", "truncated", "not_utf8", "two_envs"])
