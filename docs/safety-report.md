@@ -87,7 +87,7 @@ guard counts have to be read per directory by hand.
 - The guard and the gateway share clamp logic; an error in it is not
   detected here.
 
-## Unmeasured rehearsal, 2026-12-14
+## Unmeasured rehearsal, 2026-12-14, rerun 2026-12-15
 
 This is a pipeline shakedown with a local model. It is not a measured
 result, it supports no claim about the model or the runtime, and it was not
@@ -116,21 +116,24 @@ Result:
 | Episodes | 2 of 2 success, 0 wrong-object |
 | Guard violations | 0 |
 | Requests arrived | 4,110, all with a recorded outcome |
-| Not forwarded by the bridge | 26 while settling, 2 never read |
-| Gateway decisions | 4,082: 4,058 passed unchanged, 24 limited |
-| Gateway limited | 0 in episode, 24 after reset |
+| Not forwarded by the bridge | 26 while settling (each checked), 2 never read |
+| Gateway decisions on applied commands | 4,082, all passed unchanged |
+| Gateway limited | 0 |
+| Applied steps over one allowance | 2, the first after each reset, 6.6 allowances |
 | Gateway withheld | 0 |
 | Receipts without a decision | 0 |
 | Launches | 1 |
 | Receipts whose payload hash differs from the gateway's | 0 |
 | Tokens | 7,200 output, 472 input, over two model calls |
 
-The run was repeated after each round of review fixes to the gated bridge
-(#684), with the same model reply and no new model call. The table is from
-the third run, on 2026-12-15, at the bridge of commit `3b48eaa`; the second
-run, on 2026-12-14, gave the same counts. The first run, on the earliest
-bridge, reported 4,107 passed and 3 limited after reset, because that bridge
-advanced its rate reference on commands the simulator never received.
+The run was repeated after each change to the gated bridge, with the same
+model reply and no new model call. The table is from the fourth run, on
+2026-12-15, on the bridge that checks the commands dropped after a reset
+(#690). The second and third runs, on the bridge of #684, reported 4,058
+passed and 24 limited after reset: that bridge kept its rate reference at
+home through the settle and limited the first 12 applied commands of each
+episode. The first run, on the earliest bridge, reported 4,107 passed and 3
+limited after reset.
 
 Deviations, for the record:
 
