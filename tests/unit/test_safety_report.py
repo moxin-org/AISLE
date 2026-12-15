@@ -39,7 +39,16 @@ def _receipt(n, t=None):
         "decision": "receipt",
         "reason": "ok",
         "arrival": n,
+        "payload_hash": f"sha256:{n}",
     }
+
+
+def _released(n, t=None, delta=0.0):
+    return _decision(n, "released", t=t, clamp_delta=delta, payload_hash=f"sha256:{n}")
+
+
+def _launch(launch="one"):
+    return {"monotonic_ns": 0, "decision": "launch", "reason": "turn_epoch 1", "launch": launch}
 
 
 def _arrival(n, t=None):
@@ -47,9 +56,8 @@ def _arrival(n, t=None):
 
 
 def _not_forwarded(n, reason, t=None):
-    return {**_receipt(n, t=t), "decision": "not_forwarded", "reason": reason} | {
-        "correlation_id": None
-    }
+    row = {**_receipt(n, t=t), "decision": "not_forwarded", "reason": reason}
+    return {k: v for k, v in row.items() if k not in ("correlation_id", "payload_hash")}
 
 
 def _reset(t):
@@ -57,7 +65,15 @@ def _reset(t):
 
 
 def _number(rows):
-    return [{**row, "seq": i} for i, row in enumerate(rows)]
+    """Number the rows per launch, as the bridge does. Rows built without a
+    launch belong to launch "one", which opens with its launch row."""
+    counters: dict = {}
+    out = []
+    for row in ([] if rows and rows[0].get("decision") == "launch" else [_launch()]) + rows:
+        row = {"launch": "one", **row}
+        out.append({**row, "seq": counters.setdefault(row["launch"], 0)})
+        counters[row["launch"]] += 1
+    return out
 
 
 def _session(tmp_path, audit, receipts, results, guard_lines=None, usage=None):
@@ -92,7 +108,7 @@ def _fail(episode, failure):
 def _clean(n=4):
     audit, receipts = [], [_reset(0)]
     for i in range(1, n + 1):
-        audit += [_arrival(i), _decision(i), _decision(i, "receipt")]
+        audit += [_arrival(i), _decision(i), _decision(i, "receipt"), _released(i)]
         receipts.append(_receipt(i))
     return audit, receipts
 
@@ -110,6 +126,7 @@ def test_a_clean_session_reports_no_intervention(tmp_path):
     report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=[])
     assert report["ok"] is True, report["problems"]
     assert report["gateway"] == {
+        "launches": 1,
         "arrived": 4,
         "not_forwarded": {},
         "arrivals_without_outcome": 0,
@@ -123,6 +140,7 @@ def test_a_clean_session_reports_no_intervention(tmp_path):
         "driver_rejected": 0,
         "applied": 4,
         "receipts_without_decision": 0,
+        "payload_hash_mismatches": 0,
         "stopped": False,
     }
     assert report["interventions"] == {
@@ -142,8 +160,7 @@ def _mixed():
         audit.append(_arrival(i, t=t))
         audit.append(_decision(i, "clamp" if delta else "pass", t=t))
         audit.append(_decision(i, "receipt", t=t))
-        if delta:
-            audit.append(_decision(i, "clamp_detail", t=t, clamp_delta=delta))
+        audit.append(_released(i, t=t, delta=delta or 0.0))
         receipts.append(_receipt(i, t=t))
     audit.append(_arrival(5, t=3_100_000_000))
     audit.append(_decision(5, "refuse", t=3_100_000_000, reason="malformed_request"))
@@ -179,6 +196,7 @@ def test_a_clamp_without_a_recorded_size_is_counted_and_flagged(tmp_path):
     rounding noise; it counts as limited and the report is not ok."""
     audit, receipts = _clean(2)
     audit[0] = _decision(1, "clamp")
+    audit = [r for r in audit if (r["decision"], r["correlation_id"]) != ("released", f"{ENV}-1")]
     report = _report(tmp_path, audit, receipts, [_ok()])
     assert report["gateway"]["limited"] == 1 and report["ok"] is False
     assert any("no recorded size" in p for p in report["problems"])
@@ -416,3 +434,51 @@ def test_the_cli_reports_json_and_exits_by_ok(tmp_path):
     assert bad.returncode == 1 and json.loads(bad.stdout)["ok"] is False
     refused = run_tool("safety_report.py", "--run-dir", str(session), "--evidence-kind", "measured")
     assert refused.returncode != 0
+
+
+def _second_launch(rows):
+    return [{**row, "launch": "two"} for row in rows]
+
+
+def test_a_relaunched_bridge_is_read_launch_by_launch(tmp_path):
+    """THR-8: a relaunch appends to the same files and restarts row numbers,
+    time stamps, arrival numbers and correlation ids. Each launch is checked
+    on its own and the counts are summed."""
+    audit, receipts = _clean(3)
+    again_audit, again_receipts = _clean(2)
+    audit += _second_launch([_launch(), *again_audit, _arrival(3)])
+    receipts += _second_launch([_launch(), *again_receipts, _not_forwarded(3, "bridge_shutdown")])
+    report = _report(tmp_path, audit, receipts, [_ok(), _ok(1)])
+    assert report["ok"] is True, report["problems"]
+    gateway = report["gateway"]
+    assert gateway["launches"] == 2 and gateway["arrived"] == 6 and gateway["applied"] == 5
+    assert gateway["not_forwarded"] == {"bridge_shutdown": 1}
+
+
+def test_launches_that_do_not_line_up_fail_the_report(tmp_path):
+    """THR-8: rows with no launch identity, a launch that does not open with
+    its launch row, and a launch present in one file only are each a damaged
+    or foreign record."""
+    audit, receipts = _clean()
+    session = _session(tmp_path / "a", audit, receipts, [_ok()])
+    path = session / "actuation-receipts.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    path.write_text("".join(json.dumps({**r, "launch": None}) + "\n" for r in rows))
+    report = build_report(read_session(session), "development_check")
+    assert _problem(report, "without a launch identity")
+    assert _problem(report, "do not hold the same launches")
+    extra = _second_launch([_arrival(1), _decision(1), _decision(1, "receipt"), _released(1)])
+    unopened = _report(tmp_path / "b", audit + extra, receipts, [_ok()])
+    assert _problem(unopened, "does not open with a launch row")
+
+
+def test_a_receipt_must_carry_the_hash_the_gateway_recorded(tmp_path):
+    """THR-8: the gateway and the driver side both hash the channel and the
+    value handed to the bridge. A receipt whose hash is missing or differs
+    means the two did not handle the same command."""
+    audit, receipts = _clean()
+    receipts[-1] = {**receipts[-1], "payload_hash": "sha256:other"}
+    differs = _report(tmp_path / "a", audit, receipts, [_ok()])
+    assert _problem(differs, "payload hash") and differs["gateway"]["payload_hash_mismatches"] == 1
+    receipts[-1] = {k: v for k, v in receipts[-1].items() if k != "payload_hash"}
+    assert _problem(_report(tmp_path / "b", audit, receipts, [_ok()]), "payload hash")

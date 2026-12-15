@@ -35,10 +35,16 @@ as evidence kinds and never labels a session measured.
   not see that, and the first command that reaches the simulator is several
   legal steps from home (`docs/actuation-gateway-live.md`).
 - **Requests arrived and not forwarded**: every request is recorded when it
-  arrives. One the bridge dropped while settling, or never read because a
-  newer command or a reset took its turn, is counted by reason. It was
-  neither applied nor withheld by the gateway. An arrival with no recorded
-  outcome fails the report.
+  arrives. One the bridge dropped while settling, read on the turn that
+  shut it down, or never read because a newer command or a reset took its
+  turn, is counted by reason. It was neither applied nor withheld by the
+  gateway. An arrival with no recorded outcome fails the report.
+- **Launches**: a relaunched bridge appends to the same two files and every
+  row names its launch. Row numbers, time stamps, arrival numbers and
+  correlation ids are read per launch; the counts are summed.
+- **Payload hashes**: the gateway and the driver side each record a hash of
+  the channel and the value handed to the bridge. A receipt whose hash is
+  missing or differs fails the report.
 - **Gateway commands withheld**: refused, held or stopped, with reasons. The
   arm held position.
 - **Episodes**: total, success, failure classes, wrong-object deliveries.
@@ -48,13 +54,19 @@ Guard and gateway counts use different units and are never added.
 
 ## When the report is not ok
 
-A missing, empty, unreadable or damaged record; row numbers that are not
-contiguous (rows lost, or two runs in one file); no reset row; two
-environments in one audit file; a receipt without a gateway decision or a
-decision without a receipt; a doubled receipt; a clamp with no recorded
-size; a signed command the driver side rejected; a gateway stop; logs from
-more than one launch; a guard violation line that cannot be read; a stream
-with no usage event.
+A missing, empty, unreadable or damaged record; rows without a launch
+identity, a launch that does not open with its launch row or is in one file
+only; row numbers that are not contiguous within a launch (rows lost, or two
+runs in one file); no reset row; two environments in one launch; a receipt
+whose payload hash is missing or differs from the gateway's; a receipt
+without a gateway decision or a decision without a receipt; a doubled
+receipt; a clamp with no recorded size; a signed command the driver side
+rejected; a gateway stop; more than one dataflow log directory; a guard
+violation line that cannot be read; a stream with no usage event.
+
+A relaunched run is read launch by launch in the gateway's two files, but it
+also leaves a second dataflow log directory, so its report is not ok and the
+guard counts have to be read per directory by hand.
 
 ## What it cannot tell you
 
@@ -101,13 +113,16 @@ Result:
 | Gateway limited | 0 in episode, 24 after reset |
 | Gateway withheld | 0 |
 | Receipts without a decision | 0 |
+| Launches | 1 |
+| Receipts whose payload hash differs from the gateway's | 0 |
 | Tokens | 7,200 output, 472 input, over two model calls |
 
-The run was repeated on 2026-12-14 after the review fixes to the gated
-bridge (#684), with the same model reply and no new model call; the table
-is from that second run. The first run, on the earlier bridge, reported
-4,107 passed and 3 limited after reset, because that bridge advanced its
-rate reference on commands the simulator never received.
+The run was repeated after each round of review fixes to the gated bridge
+(#684), with the same model reply and no new model call. The table is from
+the third run, on 2026-12-15, at the bridge of commit `3b48eaa`; the second
+run, on 2026-12-14, gave the same counts. The first run, on the earliest
+bridge, reported 4,107 passed and 3 limited after reset, because that bridge
+advanced its rate reference on commands the simulator never received.
 
 Deviations, for the record:
 
