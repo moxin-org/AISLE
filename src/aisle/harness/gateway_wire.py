@@ -8,9 +8,11 @@ simulator bridge:
   and audits exactly as the fixture does (THR-5, THR-7, THR-8) and, for each
   accepted request, hands back the signed command to put on the wire.
 - `DriverVerifier` is the driver side (THR-6). It admits a command only when
-  its envelope carries the live capability and binds the payload. Anything
-  else is replaced by the last authenticated command, so a bridge that
-  counts commands per turn sees the same count and no new motion. Where both
+  its envelope carries the live capability and binds the channel and the
+  payload. Anything else is replaced by the last committed target, so a
+  bridge that counts commands per turn sees the same count and no new
+  motion. Joints and gripper share that one target, because a joint command
+  carries the finger joints. Where both
   sides run in one process (`gated_genesis.py`) the verifier only ever sees
   what the gateway just signed, so its checks cannot fail there: they are
   evidence for THR-6 at the unit level only, and become a real boundary when
@@ -33,7 +35,7 @@ from typing import Any
 
 import numpy as np
 
-from aisle.harness.actuation_gateway import ActuationGateway, AuditStream, canonical
+from aisle.harness.actuation_gateway import ActuationGateway, AuditStream, canonical, sha256
 from aisle.nodes.budget_guard import GuardLimits, fingers_to_gripper, gripper_to_fingers
 
 MIN_KEY_BYTES = 32
@@ -58,16 +60,22 @@ class FileAuditStream(AuditStream):
     def __init__(self, path: Path):
         super().__init__()
         self._fh = Path(path).open("a", encoding="utf-8")
+        self._seq = 0
 
     def write(self, row: dict) -> bool:
+        """The file is the record: nothing is kept in memory but the next
+        sequence number and the last stamp, so a long session does not grow."""
         try:
-            if not super().write(row):
+            stamp = row["monotonic_ns"]
+            if stamp < self._last_ns:
                 return False
-            line = json.dumps(self.rows[-1], sort_keys=True, allow_nan=False)
+            line = json.dumps({**row, "seq": self._seq}, sort_keys=True, allow_nan=False)
             self._fh.write(line + "\n")
             self._fh.flush()
-        except (OSError, ValueError):  # closed file, non-monotonic stamp, non-finite value
+        except (KeyError, OSError, TypeError, ValueError):  # no stamp, closed, unserializable
             return False
+        self._last_ns = stamp
+        self._seq += 1
         return True
 
     def close(self) -> None:
@@ -147,10 +155,18 @@ class LiveGateway:
         except (TypeError, ValueError):
             data = None
         request = {"channel": channel, "data": data, "sim_time_ns": sim_time_ns}
+        if channel == "gripper_cmd" and data is not None and len(data) != 1:
+            # the delegated validator reads element zero only: a gripper
+            # request is one value or it is malformed (THR-7)
+            request = {**request, "data": None, "rejected_length": len(data)}
         result = self.gateway.request(request, now_ns=now_ns, source=source)
         command = self._outbox.take()
         if command is None:
             return result, None
+        if self.gateway.teardown:
+            # THR-7 / THR-8: the gateway could not record its own receipt for
+            # this command, so this command is not released either
+            return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None
         joints = np.asarray(command["joints"], dtype=np.float32)
         signed = joints if channel == "joint_cmd" else np.array([command["gripper"]])
         delta = float(np.max(np.abs(signed - np.asarray(data, dtype=np.float64))))
@@ -176,7 +192,39 @@ class LiveGateway:
             synced[self.limits.n_arm_dof :] = gripper_to_fingers(command["gripper"], self.limits)
             self.gateway.last_safe = synced
             payload = np.array([command["gripper"]], dtype=np.float32)
-        return result, SignedCommand(payload, json.dumps(command, sort_keys=True))
+        return result, SignedCommand(payload, self._seal(channel, command))
+
+    def _seal(self, channel: str, command: dict) -> str:
+        """THR-6: the gateway's command carries both the joint array and the
+        gripper value, so the channel it was authorised for is signed too."""
+        body = {"channel": channel, "command": command}
+        mac = hmac.new(self.gateway.key, canonical(body), "sha256").hexdigest()
+        return json.dumps({**body, "mac": mac}, sort_keys=True)
+
+    def note_arrival(
+        self, channel: str, values: Any, *, arrival: int, now_ns: int, source: str
+    ) -> bool:
+        """THR-8: a request is on record when it arrives, whether or not the
+        bridge later forwards it to the simulator. `arrival` numbers it."""
+        try:
+            data = np.asarray(values, dtype=np.float32).reshape(-1).tolist()
+        except (TypeError, ValueError):
+            data = None
+        return self.gateway._audit(
+            {
+                "monotonic_ns": now_ns,
+                "correlation_id": None,
+                "source": source,
+                "decision": "arrival",
+                "reason": channel,
+                "arrival": arrival,
+                "pre_hash": sha256(data),
+            }
+        )
+
+    def reference(self) -> tuple[np.ndarray, float]:
+        """The target the rate limit is measured from."""
+        return np.array(self.gateway.last_safe, dtype=np.float32), float(self.gateway.last_gripper)
 
     def stop(self) -> None:
         """THR-7 / THR-8: evidence that cannot be recorded ends the session;
@@ -197,43 +245,75 @@ def _sequence(correlation_id: Any) -> int | None:
 
 class DriverVerifier:
     """THR-6 / THR-7: the driver side. One decision per incoming command;
-    the returned values are always safe to apply."""
+    the returned values are always safe to apply.
 
-    def __init__(self, capability: dict, *, home: np.ndarray):
+    It keeps ONE committed target for the whole arm. A joint command carries
+    the finger joints and a gripper command moves them, so the hold for
+    either channel is derived from the same target: holding a joint request
+    never reopens a gripper that an admitted gripper command just closed."""
+
+    def __init__(self, capability: dict, limits: GuardLimits):
         self._key = bytes.fromhex(capability["key_hex"])
         self._environment_id = capability["environment_id"]
         self._epoch = capability["epoch"]
         self._nonce = capability["nonce"]
-        self._home = np.asarray(home, dtype=np.float32).copy()
+        self._limits = limits
+        self._home = np.asarray(limits.fallback_qpos, dtype=np.float32).copy()
         self._last_seq: dict[str, int] = {}
         self.on_reset()
 
     def on_reset(self) -> None:
         """THR-7: nothing held before a reset is reused after it."""
-        self._held = {
-            "joint_cmd": self._home.copy(),
-            "gripper_cmd": np.zeros(1, dtype=np.float32),
-        }
+        self._joints = self._home.copy()
+        self._gripper = 0.0
 
     def hold(self, channel: str) -> np.ndarray:
         """The command the driver side applies when it will not move."""
-        return self._held[channel].copy()
+        if channel == "joint_cmd":
+            return self._joints.copy()
+        # the bridge rejects a gripper value outside [0, 1] outright
+        return np.clip(np.array([self._gripper], dtype=np.float32), 0.0, 1.0)
 
-    def restore(self, channel: str, values: np.ndarray) -> None:
+    def snapshot(self) -> tuple[np.ndarray, float]:
+        return self._joints.copy(), self._gripper
+
+    def restore(self, state: tuple[np.ndarray, float]) -> None:
         """Undo an admission whose receipt could not be recorded (THR-8)."""
-        self._held[channel] = np.asarray(values, dtype=np.float32).copy()
+        self._joints, self._gripper = state[0].copy(), state[1]
+
+    def _commit(self, channel: str, payload: np.ndarray) -> None:
+        if channel == "joint_cmd":
+            self._joints = payload.copy()
+            self._gripper = fingers_to_gripper(payload, self._limits)
+            return
+        self._gripper = float(payload[0])
+        joints = self._joints.copy()
+        joints[self._limits.n_arm_dof :] = gripper_to_fingers(self._gripper, self._limits)
+        self._joints = joints
+
+    def _mac(self, body: dict) -> str:
+        return hmac.new(self._key, canonical(body), "sha256").hexdigest()
 
     def _reason(self, channel: str, values: np.ndarray, envelope: Any) -> tuple[str, dict]:
         try:
-            command = json.loads(envelope) if isinstance(envelope, str) else None
+            wire = json.loads(envelope) if isinstance(envelope, str) else None
         except ValueError:
-            command = None
-        if not isinstance(command, dict) or not isinstance(command.get("mac"), str):
+            wire = None
+        command = wire.get("command") if isinstance(wire, dict) else None
+        if (
+            not isinstance(command, dict)
+            or not isinstance(wire.get("mac"), str)
+            or not isinstance(command.get("mac"), str)
+        ):
             return "unauthenticated", {}
-        body = {k: v for k, v in command.items() if k != "mac"}
-        expected = hmac.new(self._key, canonical(body), "sha256").hexdigest()
-        if not hmac.compare_digest(command["mac"], expected):
+        sealed = {"channel": wire.get("channel"), "command": command}
+        inner = {k: v for k, v in command.items() if k != "mac"}
+        if not hmac.compare_digest(wire["mac"], self._mac(sealed)) or not hmac.compare_digest(
+            command["mac"], self._mac(inner)
+        ):
             return "bad_signature", command
+        if wire.get("channel") != channel:
+            return "wrong_channel", command
         if command.get("epoch") != self._epoch:
             return "stale_or_replayed_epoch", command
         if command.get("environment_id") != self._environment_id:
@@ -274,10 +354,6 @@ class DriverVerifier:
             reason, command = "bad_signature", {}
         row["correlation_id"] = command.get("correlation_id")
         if reason != "ok":
-            return self._held[channel].copy(), {
-                **row,
-                "decision": "driver_rejected",
-                "reason": reason,
-            }
-        self._held[channel] = payload.copy()
+            return self.hold(channel), {**row, "decision": "driver_rejected", "reason": reason}
+        self._commit(channel, payload)
         return payload, {**row, "decision": "receipt", "reason": "ok"}

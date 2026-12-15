@@ -16,6 +16,7 @@ import pyarrow as pa
 import pytest
 import yaml
 
+from aisle.harness.actuation_gateway import AuditStream
 from aisle.harness.gateway_wire import (
     DriverVerifier,
     FileAuditStream,
@@ -23,14 +24,18 @@ from aisle.harness.gateway_wire import (
     mint_capability,
 )
 from aisle.harness.validate import validate
-from aisle.nodes.budget_guard import clamp_joint_cmd, load_limits
+from aisle.nodes.budget_guard import clamp_joint_cmd, gripper_to_fingers, load_limits
+from aisle.nodes.dora_genesis import RESET_SETTLE_TICKS, ResetQuarantine
 from aisle.nodes.gated_genesis import (
     AUDIT_NAME,
     RECEIPTS_NAME,
+    Deferred,
     GatedNode,
     check_supported,
     record_dir,
+    require_home,
 )
+from aisle.turns import BridgeTurn, TurnStamp
 
 pytestmark = pytest.mark.unit
 
@@ -64,16 +69,33 @@ def _event(topic, values, stamp=NOW, **metadata):
     }
 
 
-def _node(tmp_path, events):
+def _node(tmp_path, events, settle_ticks=0, audit=None):
     capability = mint_capability("env-test")
-    gateway = LiveGateway(capability, LIMITS, FileAuditStream(tmp_path / AUDIT_NAME))
-    verifier = DriverVerifier(capability, home=HOME)
+    gateway = LiveGateway(capability, LIMITS, audit or FileAuditStream(tmp_path / AUDIT_NAME))
+    verifier = DriverVerifier(capability, LIMITS)
     receipts = FileAuditStream(tmp_path / RECEIPTS_NAME)
-    return GatedNode(FakeNode(events), gateway, verifier, receipts), receipts
+    node = GatedNode(FakeNode(events), gateway, verifier, receipts, settle_ticks=settle_ticks)
+    return node, receipts
 
 
 def _values(event):
     return event["value"].to_numpy(zero_copy_only=False)
+
+
+def _drive(node):
+    """Read every input the way a bridge that forwards all of them would:
+    each value once, in arrival order."""
+    out = []
+    for event in node:
+        if event.get("type") == "INPUT" and isinstance(event["value"], Deferred):
+            _values(event)
+        out.append(event)
+    return out
+
+
+def _close_turn(node):
+    """The bridge opens its next turn by publishing `sim_turn`."""
+    node.send_output("sim_turn", pa.array([0], type=pa.uint64()), metadata={})
 
 
 def _rows(tmp_path, name):
@@ -87,12 +109,13 @@ def _near_home(delta=0.001):
 
 
 def test_a_safe_command_reaches_the_bridge_untouched(tmp_path):
-    """THR-5: a command the gateway passes is the very event the bridge
-    would have received without the gateway."""
+    """THR-5: a command the gateway passes reaches the bridge with the
+    values and the metadata it would have had without the gateway."""
     event = _event("joint_cmd", _near_home(), turn_id=4)
     node, _ = _node(tmp_path, [event])
     (out,) = list(node)
-    assert out is event
+    np.testing.assert_array_equal(_values(out), _near_home())
+    assert out["metadata"] is event["metadata"] and out["id"] == "joint_cmd"
 
 
 def test_an_out_of_limit_command_is_clamped_whatever_sent_it(tmp_path):
@@ -131,7 +154,7 @@ def test_a_hold_repeats_the_last_admitted_command(tmp_path):
     node, _ = _node(
         tmp_path, [_event("joint_cmd", good), _event("joint_cmd", np.zeros(3), NOW + 1)]
     )
-    out = list(node)
+    out = _drive(node)
     np.testing.assert_array_equal(_values(out[1]), good)
 
 
@@ -144,8 +167,8 @@ def test_reset_clears_the_held_command(tmp_path):
         _event("joint_cmd", np.zeros(3), NOW + 2),
     ]
     node, _ = _node(tmp_path, events)
-    out = list(node)
-    assert out[1] is events[1]
+    out = _drive(node)
+    assert _values(out[1]).tolist() == [1.0], "the reset payload itself is not altered"
     np.testing.assert_array_equal(_values(out[2]), HOME)
     assert [r["decision"] for r in _rows(tmp_path, RECEIPTS_NAME)] == ["receipt", "reset"]
 
@@ -181,7 +204,7 @@ def test_no_motion_without_a_recorded_receipt(tmp_path):
     events = [_event("joint_cmd", _near_home()), _event("joint_cmd", _near_home(), NOW + 1)]
     node, receipts = _node(tmp_path, events)
     receipts.close()
-    first, second = list(node)
+    first, second = _drive(node)
     np.testing.assert_array_equal(_values(first), HOME)
     np.testing.assert_array_equal(_values(second), HOME)
     assert _rows(tmp_path, AUDIT_NAME)[-1]["reason"] == "controller_teardown"
@@ -200,7 +223,7 @@ def test_reset_re_references_the_clamp_to_home(tmp_path):
     events.append(_event("reset", [1.0], NOW + 40))
     events.append(_event("joint_cmd", away, NOW + 41))
     node, _ = _node(tmp_path, events)
-    out = list(node)
+    out = _drive(node)
     np.testing.assert_array_equal(_values(out[39]), away)
     expected, _ = clamp_joint_cmd(away, HOME, LIMITS, False)
     np.testing.assert_array_equal(_values(out[-1]), expected)
@@ -208,16 +231,21 @@ def test_reset_re_references_the_clamp_to_home(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "env", [{"AISLE_EMBODIMENT": "mobile"}, {"AISLE_N_ENVS": "2"}], ids=["mobile", "two_envs"]
+    "env",
+    [{"AISLE_EMBODIMENT": "mobile"}, {"AISLE_N_ENVS": "2"}, {"AISLE_LOCKSTEP": "0"}],
+    ids=["mobile", "two_envs", "free_running"],
 )
 def test_unsupported_configurations_are_refused_at_start(env):
-    """THR-5 / THR-7: the gateway keeps one rate reference and has no base
-    channel, so it refuses a mobile base or several environments instead of
-    limiting them wrongly."""
+    """THR-5 / THR-7: the gateway keeps one rate reference, has no base
+    channel, and decides where the lockstep bridge reads a command, so it
+    refuses a mobile base, several environments or a free-running bridge
+    instead of limiting them wrongly."""
     with pytest.raises(SystemExit):
-        check_supported(env)
-    check_supported({})
-    check_supported({"AISLE_EMBODIMENT": "so101", "AISLE_N_ENVS": "1"})
+        check_supported({"AISLE_LOCKSTEP": "1", **env})
+    with pytest.raises(SystemExit):
+        check_supported({})
+    check_supported({"AISLE_LOCKSTEP": "1"})
+    check_supported({"AISLE_EMBODIMENT": "so101", "AISLE_N_ENVS": "1", "AISLE_LOCKSTEP": "1"})
 
 
 def test_every_receipt_has_a_gateway_decision(tmp_path):
@@ -227,12 +255,269 @@ def test_every_receipt_has_a_gateway_decision(tmp_path):
     events.append(_event("gripper_cmd", [0.0], NOW + 5))
     events.append(_event("joint_cmd", np.zeros(3), NOW + 6))  # refused: no receipt
     node, _ = _node(tmp_path, events)
-    list(node)
+    _drive(node)
     audit, receipts = _rows(tmp_path, AUDIT_NAME), _rows(tmp_path, RECEIPTS_NAME)
     decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")}
     assert len(receipts) == 6 and all(r["decision"] == "receipt" for r in receipts)
     assert {r["correlation_id"] for r in receipts} == decided
     assert any(r["decision"] in ("refuse", "hold") for r in audit)
+
+
+def _turn_event(topic, values, seq, stamp):
+    return _event(
+        topic, values, stamp.sim_time_ns, turn_epoch=stamp.epoch, turn_id=stamp.turn_id, seq=seq
+    )
+
+
+def _commit(turn, **counts):
+    names = sorted(counts)
+    return turn.commit(
+        {
+            **turn.stamp.metadata(),
+            "expected_inputs": names,
+            "expected_counts": [counts[n] for n in names],
+        }
+    )
+
+
+def test_two_commands_in_one_turn_advance_the_limit_once(tmp_path):
+    """THR-5 / THR-8: the bridge's own turn logic keeps the newest command per
+    channel. Only that one is limited, signed and receipted, so the target
+    the simulator receives is one legal step from the last applied target,
+    and the superseded request is on record as never forwarded."""
+    stamp = TurnStamp(1, 5, NOW)
+    wild = HOME.copy()
+    wild[0] += 2.0
+    events = [_turn_event("joint_cmd", wild, 1, stamp), _turn_event("joint_cmd", wild, 2, stamp)]
+    node, _ = _node(tmp_path, [])
+    turn = BridgeTurn(stamp)
+    for event in map(node.admit, events):
+        turn.accept(event["id"], event, event["metadata"])
+    ((kind, survivor),) = _commit(turn, joint_cmd=2)
+    assert kind == "joint_cmd" and survivor["metadata"]["seq"] == 2
+    one_step, _ = clamp_joint_cmd(wild, HOME, LIMITS, False)
+    np.testing.assert_array_equal(_values(survivor), one_step)
+    _close_turn(node)
+    receipts = _rows(tmp_path, RECEIPTS_NAME)
+    assert [(r["decision"], r["arrival"]) for r in receipts] == [
+        ("receipt", 2),
+        ("not_forwarded", 1),
+    ]
+    audit = _rows(tmp_path, AUDIT_NAME)
+    assert [r["decision"] for r in audit].count("arrival") == 2
+    assert [r["decision"] for r in audit].count("clamp") == 1
+
+
+def test_motion_in_a_reset_turn_is_recorded_as_not_forwarded(tmp_path):
+    """THR-8: a reset turn discards its motion inputs; they get no receipt
+    and do not move the rate reference."""
+    stamp = TurnStamp(1, 5, NOW)
+    reset = _turn_event("reset", [3.0, 0.0], 1, stamp)
+    events = [_turn_event("joint_cmd", _near_home(), 1, stamp), reset]
+    node, _ = _node(tmp_path, [])
+    turn = BridgeTurn(stamp)
+    for event in map(node.admit, events):
+        turn.accept(event["id"], event, event["metadata"])
+    ((kind, forwarded),) = _commit(turn, joint_cmd=1, reset=1)
+    assert kind == "reset" and _values(forwarded).tolist() == [3.0, 0.0]
+    _close_turn(node)
+    assert [r["decision"] for r in _rows(tmp_path, RECEIPTS_NAME)] == ["reset", "not_forwarded"]
+    assert not any(r["decision"] in ("pass", "clamp") for r in _rows(tmp_path, AUDIT_NAME))
+
+
+def test_commands_dropped_while_the_arm_settles_do_not_advance_the_limit(tmp_path):
+    """THR-5 / THR-8: for some ticks after a reset the bridge drops what it
+    reads. Those commands are given the home hold, get no receipt, and leave
+    the rate reference at home: the first command the simulator does receive
+    is one legal step from home."""
+    settle = 3
+    away = HOME.copy()
+    away[0] += 2.0
+    node, _ = _node(tmp_path, [], settle_ticks=settle)
+    _values(node.admit(_event("reset", [3.0, 0.0])))
+    _close_turn(node)  # the reset turn itself steps no physics
+    for i in range(settle):
+        out = node.admit(_event("joint_cmd", away, NOW + i + 1))
+        np.testing.assert_array_equal(_values(out), HOME)
+        _close_turn(node)
+    out = node.admit(_event("joint_cmd", away, NOW + settle + 1))
+    one_step, _ = clamp_joint_cmd(away, HOME, LIMITS, False)
+    np.testing.assert_array_equal(_values(out), one_step)
+    receipts = _rows(tmp_path, RECEIPTS_NAME)
+    assert [(r["decision"], r["reason"]) for r in receipts] == [
+        ("reset", "ok"),
+        *[("not_forwarded", "reset_settling")] * settle,
+        ("receipt", "ok"),
+    ]
+    decisions = [r["decision"] for r in _rows(tmp_path, AUDIT_NAME)]
+    assert decisions.count("arrival") == settle + 1 and decisions.count("clamp") == 1
+
+
+class LockstepBridge:
+    """The pinned bridge's lockstep turn handling, reduced to what decides
+    which command reaches the simulator: the real `BridgeTurn`, the real
+    `ResetQuarantine`, and the order `dora_genesis` uses them in (committed
+    events are read, a turn without a reset then ticks, the next turn opens
+    with `sim_turn`)."""
+
+    def __init__(self, node):
+        self.node = node
+        self.quarantine = ResetQuarantine(RESET_SETTLE_TICKS)
+        self.turn_id = 0
+        self.sim_time_ns = NOW
+        self.applied = []  # one entry per tick: the joint target applied, or None when held
+
+    def stamp(self):
+        return TurnStamp(1, self.turn_id, self.sim_time_ns)
+
+    def run_turn(self, inputs, shutdown=False):
+        """`inputs` is a list of (topic, values); returns what the tick applied."""
+        stamp, turn = self.stamp(), BridgeTurn(self.stamp())
+        counts = {}
+        for topic, values in inputs:
+            counts[topic] = counts.get(topic, 0) + 1
+            event = self.node.admit(_turn_event(topic, values, counts[topic], stamp))
+            turn.accept(topic, event, event["metadata"])
+        actions = _commit(turn, **counts)
+        self.turn_id += 1
+        queued, was_reset = None, False
+        for kind, event in actions:
+            values = _values(event)
+            if kind == "reset":
+                self.quarantine.arm()
+                was_reset = True
+            elif kind == "joint_cmd":
+                queued = values
+        if shutdown:
+            return None
+        if not was_reset:
+            held = self.quarantine.held(0)
+            self.quarantine.tick()
+            self.applied.append(None if held else queued)
+            self.sim_time_ns += 10_000_000
+        self.node.send_output("sim_turn", pa.array([self.turn_id], type=pa.uint64()), metadata={})
+        return self.applied[-1] if not was_reset else None
+
+
+def test_the_settle_mirror_matches_the_bridge_quarantine(tmp_path):
+    """THR-5 / THR-8: run beside the bridge's own turn and quarantine logic,
+    over several resets, turns without commands, and a reset in mid-settle,
+    the wrapper says "settling" exactly when the bridge is about to drop
+    what it reads. A receipt is written exactly for the commands the bridge
+    applies, and each applied target is one legal step from the last one
+    applied (home after a reset)."""
+    node, _ = _node(tmp_path, [], settle_ticks=RESET_SETTLE_TICKS)
+    bridge = LockstepBridge(node)
+    away = HOME.copy()
+    away[0] += 2.0
+    reset = ("reset", [3.0, 0.0])
+    plan = (
+        [[reset]]
+        + [[("joint_cmd", away)]] * 5
+        + [[]] * 3  # turns with no command still tick
+        + [[reset]]  # a reset in mid-settle starts the countdown again
+        + [[("joint_cmd", away), ("joint_cmd", away)]] * (RESET_SETTLE_TICKS + 4)
+        + [[("joint_cmd", away), reset]]
+        + [[("joint_cmd", away)]] * (RESET_SETTLE_TICKS + 2)
+    )
+    last_applied, applied_count = HOME, 0
+    for inputs in plan:
+        if any(topic == "reset" for topic, _ in inputs):
+            bridge.run_turn(inputs)
+            last_applied = HOME
+            continue
+        assert node.settling == bridge.quarantine.held(0)
+        target = bridge.run_turn(inputs)
+        if target is None:
+            continue
+        expected, _ = clamp_joint_cmd(away, last_applied, LIMITS, False)
+        np.testing.assert_array_equal(target, expected)
+        last_applied, applied_count = target, applied_count + 1
+    assert applied_count == 4 + 2
+    receipts = _rows(tmp_path, RECEIPTS_NAME)
+    assert sum(r["decision"] == "receipt" for r in receipts) == applied_count
+    settled = [r for r in receipts if r["reason"] == "reset_settling"]
+    assert len(settled) == 5 + RESET_SETTLE_TICKS + RESET_SETTLE_TICKS
+    arrivals = [r["arrival"] for r in _rows(tmp_path, AUDIT_NAME) if r["decision"] == "arrival"]
+    accounted = sorted(r["arrival"] for r in receipts if r["decision"] != "reset")
+    assert accounted == arrivals, "every arrival ends as a receipt or a not_forwarded row"
+
+
+def test_the_last_turn_is_closed_when_the_bridge_stops(tmp_path):
+    """THR-8: the bridge ends its last turn without opening another. An
+    input it never read is still recorded as not forwarded."""
+    stamp = TurnStamp(1, 5, NOW)
+    events = [_turn_event("joint_cmd", _near_home(), 1, stamp)]
+    node, _ = _node(tmp_path, events)
+    assert len(list(node)) == 1
+    assert [(r["decision"], r["arrival"]) for r in _rows(tmp_path, RECEIPTS_NAME)] == [
+        ("not_forwarded", 1)
+    ]
+
+
+def test_a_decision_can_be_joined_to_its_arrival_in_the_audit_file(tmp_path):
+    """THR-8: the arrival number is in the arrival row and in the source of
+    every later audit row for that request."""
+    node, _ = _node(tmp_path, [_event("joint_cmd", _near_home()), _event("gripper_cmd", [0.0])])
+    _drive(node)
+    audit = _rows(tmp_path, AUDIT_NAME)
+    for row in (r for r in audit if r["decision"] == "arrival"):
+        decided = [r for r in audit if r["source"] == row["source"] and r["decision"] == "pass"]
+        assert len(decided) == 1 and row["source"].endswith(f"#{row['arrival']}")
+
+
+def test_no_motion_when_the_gateway_cannot_record_its_receipt(tmp_path):
+    """THR-7 / THR-8: the gateway records the arrival and its decision, then
+    fails to record its own receipt. The bridge is given the hold, the
+    driver side writes no receipt, and every later command holds too."""
+    events = [_event("joint_cmd", _near_home()), _event("joint_cmd", _near_home(), NOW + 1)]
+    node, _ = _node(tmp_path, events, audit=AuditStream(fail_after=2))
+    first, second = _drive(node)
+    np.testing.assert_array_equal(_values(first), HOME)
+    np.testing.assert_array_equal(_values(second), HOME)
+    assert _rows(tmp_path, RECEIPTS_NAME) == []
+
+
+def test_a_profile_without_a_home_pose_is_refused():
+    """THR-8: the bridge does not settle after a reset without a home pose,
+    so the wrapper's record of what was forwarded would be wrong."""
+    with pytest.raises(SystemExit):
+        require_home({"gripper_open_m": 0.04}, "franka")
+    require_home({"home_qpos": [0.0]}, "franka")
+
+
+def test_a_held_joint_command_keeps_the_gripper_where_it_was_put(tmp_path):
+    """THR-7: a joint command carries the finger joints. After the gripper
+    was moved, a refused joint command holds the arm with the fingers at the
+    gripper's committed position, not at the older joint array's."""
+    events = [
+        _event("joint_cmd", _near_home()),
+        _event("gripper_cmd", [1.0], NOW + 1),
+        _event("joint_cmd", np.zeros(3), NOW + 2),
+        _event("gripper_cmd", [np.nan], NOW + 3),
+    ]
+    node, _ = _node(tmp_path, events)
+    out = _drive(node)
+    closed = float(_values(out[1])[0])
+    assert closed > 0.0
+    held = _values(out[2])
+    n_arm = LIMITS.n_arm_dof
+    np.testing.assert_array_equal(held[:n_arm], _near_home()[:n_arm])
+    np.testing.assert_allclose(held[n_arm:], gripper_to_fingers(closed, LIMITS), atol=1e-7)
+    assert not np.array_equal(held[n_arm:], _near_home()[n_arm:])
+    assert _values(out[3]).tolist() == [closed]
+
+
+def test_a_gripper_command_with_extra_values_is_held(tmp_path):
+    """THR-7: a gripper request is exactly one value. One with more is
+    malformed: nothing is signed, the gripper holds, and the reason is on
+    record."""
+    node, _ = _node(tmp_path, [_event("gripper_cmd", [0.5, 0.5, 0.5])])
+    (out,) = _drive(node)
+    assert _values(out).tolist() == [0.0]
+    decided = [r for r in _rows(tmp_path, AUDIT_NAME) if r["decision"] != "arrival"]
+    assert [(r["decision"], r["reason"]) for r in decided] == [("hold", "malformed_request")]
+    assert _rows(tmp_path, RECEIPTS_NAME) == []
 
 
 def test_the_bridge_refuses_to_start_without_a_place_for_its_records():

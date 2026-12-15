@@ -11,6 +11,7 @@ import json
 import numpy as np
 import pytest
 
+from aisle.harness.actuation_gateway import AuditStream
 from aisle.harness.gateway_wire import (
     DriverVerifier,
     FileAuditStream,
@@ -36,7 +37,7 @@ ROUNDING = 1e-6
 def _pair(tmp_path, capability=None):
     capability = capability or mint_capability("env-test", key=b"k" * 32)
     gateway = LiveGateway(capability, LIMITS, FileAuditStream(tmp_path / "audit.jsonl"))
-    driver = DriverVerifier(capability, home=HOME)
+    driver = DriverVerifier(capability, LIMITS)
     return gateway, driver
 
 
@@ -87,8 +88,14 @@ def test_before_any_authenticated_command_the_hold_is_home(tmp_path):
     ("mutate", "reason"),
     [
         (lambda c: {**c, "mac": "0" * 64}, "bad_signature"),
-        (lambda c: {**c, "joints": [0.0] * len(c["joints"])}, "bad_signature"),
+        (lambda c: {**c, "command": {**c["command"], "mac": "0" * 64}}, "bad_signature"),
+        (
+            lambda c: {**c, "command": {**c["command"], "joints": [0.0] * 9}},
+            "bad_signature",
+        ),
+        (lambda c: {**c, "channel": "gripper_cmd"}, "bad_signature"),
         (lambda c: {k: v for k, v in c.items() if k != "mac"}, "unauthenticated"),
+        (lambda c: c["command"], "unauthenticated"),
     ],
 )
 def test_a_tampered_envelope_is_rejected(tmp_path, mutate, reason):
@@ -138,10 +145,10 @@ def test_another_environment_or_epoch_does_not_authenticate(tmp_path):
     capability = mint_capability("env-a", key=b"k" * 32)
     gateway, _ = _pair(tmp_path, capability)
     _, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
-    other_env = DriverVerifier({**capability, "environment_id": "env-b"}, home=HOME)
+    other_env = DriverVerifier({**capability, "environment_id": "env-b"}, LIMITS)
     _, row = other_env.admit("joint_cmd", command.values, command.envelope, NOW)
     assert row["reason"] == "wrong_environment"
-    later_epoch = DriverVerifier({**capability, "epoch": capability["epoch"] + 1}, home=HOME)
+    later_epoch = DriverVerifier({**capability, "epoch": capability["epoch"] + 1}, LIMITS)
     _, row = later_epoch.admit("joint_cmd", command.values, command.envelope, NOW)
     assert row["reason"] == "stale_or_replayed_epoch"
 
@@ -201,7 +208,8 @@ def test_every_decision_is_on_disk_before_the_command_leaves(tmp_path):
     assert mine and mine[0]["decision"] == "pass"
     assert mine[0]["environment_id"] == "env-test"
     assert mine[0]["pre_hash"].startswith("sha256:") and mine[0]["post_hash"].startswith("sha256:")
-    assert json.loads(command.envelope)["correlation_id"] == result["correlation_id"]
+    sealed = json.loads(command.envelope)
+    assert sealed["command"]["correlation_id"] == result["correlation_id"]
     assert [r["seq"] for r in rows] == list(range(len(rows)))
 
 
@@ -257,3 +265,80 @@ def test_two_mints_differ():
     """THR-4: every environment gets a fresh key and nonce."""
     a, b = mint_capability("env"), mint_capability("env")
     assert a["key_hex"] != b["key_hex"] and a["nonce"] != b["nonce"]
+
+
+def test_a_command_is_admitted_only_on_the_channel_it_was_signed_for(tmp_path):
+    """THR-6: the gateway's command carries both the joint array and the
+    gripper value. The signature names the channel, so a joint authorisation
+    cannot be presented as a gripper command, even with the matching value."""
+    gateway, driver = _pair(tmp_path)
+    _, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
+    sealed = json.loads(command.envelope)
+    assert sealed["channel"] == "joint_cmd"
+    as_gripper = np.array([sealed["command"]["gripper"]], dtype=np.float32)
+    applied, row = driver.admit("gripper_cmd", as_gripper, command.envelope, NOW)
+    assert (row["decision"], row["reason"]) == ("driver_rejected", "wrong_channel")
+    assert applied.tolist() == [0.0]
+    _, row = driver.admit("joint_cmd", command.values, command.envelope, NOW)
+    assert row["decision"] == "receipt", "a rejected presentation must not consume the command"
+
+
+def test_a_failed_gateway_receipt_write_withholds_that_command(tmp_path):
+    """THR-7 / THR-8: the gateway writes its decision, then its receipt. When
+    the decision is recorded and the receipt is not, the command in hand is
+    not released, and neither is any later one."""
+    capability = mint_capability("env-test", key=b"k" * 32)
+    gateway = LiveGateway(capability, LIMITS, AuditStream(fail_after=1))
+    result, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
+    assert command is None
+    assert (result["decision"], result["reason"]) == ("stop", "audit_sink_failure")
+    result, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
+    assert command is None and result["reason"] == "controller_teardown"
+
+
+@pytest.mark.parametrize("values", [[0.5, 0.5], [0.2, 0.9, 0.1], []], ids=["two", "three", "none"])
+def test_a_gripper_request_must_be_exactly_one_value(tmp_path, values):
+    """THR-7: the delegated validator reads element zero only, so the gateway
+    checks the length itself; anything but one value is held and signs
+    nothing."""
+    gateway, _ = _pair(tmp_path)
+    result, command = gateway.submit(
+        "gripper_cmd", np.asarray(values, dtype=np.float32), sim_time_ns=NOW, now_ns=NOW
+    )
+    assert command is None and result["decision"] == "hold"
+    assert gateway.reference()[1] == 0.0
+
+
+def test_the_driver_side_holds_one_target_for_joints_and_gripper(tmp_path):
+    """THR-7: an admitted gripper command moves the finger joints of the
+    committed target, and an admitted joint command moves the gripper value,
+    so a hold on either channel never restores an obsolete position."""
+    gateway, driver = _pair(tmp_path)
+    n_arm = LIMITS.n_arm_dof
+    _, grip = gateway.submit("gripper_cmd", np.array([1.0]), sim_time_ns=NOW, now_ns=NOW)
+    driver.admit("gripper_cmd", grip.values, grip.envelope, NOW)
+    closed = float(grip.values[0])
+    held = driver.hold("joint_cmd")
+    np.testing.assert_allclose(held[n_arm:], gripper_to_fingers(closed, LIMITS), atol=1e-7)
+    np.testing.assert_array_equal(held[:n_arm], HOME[:n_arm])
+    reopened = held.copy()
+    reopened[n_arm:] = gripper_to_fingers(0.0, LIMITS)
+    _, joint = gateway.submit("joint_cmd", reopened, sim_time_ns=NOW, now_ns=NOW)
+    driver.admit("joint_cmd", joint.values, joint.envelope, NOW)
+    expected = fingers_to_gripper(joint.values, LIMITS)
+    np.testing.assert_allclose(driver.hold("gripper_cmd"), [expected], atol=1e-7)
+    assert expected < closed
+
+
+def test_the_file_audit_keeps_its_history_on_disk_only(tmp_path):
+    """THR-8: the file is the record. The sink holds no rows in memory, so a
+    long session does not grow, and it still numbers rows and refuses a
+    stamp that goes backwards."""
+    audit = FileAuditStream(tmp_path / "audit.jsonl")
+    for i in range(50):
+        assert audit.write({"monotonic_ns": NOW + i, "decision": "pass"})
+    assert audit.rows == []
+    assert not audit.write({"monotonic_ns": NOW, "decision": "pass"})
+    assert not audit.write({"monotonic_ns": NOW + 60, "value": float("nan")})
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert [r["seq"] for r in rows] == list(range(50))

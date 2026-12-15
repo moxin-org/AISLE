@@ -46,9 +46,14 @@ def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
     audit = _rows(tmp_path / "actuation-audit.jsonl")
     receipts = _rows(tmp_path / "actuation-receipts.jsonl")
     decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")}
-    admitted = [r for r in receipts if r["decision"] != "reset"]
-    assert admitted and all(r["decision"] == "receipt" for r in admitted), admitted[:5]
+    kinds = {r["decision"] for r in receipts}
+    assert kinds <= {"receipt", "reset", "not_forwarded"}, kinds
+    admitted = [r for r in receipts if r["decision"] == "receipt"]
+    assert admitted
     assert {r["correlation_id"] for r in admitted} == decided
+    arrived = sorted(r["arrival"] for r in audit if r["decision"] == "arrival")
+    closed = sorted(r["arrival"] for r in receipts if r["decision"] != "reset")
+    assert closed == arrived, "every arrival ends as a receipt or a not_forwarded row"
     assert not [r for r in audit if r["decision"] in ("refuse", "hold", "stop")]
 
     resets = [r["monotonic_ns"] for r in receipts if r["decision"] == "reset"]
