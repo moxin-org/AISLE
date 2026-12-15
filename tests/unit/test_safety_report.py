@@ -264,6 +264,8 @@ def test_an_arrival_with_no_recorded_outcome_fails_the_report(tmp_path):
     lost = _report(tmp_path / "a", [*audit, _arrival(5)], receipts, [_ok()])
     assert _problem(lost, "arrived with no recorded outcome")
     assert lost["gateway"]["arrivals_without_outcome"] == 1
+    twice = _report(tmp_path / "c", [*audit, _arrival(4)], receipts, [_ok()])
+    assert _problem(twice, "missing or repeated")
     old = [r for r in audit if r["decision"] != "arrival"]
     assert _problem(_report(tmp_path / "b", old, receipts, [_ok()]), "no arrival row")
 

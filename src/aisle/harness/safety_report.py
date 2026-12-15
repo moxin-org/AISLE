@@ -185,7 +185,10 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
             reasons[str(row.get("reason"))] += 1
             if decision == "stop" or row.get("reason") in SESSION_ENDING:
                 counts["stops"] += 1
-    arrived = {r.get("arrival") for r in audit if r.get("decision") == "arrival"}
+    arrivals = [r.get("arrival") for r in audit if r.get("decision") == "arrival"]
+    arrived = set(arrivals)
+    if len(arrived) != len(arrivals) or not all(isinstance(a, int) for a in arrivals):
+        problems.append(f"{AUDIT_NAME} arrival numbers are missing or repeated")
     closed = {r.get("arrival") for r in receipts if r.get("decision") != "reset"}
     for row in audit:
         tagged = ARRIVAL_IN_SOURCE.search(str(row.get("source", "")))

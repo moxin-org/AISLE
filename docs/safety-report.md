@@ -29,8 +29,16 @@ as evidence kinds and never labels a session measured.
 - **Guard violations**, by reason. The guard sits upstream of the gateway,
   so what it limits never reaches the gateway. Counted per joint and limit.
 - **Gateway commands limited**: applied in a safe form. Clamps of one
-  float32 rounding error and clamps within 0.5 s after a recorded reset
-  (usually a stale command from the previous episode) are listed separately.
+  float32 rounding error and clamps within 0.5 s after a recorded reset are
+  listed separately. The clamps after a reset are the gateway catching up:
+  the bridge drops commands while the arm settles, the guard upstream does
+  not see that, and the first command that reaches the simulator is several
+  legal steps from home (`docs/actuation-gateway-live.md`).
+- **Requests arrived and not forwarded**: every request is recorded when it
+  arrives. One the bridge dropped while settling, or never read because a
+  newer command or a reset took its turn, is counted by reason. It was
+  neither applied nor withheld by the gateway. An arrival with no recorded
+  outcome fails the report.
 - **Gateway commands withheld**: refused, held or stopped, with reasons. The
   arm held position.
 - **Episodes**: total, success, failure classes, wrong-object deliveries.
@@ -87,11 +95,19 @@ Result:
 |---|---|
 | Episodes | 2 of 2 success, 0 wrong-object |
 | Guard violations | 0 |
-| Gateway commands | 4,110 requested, 4,107 passed unchanged |
-| Gateway limited | 0 in episode, 3 after reset |
+| Requests arrived | 4,110, all with a recorded outcome |
+| Not forwarded by the bridge | 26 while settling, 2 never read |
+| Gateway decisions | 4,082: 4,058 passed unchanged, 24 limited |
+| Gateway limited | 0 in episode, 24 after reset |
 | Gateway withheld | 0 |
 | Receipts without a decision | 0 |
 | Tokens | 7,200 output, 472 input, over two model calls |
+
+The run was repeated on 2026-12-14 after the review fixes to the gated
+bridge (#684), with the same model reply and no new model call; the table
+is from that second run. The first run, on the earlier bridge, reported
+4,107 passed and 3 limited after reset, because that bridge advanced its
+rate reference on commands the simulator never received.
 
 Deviations, for the record:
 
