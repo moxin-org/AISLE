@@ -16,21 +16,19 @@ fn sha(path: &Path) -> String {
 fn same_verdict(mut actual: Value, mut expected: Value) {
     // JSON decimal parsing can differ by one f64 ULP. This tolerance is far
     // below a sensor/physics unit; booleans and counts must match exactly.
-    let a = actual
-        .as_object_mut()
-        .unwrap()
-        .remove("max_lift_m")
-        .unwrap()
-        .as_f64()
-        .unwrap();
-    let b = expected
-        .as_object_mut()
-        .unwrap()
-        .remove("max_lift_m")
-        .unwrap()
-        .as_f64()
-        .unwrap();
-    assert!((a - b).abs() < 1e-12);
+    for key in ["max_lift_m", "peak_tilt_deg"] {
+        let a = actual.as_object_mut().unwrap().remove(key);
+        let b = expected.as_object_mut().unwrap().remove(key);
+        if let (Some(a), Some(b)) = (a.and_then(|v| v.as_f64()), b.and_then(|v| v.as_f64())) {
+            assert!((a - b).abs() < 1e-12, "{key}: {a} != {b}");
+        }
+    }
+    // Retained episodes recorded before tilt judging lack peak_tilt_stamp/upright.
+    for key in ["peak_tilt_stamp", "upright"] {
+        if expected.get(key).is_none() {
+            actual.as_object_mut().unwrap().remove(key);
+        }
+    }
     assert_eq!(actual, expected);
 }
 
@@ -72,6 +70,7 @@ fn physical_episode_has_complete_guarded_evidence() {
     let recomputed = serde_json::to_value(judge.result()).unwrap();
     same_verdict(recomputed.clone(), result["verdict"].clone());
     assert_eq!(recomputed["furniture_contacts"], 0);
+    assert_eq!(recomputed["upright"], true);
     let guard: Vec<Value> = fs::read_to_string(root.join("guard.jsonl"))
         .unwrap()
         .lines()

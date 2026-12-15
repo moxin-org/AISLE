@@ -16,6 +16,7 @@ fn rest(i: u64) -> Sample {
         stamp: i * TICK,
         base: [0., 0.],
         yaw: 0.,
+        tilt_deg: 0.,
         cube: [0.6, 0., 0.2],
         finger_contact: false,
         robot_contact: false,
@@ -254,6 +255,9 @@ fn verdict(navigation: bool, placed: bool, furniture_contacts: u64) -> Verdict {
         placed,
         furniture_contacts,
         max_lift_m: 0.,
+        peak_tilt_deg: 0.,
+        peak_tilt_stamp: Some(0),
+        upright: true,
         samples: 1,
     }
 }
@@ -365,4 +369,83 @@ fn feed_rejects_changed_retries_gaps_and_clock_mismatch() {
     let mut f = observed();
     f.offer(1, TICK, Input::Truth(&ROW)).unwrap();
     assert!(f.offer(1, 2 * TICK, Input::State(&state(0.))).is_err());
+}
+
+/// TC-8: base tilt angle comes from the state's XYZW base quaternion.
+#[test]
+fn base_tilt_from_state() {
+    let mut state = vec![0.; 24];
+    state[6] = 1.;
+    assert!(oracle::base_tilt_deg(&state).unwrap().abs() < 1e-9);
+    // Pure yaw must produce zero tilt.
+    let yaw = 1.2_f64;
+    state[5] = (yaw / 2.).sin();
+    state[6] = (yaw / 2.).cos();
+    assert!(oracle::base_tilt_deg(&state).unwrap().abs() < 1e-9);
+    // Pure pitch of 7.5 degrees around Y.
+    let pitch = 7.5_f64.to_radians();
+    state[3] = 0.;
+    state[4] = (pitch / 2.).sin();
+    state[5] = 0.;
+    state[6] = (pitch / 2.).cos();
+    assert!((oracle::base_tilt_deg(&state).unwrap() - 7.5).abs() < 1e-6);
+    assert!(oracle::sample_with_tilt(7, &ROW, 0., -0.1).is_err());
+    assert!(oracle::sample_with_tilt(7, &ROW, 0., f64::NAN).is_err());
+}
+
+/// TC-8, CON-4: a transient mid-episode chassis tip >= 5 deg fails upright even if the final frame recovers.
+#[test]
+fn judge_latches_trajectory_wide_peak_tilt() {
+    let mut j = judge();
+    j.observe(rest(0)).unwrap();
+    j.observe(Sample {
+        tilt_deg: 6.4,
+        ..rest(1)
+    })
+    .unwrap();
+    j.observe(Sample {
+        tilt_deg: 0.2,
+        ..rest(2)
+    })
+    .unwrap();
+    let v = j.result();
+    assert!(!v.upright);
+    assert!((v.peak_tilt_deg - 6.4).abs() < 1e-9);
+    assert_eq!(v.peak_tilt_stamp, Some(TICK));
+    assert!(!oracle::success("inspect", true, &v));
+    assert!(!oracle::success("navigate", true, &v));
+    assert!(!oracle::success("pickup", true, &v));
+
+    // Negative or non-finite tilt is rejected.
+    assert!(
+        j.observe(Sample {
+            tilt_deg: -0.5,
+            ..rest(3)
+        })
+        .is_err()
+    );
+
+    // Feed pairs base tilt from state quaternion into judged Verdict.
+    let mut f = Feed::new([0., 0.], DROP);
+    let mut tilted = vec![0.; 24];
+    let angle = 6.0_f64.to_radians();
+    tilted[3] = (angle / 2.).sin();
+    tilted[6] = (angle / 2.).cos();
+    f.offer(0, 0, Input::Truth(&ROW)).unwrap();
+    f.offer(0, 0, Input::State(&tilted)).unwrap();
+    let fv = f.verdict().unwrap();
+    assert!(!fv.upright);
+    assert!((fv.peak_tilt_deg - 6.0).abs() < 1e-6);
+    assert_eq!(fv.peak_tilt_stamp, Some(0));
+}
+
+/// TC-8: success requires upright base across all tasks.
+#[test]
+fn task_success_rejects_tipped_verdict() {
+    let mut v = verdict(true, true, 0);
+    v.upright = false;
+    v.peak_tilt_deg = 5.1;
+    assert!(!oracle::success("pickup", true, &v));
+    assert!(!oracle::success("navigate", true, &v));
+    assert!(!oracle::success("inspect", true, &v));
 }
