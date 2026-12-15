@@ -22,6 +22,13 @@ rounding error is transport noise, and a clamp just after a recorded reset
 is usually a stale command from the previous episode; both are listed
 separately and neither is hidden.
 
+Commands the bridge drops while the arm settles after a reset are checked by
+the gateway and not released; they are counted apart from the decisions on
+applied commands. The guard has already counted those commands, so the first
+target the simulator receives after the settle can be several rate
+allowances from home. Each such step is listed with its size. One inside an
+episode fails the report.
+
 The consistency check compares two files written by one process. It
 detects damaged or mixed records. It cannot detect a command that went
 around the gateway, because such a command leaves no receipt.
@@ -188,12 +195,28 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         if r.get("decision") == "reset"
     ]
     released = {_command(r): r for r in audit if r.get("decision") == "released"}
+    settling = {_command(r) for r in audit if r.get("decision") == "unforwarded"}
+    dropped = {
+        (r.get("launch"), r.get("arrival"))
+        for r in receipts
+        if r.get("decision") == "not_forwarded" and r.get("reason") == "reset_settling"
+    }
     counts: Counter = Counter()
     reasons: Counter = Counter()
     decided: set = set()
     for row in audit:
         decision, key = row.get("decision"), _command(row)
-        if decision == "pass":
+        tag = ARRIVAL_IN_SOURCE.search(str(row.get("source", "")))
+        ending = decision == "stop" or row.get("reason") in SESSION_ENDING
+        if (decision in ("pass", "clamp") and key in settling) or (
+            decision in WITHHELD
+            and not ending
+            and tag
+            and (row.get("launch"), int(tag.group(1))) in dropped
+        ):
+            # the bridge dropped this command whatever the gateway decided
+            counts["checked_while_settling"] += 1
+        elif decision == "pass":
             counts["passed_unchanged"] += 1
             decided.add(key)
         elif decision == "clamp":
@@ -257,6 +280,13 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         problems.append(f"{len(unreceipted)} gateway decision(s) without a receipt")
     if rejected:
         problems.append(f"the driver side rejected {len(rejected)} signed command(s)")
+    steps = [r for r in receipts if r.get("decision") == "step_over_allowance"]
+    step_reasons = Counter(str(r.get("reason")) for r in steps)
+    elsewhere = len(steps) - step_reasons.get("after_reset", 0)
+    if elsewhere:
+        problems.append(
+            f"{elsewhere} applied step(s) of more than one rate allowance outside a reset"
+        )
     if counts["stops"]:
         problems.append("the gateway stopped the session (teardown or audit failure)")
     if not decided and not counts["withheld"]:
@@ -270,6 +300,12 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         "decided": sum(counts[k] for k in keys),
         **{k: counts[k] for k in keys},
         "withheld_reasons": dict(sorted(reasons.items())),
+        "checked_while_settling": counts["checked_while_settling"],
+        "steps_over_allowance": dict(sorted(step_reasons.items())),
+        "largest_step_allowances": max(
+            (r["allowances"] for r in steps if isinstance(r.get("allowances"), (int, float))),
+            default=None,
+        ),
         "driver_rejected": len(rejected),
         "applied": len(applied),
         "receipts_without_decision": len(unchecked),
@@ -320,6 +356,8 @@ def build_report(session: Session, evidence_kind: str) -> dict:
         "a command that went around the gateway leaves no receipt and is not detected here",
         "the guard and the gateway share clamp logic; an error in it is not detected here",
         "guard violations are per joint and limit, gateway counts per command: do not add them",
+        "after a reset the bridge drops commands the guard has counted: the first applied "
+        "step can exceed one rate allowance (steps_over_allowance)",
     ]
     gateway = None
     if session.audit is not None and session.receipts is not None:

@@ -137,6 +137,9 @@ def test_a_clean_session_reports_no_intervention(tmp_path):
         "limited_after_reset": 0,
         "withheld": 0,
         "withheld_reasons": {},
+        "checked_while_settling": 0,
+        "steps_over_allowance": {},
+        "largest_step_allowances": None,
         "driver_rejected": 0,
         "applied": 4,
         "receipts_without_decision": 0,
@@ -482,3 +485,61 @@ def test_a_receipt_must_carry_the_hash_the_gateway_recorded(tmp_path):
     assert _problem(differs, "payload hash") and differs["gateway"]["payload_hash_mismatches"] == 1
     receipts[-1] = {k: v for k, v in receipts[-1].items() if k != "payload_hash"}
     assert _problem(_report(tmp_path / "b", audit, receipts, [_ok()]), "payload hash")
+
+
+def test_commands_checked_while_the_arm_settles_are_counted_apart(tmp_path):
+    """THR-8: a command the bridge drops after a reset is checked by the
+    gateway and not released. It is not an applied decision, needs no
+    receipt, and is counted on its own line."""
+    audit, receipts = _clean(2)
+    audit += [_arrival(3), _decision(3), _decision(3, "receipt"), _decision(3, "unforwarded")]
+    receipts.append(_not_forwarded(3, "reset_settling"))
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert report["ok"], report["problems"]
+    assert report["gateway"]["checked_while_settling"] == 1
+    assert report["gateway"]["passed_unchanged"] == 2 and report["gateway"]["applied"] == 2
+
+
+def _step(reason, allowances):
+    return {
+        "monotonic_ns": 50_000_000,
+        "channel": None,
+        "decision": "step_over_allowance",
+        "reason": reason,
+        "allowances": allowances,
+    }
+
+
+def test_a_large_first_step_after_a_reset_is_listed_with_its_size(tmp_path):
+    """THR-8: the first target applied after a reset can be several rate
+    allowances from home, because the bridge dropped commands the guard had
+    counted. The report lists it; it does not fail the session."""
+    audit, receipts = _clean()
+    report = _report(tmp_path, audit, [*receipts, _step("after_reset", 12.4)], [_ok()])
+    assert report["ok"], report["problems"]
+    assert report["gateway"]["steps_over_allowance"] == {"after_reset": 1}
+    assert report["gateway"]["largest_step_allowances"] == 12.4
+
+
+@pytest.mark.parametrize("reason", ["in_episode", "something_else", None])
+def test_a_large_step_inside_an_episode_fails_the_report(tmp_path, reason):
+    """THR-5 / THR-8: inside an episode every applied step is within one
+    rate allowance. A larger one, or one whose reason is not the reset,
+    means the limit was not kept, and the session is not reported ok."""
+    audit, receipts = _clean()
+    report = _report(tmp_path, audit, [*receipts, _step(reason, 2.0)], [_ok()])
+    assert not report["ok"]
+    assert any("more than one rate allowance" in p for p in report["problems"])
+
+
+def test_a_command_refused_while_the_arm_settles_is_not_an_intervention(tmp_path):
+    """THR-8: the bridge drops what it reads while the arm settles. A stale
+    command the gateway held there was dropped whatever it decided: it has
+    one outcome, not forwarded, and is not counted as withheld."""
+    audit, receipts = _clean(2)
+    audit += [_arrival(3), _decision(3, "hold", reason="stale_stamp")]
+    receipts.append(_not_forwarded(3, "reset_settling"))
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert report["ok"], report["problems"]
+    assert report["gateway"]["withheld"] == 0 and report["interventions"]["gateway_withheld"] == 0
+    assert report["gateway"]["checked_while_settling"] == 1

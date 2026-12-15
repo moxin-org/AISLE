@@ -30,10 +30,17 @@ as evidence kinds and never labels a session measured.
   so what it limits never reaches the gateway. Counted per joint and limit.
 - **Gateway commands limited**: applied in a safe form. Clamps of one
   float32 rounding error and clamps within 0.5 s after a recorded reset are
-  listed separately. The clamps after a reset are the gateway catching up:
-  the bridge drops commands while the arm settles, the guard upstream does
-  not see that, and the first command that reaches the simulator is several
-  legal steps from home (`docs/actuation-gateway-live.md`).
+  listed separately.
+- **Checked while settling**: commands the bridge dropped while the arm
+  settled after a reset. The gateway checks them, because the guard has
+  counted them, and releases nothing. They are not among the decisions on
+  applied commands.
+- **Steps over one allowance**: turns whose applied target is more than one
+  rate allowance from the previous turn's, by reason, with the largest size
+  in allowances. The first step after a reset can be one, in the gated and
+  in the ungated graph: the bridge dropped commands the guard had counted
+  (`docs/actuation-gateway-live.md`). One inside an episode fails the
+  report.
 - **Requests arrived and not forwarded**: every request is recorded when it
   arrives. One the bridge dropped while settling, read on the turn that
   shut it down, or never read because a newer command or a reset took its
@@ -61,8 +68,9 @@ runs in one file); no reset row; two environments in one launch; a receipt
 whose payload hash is missing or differs from the gateway's; a receipt
 without a gateway decision or a decision without a receipt; a doubled
 receipt; a clamp with no recorded size; a signed command the driver side
-rejected; a gateway stop; more than one dataflow log directory; a guard
-violation line that cannot be read; a stream with no usage event.
+rejected; a gateway stop; an applied step of more than one rate allowance
+inside an episode; more than one dataflow log directory; a guard violation
+line that cannot be read; a stream with no usage event.
 
 A relaunched run is read launch by launch in the gateway's two files, but it
 also leaves a second dataflow log directory, so its report is not ok and the

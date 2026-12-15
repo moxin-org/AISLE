@@ -25,11 +25,21 @@ fingers. `LiveGateway` therefore limits every command of a turn against the
 target of the previous step and commits the combined target when the turn
 ends (`end_turn`).
 
-Paired fingers move together. The bridge applies a gripper value to every
-finger joint, so no gripper value leaves two differently placed fingers
-where they are. A joint command that would place the fingers of a pair
-differently is held as malformed, which keeps every hold an exact repeat of
-the committed target.
+Fingers that stand apart. A joint command may place the fingers of one
+gripper differently. The bridge applies a gripper value to every finger
+joint, so no gripper value describes such a target, and none holds it
+still. While the last step's target has its fingers apart (`folding`), the
+turn's requests therefore leave as ONE joint command (`submit_folded`): each
+finger is limited on its own with the guard's gripper clamp, and a refused
+gripper request leaves every finger exactly where it stood.
+
+Commands the bridge drops after a reset. `budget-guard` cannot see that the
+bridge drops what it reads while the arm settles, and advances its rate
+reference on every command it sends. The gateway checks those commands the
+same way without releasing them (`submit(forward=False)`), so the two
+references agree when the settle ends and a guard-safe stream is passed
+unchanged. The first target the simulator then receives can be several
+allowances from home; `step_ratio` puts that on record.
 
 Whether a participant can reach the process that holds the capability is a
 question of operating-system confinement (residual path RES-1, #353);
@@ -48,7 +58,12 @@ from typing import Any
 import numpy as np
 
 from aisle.harness.actuation_gateway import ActuationGateway, AuditStream, canonical, sha256
-from aisle.nodes.budget_guard import GuardLimits, fingers_to_gripper, gripper_to_fingers
+from aisle.nodes.budget_guard import (
+    GuardLimits,
+    clamp_gripper_cmd,
+    fingers_to_gripper,
+    gripper_to_fingers,
+)
 
 MIN_KEY_BYTES = 32
 CHANNELS = ("joint_cmd", "gripper_cmd")
@@ -62,20 +77,45 @@ def payload_hash(channel: str, values: Any) -> str:
     return sha256({"channel": channel, "payload": payload})
 
 
+def finger_scalars(joints: Any, limits: GuardLimits) -> np.ndarray:
+    """Where each finger joint stands on the gripper scale (0 open, 1 closed)."""
+    q = np.asarray(joints, dtype=np.float32).reshape(-1)[limits.n_arm_dof :]
+    open_pos = limits.q_max_arr[limits.n_arm_dof :]
+    return (open_pos - q) / (open_pos - limits.q_min_arr[limits.n_arm_dof :])
+
+
 def fingers_differ(joints: Any, limits: GuardLimits) -> bool:
-    """Whether a full-length joint command places paired fingers apart."""
+    """Whether a full-length joint target has the fingers of a pair apart."""
     q = np.asarray(joints, dtype=np.float32).reshape(-1)
     if q.shape[0] != len(limits.q_min) or q.shape[0] - limits.n_arm_dof < 2:
         return False
-    open_pos = limits.q_max_arr[limits.n_arm_dof :]
-    closed_pos = limits.q_min_arr[limits.n_arm_dof :]
-    spread = np.ptp((open_pos - q[limits.n_arm_dof :]) / (open_pos - closed_pos))
+    spread = np.ptp(finger_scalars(q, limits))
     return not spread <= FINGER_TOLERANCE  # a non-finite finger counts as apart
 
 
+def with_fingers_at(joints: np.ndarray, gripper: float, limits: GuardLimits) -> np.ndarray:
+    """`joints` with every finger at one gripper value, as the bridge puts
+    them when it applies a gripper command."""
+    out = np.array(joints, dtype=np.float32)
+    out[limits.n_arm_dof :] = gripper_to_fingers(gripper, limits)
+    return out
+
+
+def step_ratio(before: Any, after: Any, limits: GuardLimits) -> float:
+    """The largest move between two targets, counted in rate allowances of
+    one step. A finger may move by the gripper channel's allowance, which is
+    the larger of its two."""
+    n = limits.n_arm_dof
+    allowance = limits.max_step_arr.astype(np.float64)
+    reach = np.abs(limits.q_max_arr[n:] - limits.q_min_arr[n:]).astype(np.float64)
+    allowance[n:] = np.maximum(allowance[n:], reach * limits.gripper_rate_max * limits.gripper_dt_s)
+    moved = np.abs(np.asarray(after, dtype=np.float64) - np.asarray(before, dtype=np.float64))
+    return float(np.max(moved / allowance))
+
+
 def require_paired_fingers(limits: GuardLimits) -> None:
-    """The finger joints of one gripper must share limits and home, or two
-    equal requests could be limited to different positions."""
+    """The finger joints of one gripper must share limits and home, or one
+    gripper value would be limited to different positions for each."""
     n = limits.n_arm_dof
     for name in ("q_min", "q_max", "qdot_max", "fallback_qpos"):
         if len(set(getattr(limits, name)[n:])) > 1:
@@ -170,6 +210,9 @@ class SignedCommand:
 
     values: np.ndarray
     envelope: str
+    # (channel the request arrived on, its correlation id), one per request
+    # this command carries: two when a joint and a gripper request are folded
+    parts: tuple[tuple[str, str], ...] = ()
 
 
 class LiveGateway:
@@ -216,22 +259,32 @@ class LiveGateway:
         rate reference."""
         self._turn = target
 
-    def submit(
+    @property
+    def folding(self) -> bool:
+        """The last step left the fingers apart: no gripper value describes
+        that target, so this turn's requests leave as one joint command."""
+        return fingers_differ(self._base[0], self.limits)
+
+    def pair(self, gripper: float) -> None:
+        """The bridge was given a gripper hold and puts every finger at that
+        one value: fingers this turn's joint command set apart are a pair
+        again, and the reference says so."""
+        if fingers_differ(self._turn[0], self.limits):
+            self._turn = (with_fingers_at(self._turn[0], gripper, self.limits), gripper)
+
+    def _ask(
         self,
         channel: str,
         values: Any,
-        *,
         sim_time_ns: Any,
         now_ns: int,
-        source: str = "dataflow",
-    ) -> tuple[dict, SignedCommand | None]:
-        """One request in, at most one signed command out. A refused, held or
-        stopped request yields no command (THR-7).
-
-        `clamp_delta` is the largest change the gateway made to the request.
-        The guard sends the gripper value as float32 and rate-limits it in
-        float64, so re-clamping its own output can move it by a rounding
-        error; the delta lets a reader tell that from a real clamp."""
+        source: str,
+        *,
+        last_gripper: float | None = None,
+    ) -> tuple[dict, dict | None, list | None]:
+        """Validation and clamp by the unchanged gateway, against the target
+        of the previous step. Returns its result, the command it signed (or
+        None) and the request as a list."""
         try:
             data = np.asarray(values, dtype=np.float32).reshape(-1).tolist()
         except (TypeError, ValueError):
@@ -241,18 +294,51 @@ class LiveGateway:
             # the delegated validator reads element zero only: a gripper
             # request is one value or it is malformed (THR-7)
             request = {**request, "data": None, "rejected_length": len(data)}
-        elif channel == "joint_cmd" and data is not None and fingers_differ(data, self.limits):
-            request = {**request, "data": None, "rejected": "fingers_differ"}
-        # every command of a turn is limited against the previous step's target
-        self.gateway.last_safe, self.gateway.last_gripper = self._base[0].copy(), self._base[1]
+        self.gateway.last_safe = self._base[0].copy()
+        self.gateway.last_gripper = self._base[1] if last_gripper is None else last_gripper
         result = self.gateway.request(request, now_ns=now_ns, source=source)
         command = self._outbox.take()
-        if command is None:
-            return result, None
-        if self.gateway.teardown:
+        if command is not None and self.gateway.teardown:
             # THR-7 / THR-8: the gateway could not record its own receipt for
             # this command, so this command is not released either
-            return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None
+            return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None, data
+        return result, command, data
+
+    def _note(self, result: dict, now_ns: int, source: str, decision: str, **row: Any) -> bool:
+        return self.gateway._audit(
+            {
+                "monotonic_ns": now_ns,
+                "correlation_id": result["correlation_id"],
+                "source": source,
+                "decision": decision,
+                **row,
+            }
+        )
+
+    def submit(
+        self,
+        channel: str,
+        values: Any,
+        *,
+        sim_time_ns: Any,
+        now_ns: int,
+        source: str = "dataflow",
+        forward: bool = True,
+    ) -> tuple[dict, SignedCommand | None]:
+        """One request in, at most one signed command out. A refused, held or
+        stopped request yields no command (THR-7).
+
+        `forward=False` is for a command the bridge reads and drops while
+        the arm settles after a reset: it is checked and moves the rate
+        reference, as it does in `budget-guard`, and nothing is released.
+
+        `clamp_delta` is the largest change the gateway made to the request.
+        The guard sends the gripper value as float32 and rate-limits it in
+        float64, so re-clamping its own output can move it by a rounding
+        error; the delta lets a reader tell that from a real clamp."""
+        result, command, data = self._ask(channel, values, sim_time_ns, now_ns, source)
+        if command is None:
+            return result, None
         if channel == "joint_cmd":
             signed = payload = np.asarray(command["joints"], dtype=np.float32)
             # the fingers are the gripper: one target carries both
@@ -260,32 +346,106 @@ class LiveGateway:
         else:
             signed = np.array([command["gripper"]])
             payload = signed.astype(np.float32)
-            joints = self._turn[0].copy()
-            joints[self.limits.n_arm_dof :] = gripper_to_fingers(command["gripper"], self.limits)
-            target = (joints, command["gripper"])
+            target = (
+                with_fingers_at(self._turn[0], command["gripper"], self.limits),
+                command["gripper"],
+            )
         delta = float(np.max(np.abs(signed - np.asarray(data, dtype=np.float64))))
         result = {**result, "clamp_delta": delta}
+        if not forward:
+            if self._note(result, now_ns, source, "unforwarded", reason="reset_settling"):
+                self._turn = target
+            return result, None
         # THR-8: the gateway's own rows hash the joint array only, so the
         # value actually released on this channel is recorded here
-        if not self.gateway._audit(
-            {
-                "monotonic_ns": now_ns,
-                "correlation_id": result["correlation_id"],
-                "source": source,
-                "decision": "released",
-                "reason": channel,
-                "clamp_delta": delta,
-                "payload_hash": payload_hash(channel, payload),
-            }
+        if not self._note(
+            result,
+            now_ns,
+            source,
+            "released",
+            reason=channel,
+            clamp_delta=delta,
+            payload_hash=payload_hash(channel, payload),
         ):
             return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None
         self._turn = target
-        return result, SignedCommand(payload, self._seal(channel, command))
+        parts = ((channel, result["correlation_id"]),)
+        return result, SignedCommand(payload, self._seal(channel, command), parts)
 
-    def _seal(self, channel: str, command: dict) -> str:
+    def submit_folded(
+        self, requests: dict[str, tuple[Any, Any, str]], *, now_ns: int
+    ) -> SignedCommand | None:
+        """THR-5 / THR-7: the fingers stand apart, so a turn's requests leave
+        as one joint command. `requests` maps a channel to (values, stamp,
+        source); the result is None when every request was refused.
+
+        The joint request is limited as always. A gripper request moves each
+        finger toward the requested value by at most one gripper allowance
+        from where that finger stood after the previous step, with the
+        guard's own gripper clamp, and overrides the joint request's fingers
+        as the bridge's order of application does. A refused request changes
+        nothing: the arm, or the fingers, stay exactly where they stood."""
+        n = self.limits.n_arm_dof
+        joints = self._turn[0].copy()
+        accepted: list[tuple[str, dict, dict, float, str]] = []
+        if "joint_cmd" in requests:
+            values, stamp, source = requests["joint_cmd"]
+            result, command, data = self._ask("joint_cmd", values, stamp, now_ns, source)
+            if command is not None:
+                joints = np.asarray(command["joints"], dtype=np.float32)
+                delta = float(np.max(np.abs(joints - np.asarray(data, dtype=np.float64))))
+                accepted.append(("joint_cmd", command, result, delta, source))
+        if "gripper_cmd" in requests:
+            values, stamp, source = requests["gripper_cmd"]
+            stood = [float(s) for s in finger_scalars(self._base[0], self.limits)]
+            try:
+                want = float(np.asarray(values, dtype=np.float32).reshape(-1)[0])
+            except (TypeError, ValueError, IndexError):
+                want = float("nan")
+            # the gateway decides for the finger with the longest way to go:
+            # it reports a clamp exactly when some finger was limited
+            far = max(stood, key=lambda s: abs(s - want)) if np.isfinite(want) else self._base[1]
+            result, command, _ = self._ask(
+                "gripper_cmd", values, stamp, now_ns, source, last_gripper=far
+            )
+            if command is not None:
+                each = [clamp_gripper_cmd(want, s, self.limits, False)[0] for s in stood]
+                joints = joints.copy()
+                joints[n:] = [gripper_to_fingers(g, self.limits)[i] for i, g in enumerate(each)]
+                delta = max(abs(g - want) for g in each)
+                accepted.append(("gripper_cmd", command, result, delta, source))
+        if not accepted:
+            return None
+        payload = np.asarray(joints, dtype=np.float32)
+        digest = payload_hash("joint_cmd", payload)
+        for channel, _, result, delta, source in accepted:
+            if not self._note(
+                result,
+                now_ns,
+                source,
+                "released",
+                reason=channel,
+                clamp_delta=delta,
+                payload_hash=digest,
+                folded=True,
+            ):
+                return None
+        self._turn = (payload, fingers_to_gripper(payload, self.limits))
+        commands = [command for _, command, _, _, _ in accepted]
+        envelope = self._seal("joint_cmd", commands[0], also=commands[1:], target=payload)
+        parts = tuple((channel, command["correlation_id"]) for channel, command, *_ in accepted)
+        return SignedCommand(payload, envelope, parts)
+
+    def _seal(
+        self, channel: str, command: dict, *, also: list | None = None, target: Any = None
+    ) -> str:
         """THR-6: the gateway's command carries both the joint array and the
-        gripper value, so the channel it was authorised for is signed too."""
-        body = {"channel": channel, "command": command}
+        gripper value, so the channel it was authorised for is signed too.
+        A folded command also signs the whole-arm target it stands for and
+        the second request's command."""
+        body: dict = {"channel": channel, "command": command}
+        if target is not None:
+            body = {**body, "also": also or [], "target": np.asarray(target).tolist()}
         mac = hmac.new(self.gateway.key, canonical(body), "sha256").hexdigest()
         return json.dumps({**body, "mac": mac}, sort_keys=True)
 
@@ -359,15 +519,24 @@ class DriverVerifier:
         """Undo an admission whose receipt could not be recorded (THR-8)."""
         self._joints, self._gripper = state[0].copy(), state[1]
 
+    @property
+    def fingers_apart(self) -> bool:
+        """Whether the applied target has the fingers of a pair apart."""
+        return fingers_differ(self._joints, self._limits)
+
+    def pair(self, gripper: float) -> None:
+        """The bridge was given a gripper hold: every finger is at that one
+        value, so fingers committed apart in this turn are a pair again."""
+        if fingers_differ(self._joints, self._limits):
+            self._joints = with_fingers_at(self._joints, gripper, self._limits)
+
     def _commit(self, channel: str, payload: np.ndarray) -> None:
         if channel == "joint_cmd":
             self._joints = payload.copy()
             self._gripper = fingers_to_gripper(payload, self._limits)
             return
         self._gripper = float(payload[0])
-        joints = self._joints.copy()
-        joints[self._limits.n_arm_dof :] = gripper_to_fingers(self._gripper, self._limits)
-        self._joints = joints
+        self._joints = with_fingers_at(self._joints, self._gripper, self._limits)
 
     def _mac(self, body: dict) -> str:
         return hmac.new(self._key, canonical(body), "sha256").hexdigest()
@@ -378,16 +547,16 @@ class DriverVerifier:
         except ValueError:
             wire = None
         command = wire.get("command") if isinstance(wire, dict) else None
-        if (
-            not isinstance(command, dict)
-            or not isinstance(wire.get("mac"), str)
-            or not isinstance(command.get("mac"), str)
-        ):
+        if not isinstance(command, dict) or not isinstance(wire.get("mac"), str):
             return "unauthenticated", {}
-        sealed = {"channel": wire.get("channel"), "command": command}
-        inner = {k: v for k, v in command.items() if k != "mac"}
-        if not hmac.compare_digest(wire["mac"], self._mac(sealed)) or not hmac.compare_digest(
-            command["mac"], self._mac(inner)
+        folded = "target" in wire
+        signed_commands = [command, *wire["also"]] if folded else [command]
+        if not all(isinstance(c, dict) and isinstance(c.get("mac"), str) for c in signed_commands):
+            return "unauthenticated", {}
+        sealed = {k: v for k, v in wire.items() if k != "mac"}
+        if not hmac.compare_digest(wire["mac"], self._mac(sealed)) or not all(
+            hmac.compare_digest(c["mac"], self._mac({k: v for k, v in c.items() if k != "mac"}))
+            for c in signed_commands
         ):
             return "bad_signature", command
         if wire.get("channel") != channel:
@@ -398,11 +567,12 @@ class DriverVerifier:
             return "wrong_environment", command
         if command.get("nonce") != self._nonce:
             return "wrong_epoch_nonce", command
-        signed = (
-            np.asarray(command["joints"], dtype=np.float32)
-            if channel == "joint_cmd"
-            else np.array([command["gripper"]], dtype=np.float32)
-        )
+        if folded:  # one whole-arm target stands for the turn's requests
+            signed = np.asarray(wire["target"], dtype=np.float32)
+        elif channel == "joint_cmd":
+            signed = np.asarray(command["joints"], dtype=np.float32)
+        else:
+            signed = np.array([command["gripper"]], dtype=np.float32)
         if signed.shape != values.shape or not np.array_equal(signed, values):
             return "payload_mismatch", command
         seq = _sequence(command.get("correlation_id"))
