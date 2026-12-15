@@ -1,0 +1,73 @@
+{
+  "id": "02_push_clear_crate",
+  "title": "Non-Graspable 12 cm Heavy Yellow Crate Pushing",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "relax-jit+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 3014,
+  "sim_time_s": 30.139999326318502,
+  "wall_time_s": 138.96,
+  "video_frames": 0,
+  "checks": [
+    {
+      "detail": "'Yellow Crate' moved dist=0.439m (dx=+0.437, dy=-0.041; req dist>=0.32)",
+      "measured": {
+        "distance_m": 0.4388663734094313,
+        "dx_m": 0.4369218945503235,
+        "dy_m": -0.04126683622598648,
+        "final_xyz": [
+          1.076924204826355,
+          -0.02126855775713921,
+          0.04949129372835159
+        ],
+        "initial_xyz": [
+          0.6400023102760315,
+          0.019998278468847275,
+          0.04961442202329635
+        ]
+      },
+      "name": "crate_moved_forward",
+      "passed": true,
+      "type": "object_moved_by"
+    },
+    {
+      "detail": "'Yellow Crate' xyz=[1.077,-0.021,0.049] in x=[0.98,1.70], y=[-0.38,0.38]",
+      "measured": {
+        "xyz_m": [
+          1.076924204826355,
+          -0.02126855775713921,
+          0.04949129372835159
+        ]
+      },
+      "name": "crate_in_target_zone",
+      "passed": true,
+      "type": "object_in_zone"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_wall_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.00, peak_tilt_deg=2.88 @tick 1320 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 2.883618778603765,
+        "peak_tilt_tick": 1320,
+        "supported_ticks": 436,
+        "tilt_deg": 0.0025919883130903452
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}

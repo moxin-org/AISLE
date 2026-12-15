@@ -1,0 +1,6 @@
+/target/
+/runs/
+/rust_skill_runner/target/
+/rust_skill_runner/Cargo.lock
+/skills/*/skill_node
+/skills/*/*.mp4

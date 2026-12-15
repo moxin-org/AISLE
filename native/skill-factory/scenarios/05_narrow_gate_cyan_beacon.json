@@ -1,0 +1,110 @@
+{
+  "id": "05_narrow_gate_cyan_beacon",
+  "title": "S-Chicane Narrow-Gate A* Slalom & Cyan vs Purple Inspection",
+  "max_rounds": 4,
+  "timeout_s": 360,
+  "robot_start": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "dynamic_objects": [],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "west_south_wall",
+        "name": "West South Wall",
+        "position_m": [
+          0.75,
+          -0.32,
+          0.0
+        ],
+        "dimensions_m": [
+          0.14,
+          0.76,
+          0.5
+        ],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#526075"
+      },
+      {
+        "id": "east_north_wall",
+        "name": "East North Wall",
+        "position_m": [
+          1.8,
+          0.34,
+          0.0
+        ],
+        "dimensions_m": [
+          0.14,
+          0.76,
+          0.5
+        ],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#526075"
+      },
+      {
+        "id": "purple_distractor",
+        "name": "Purple Distractor Pillar",
+        "position_m": [
+          2.42,
+          0.32,
+          0.0
+        ],
+        "dimensions_m": [
+          0.12,
+          0.12,
+          0.2
+        ],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#B838E8"
+      },
+      {
+        "id": "cyan_beacon",
+        "name": "Cyan Target Beacon",
+        "position_m": [
+          2.42,
+          -0.32,
+          0.0
+        ],
+        "dimensions_m": [
+          0.12,
+          0.12,
+          0.2
+        ],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#10D8E8"
+      }
+    ]
+  },
+  "instruction": "Thread an S-chicane narrow-gate corridor via A* path planning and visually inspect the Cyan Target Beacon while ignoring the Purple Distractor Pillar.\n- Static walls for skill.nav_plan (use clearance_m=0.28): West South Wall at center=[0.75, -0.32], half=[0.07, 0.38], yaw_deg=0.0; East North Wall at center=[1.80, 0.34], half=[0.07, 0.38], yaw_deg=0.0; Purple Distractor Pillar at center=[2.42, 0.32], half=[0.06, 0.06], yaw_deg=0.0.\n- Switch to skill.nav_posture() so arms stay tucked inside the base footprint.\n- Plan a collision-free S-chicane route through the north pass and center gate to an east vantage around [1.94, -0.34] using skill.nav_plan + skill.follow_waypoints.\n- Turn toward +X and use onboard RGB perception (skill.perceive(colors=['cyan', 'purple'], object_heights_m={'cyan': 0.20, 'purple': 0.20}, detect_table=False)) to lock onto the Cyan Target Beacon (ignoring Purple).\n- Visually servo until stopped cleanly 0.30-0.52 m in front of the Cyan Target Beacon with |bearing| <= 18 deg, ZERO obstacle contacts, and wheel_guard ok.",
+  "judge_predicates": [
+    {
+      "name": "inspect_cyan_beacon",
+      "type": "robot_near_object",
+      "object": "Cyan Target Beacon",
+      "min_dist_m": 0.25,
+      "max_dist_m": 0.58,
+      "max_bearing_deg": 25.0
+    },
+    {
+      "name": "zero_obstacle_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}

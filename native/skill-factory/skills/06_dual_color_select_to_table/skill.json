@@ -1,0 +1,81 @@
+{
+  "id": "06_dual_color_select_to_table",
+  "title": "Multi-Color Selective Pick-and-Place: Green Cube to Table (Red & Blue Distractors)",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "rustc-native+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 3992,
+  "sim_time_s": 39.91999910771847,
+  "wall_time_s": 231.04,
+  "video_frames": 224,
+  "checks": [
+    {
+      "detail": "'Green Cube' on 'Wood Table'=true (xyz=[0.071,0.843,0.459], top_z=0.440), peak_lift=0.668m (req>=0.15)",
+      "measured": {
+        "lift_m": 0.6683720424771309,
+        "on_surface": true,
+        "peak_z_m": 0.6879395246505737,
+        "xyz_m": [
+          0.0709918886423111,
+          0.8429943323135376,
+          0.4594945013523102
+        ]
+      },
+      "name": "green_cube_on_wood_table",
+      "passed": true,
+      "type": "object_on_surface"
+    },
+    {
+      "detail": "'Red Cube' xyz=[0.520,-0.260,0.019] in x=[0.46,0.58], y=[-0.32,-0.20]",
+      "measured": {
+        "xyz_m": [
+          0.519988477230072,
+          -0.25992974638938904,
+          0.01949418894946575
+        ]
+      },
+      "name": "red_distractor_untouched",
+      "passed": true,
+      "type": "object_in_zone"
+    },
+    {
+      "detail": "'Blue Cube' xyz=[0.800,0.280,0.019] in x=[0.74,0.86], y=[0.22,0.34]",
+      "measured": {
+        "xyz_m": [
+          0.79999840259552,
+          0.28000906109809875,
+          0.019494790583848953
+        ]
+      },
+      "name": "blue_distractor_untouched",
+      "passed": true,
+      "type": "object_in_zone"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_table_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.12, peak_tilt_deg=0.12 @tick 2060 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 0.12419883133025383,
+        "peak_tilt_tick": 2060,
+        "supported_ticks": 524,
+        "tilt_deg": 0.11643753256849308
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}

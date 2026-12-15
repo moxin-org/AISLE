@@ -1,0 +1,77 @@
+{
+  "id": "03_sort_two_zones",
+  "title": "Hybrid Dual-Modality Sort: Grasp Red Cube to Table + Push Yellow Crate to East Zone",
+  "max_rounds": 4,
+  "timeout_s": 660,
+  "robot_start": [0.0, 0.0, 0.0],
+  "dynamic_objects": ["Red Cube", "Yellow Crate"],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "wood_table",
+        "name": "Wood Table",
+        "position_m": [0.22, 0.98, 0.0],
+        "dimensions_m": [0.76, 0.50, 0.44],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#C89B6E"
+      },
+      {
+        "id": "red_cube",
+        "name": "Red Cube",
+        "position_m": [0.56, 0.20, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#EE221C"
+      },
+      {
+        "id": "yellow_crate",
+        "name": "Yellow Crate",
+        "position_m": [0.72, -0.34, 0.0],
+        "dimensions_m": [0.11, 0.11, 0.10],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.75,
+        "color": "#F5D818"
+      }
+    ]
+  },
+  "instruction": "Perform a hybrid two-modality sorting task using ONLY onboard RGB perception and Dora motion primitives:\n1) TASK A — Grasp & Place the small Red Cube (4 cm, graspable) onto the Wood Table (height ~0.44 m, located to your left / +Y side):\n   - Perceive red with skill.perceive(colors=['red'], cube_height_m=0.04, detect_table=False).\n   - Visually servo so the Red Cube is in Nano's sweet grasp zone in base_link: x in [0.33, 0.39], y in [0.06, 0.13] (note left arm sits on +Y side!).\n   - Open gripper, move left arm with mode='down' to pre-grasp [cx, cy, 0.08], then mode='nearby' to grasp [cx, cy, -0.011] (in base_link, since floor is z=-0.036 and cube center is +0.020 above floor -> z=-0.016, +0.005 margin = -0.011), close_gripper(0.68), and lift into Nano's supported cradle via skill.cradle_carry_lift(0.04).\n   - Verify carry via skill.perceive(colors=['red'])['cubes']['red']['held_in_left_wrist'] (if false, re-search and retry once!).\n   - Turn left toward +Y (around yaw ~ +90 deg) until table_edge is detected by skill.perceive(colors=['red'], detect_table=True).\n   - Align perpendicular to the table rim (using table_edge['normal'] / edge center in base_link) and drive forward until the table rim is at distance ~0.355 m in front of base_link (NEVER closer than 0.33 m so you keep ZERO table contacts!).\n   - Call skill.cradle_place_on_surface(surface_z_m=table_edge['height_m'], reach_x_m=0.445, reach_y_m=0.16, cube_width_m=0.04) to place the Red Cube cleanly on the tabletop and retract to nav_posture.\n2) TASK B — Push the non-graspable Yellow Crate (~11 cm wide, > 0.085 m gripper limit) into the East Floor Zone (X in [0.95, 1.75], Y in [-0.70, 0.15]):\n   - Back up 0.25 m clear of the Wood Table, turn back toward -Y / +X (yaw near 0 deg), switch to observe_posture, and perceive yellow with skill.perceive(colors=['yellow'], object_heights_m={'yellow': 0.10}, detect_table=False).\n   - Align behind the Yellow Crate facing +X (turn_to_yaw(0.0), strafe_distance so base_xy_m[1] in [-0.01, +0.06], drive_distance so base_xy_m[0] in [0.40, 0.45]) and execute skill.push_sweep(approach_xyz=[0.33, 0.03, 0.055], push_distance_m=0.56, push_speed_m_s=0.09, retreat_m=0.14).\n   - Re-perceive yellow and do a second push if needed so it moves >= 0.30 m forward into the East Floor Zone. Maintain ZERO contacts with the Wood Table throughout!",
+  "judge_predicates": [
+    {
+      "name": "red_cube_on_wood_table",
+      "type": "object_on_surface",
+      "object": "Red Cube",
+      "surface": "Wood Table",
+      "min_lift_m": 0.15
+    },
+    {
+      "name": "yellow_crate_moved",
+      "type": "object_moved_by",
+      "object": "Yellow Crate",
+      "min_distance_m": 0.28,
+      "min_dx_m": 0.25
+    },
+    {
+      "name": "yellow_crate_in_east_zone",
+      "type": "object_in_zone",
+      "object": "Yellow Crate",
+      "x_range": [0.92, 1.80],
+      "y_range": [-0.75, 0.20]
+    },
+    {
+      "name": "zero_table_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}
