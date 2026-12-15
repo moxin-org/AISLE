@@ -223,6 +223,10 @@ impl Controller {
                 );
                 if self.interrupted.as_ref() != Some(&skill) {
                     self.policy.poses.clear();
+                    self.policy.descent_poses.clear();
+                    self.policy.descent_index = 0;
+                    self.policy.lift_poses.clear();
+                    self.policy.lift_index = 0;
                     self.policy.pose_index = 0;
                     self.policy.pose_offset = 0;
                     self.policy.stage = "observe".into();
