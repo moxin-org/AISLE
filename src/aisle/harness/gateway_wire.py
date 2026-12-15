@@ -19,6 +19,18 @@ simulator bridge:
   the driver side moves to its own process.
 - `FileAuditStream` puts the audit stream on disk, write-ahead (THR-8).
 
+One physics step, one rate allowance. The bridge reads a turn's joint
+command and its gripper command before a single step, and both move the
+fingers. `LiveGateway` therefore limits every command of a turn against the
+target of the previous step and commits the combined target when the turn
+ends (`end_turn`).
+
+Paired fingers move together. The bridge applies a gripper value to every
+finger joint, so no gripper value leaves two differently placed fingers
+where they are. A joint command that would place the fingers of a pair
+differently is held as malformed, which keeps every hold an exact repeat of
+the committed target.
+
 Whether a participant can reach the process that holds the capability is a
 question of operating-system confinement (residual path RES-1, #353);
 nothing here establishes it. Pure and clock-injected (CON-5, CON-12).
@@ -40,6 +52,37 @@ from aisle.nodes.budget_guard import GuardLimits, fingers_to_gripper, gripper_to
 
 MIN_KEY_BYTES = 32
 CHANNELS = ("joint_cmd", "gripper_cmd")
+# largest spread between paired fingers, as a fraction of the gripper range
+FINGER_TOLERANCE = 1e-6
+
+
+def payload_hash(channel: str, values: Any) -> str:
+    """THR-8: a digest of what is handed to the bridge on `channel`."""
+    payload = np.asarray(values, dtype=np.float32).reshape(-1).tolist()
+    return sha256({"channel": channel, "payload": payload})
+
+
+def fingers_differ(joints: Any, limits: GuardLimits) -> bool:
+    """Whether a full-length joint command places paired fingers apart."""
+    q = np.asarray(joints, dtype=np.float32).reshape(-1)
+    if q.shape[0] != len(limits.q_min) or q.shape[0] - limits.n_arm_dof < 2:
+        return False
+    open_pos = limits.q_max_arr[limits.n_arm_dof :]
+    closed_pos = limits.q_min_arr[limits.n_arm_dof :]
+    spread = np.ptp((open_pos - q[limits.n_arm_dof :]) / (open_pos - closed_pos))
+    return not spread <= FINGER_TOLERANCE  # a non-finite finger counts as apart
+
+
+def require_paired_fingers(limits: GuardLimits) -> None:
+    """The finger joints of one gripper must share limits and home, or two
+    equal requests could be limited to different positions."""
+    n = limits.n_arm_dof
+    for name in ("q_min", "q_max", "qdot_max", "fallback_qpos"):
+        if len(set(getattr(limits, name)[n:])) > 1:
+            raise SystemExit(
+                f"the gated bridge needs identical finger limits; {name} differs "
+                f"for {limits.embodiment!r}"
+            )
 
 
 def mint_capability(environment_id: str, *, key: bytes | None = None, epoch: int = 1) -> dict:
@@ -57,19 +100,31 @@ class FileAuditStream(AuditStream):
     command the row describes. A failed write reports False, which the
     gateway turns into a permanent stop (THR-7)."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, launch: str | None = None):
         super().__init__()
-        self._fh = Path(path).open("a", encoding="utf-8")
+        path = Path(path)
+        # a bridge killed in mid-write leaves a line without its end; the
+        # next launch must not continue that line
+        torn = path.exists() and path.stat().st_size > 0 and path.read_bytes()[-1:] != b"\n"
+        self._fh = path.open("a", encoding="utf-8")
+        if torn:
+            self._fh.write("\n")
         self._seq = 0
+        self._launch = {} if launch is None else {"launch": launch}
 
     def write(self, row: dict) -> bool:
         """The file is the record: nothing is kept in memory but the next
-        sequence number and the last stamp, so a long session does not grow."""
+        sequence number and the last stamp, so a long session does not grow.
+
+        A relaunched bridge appends to the same file. `seq` and the stamp
+        order hold within one launch; `launch` on every row says which."""
         try:
             stamp = row["monotonic_ns"]
             if stamp < self._last_ns:
                 return False
-            line = json.dumps({**row, "seq": self._seq}, sort_keys=True, allow_nan=False)
+            line = json.dumps(
+                {**row, **self._launch, "seq": self._seq}, sort_keys=True, allow_nan=False
+            )
             self._fh.write(line + "\n")
             self._fh.flush()
         except (KeyError, OSError, TypeError, ValueError):  # no stamp, closed, unserializable
@@ -133,6 +188,33 @@ class LiveGateway:
             epoch=capability["epoch"],
             nonce=capability["nonce"],
         )
+        self.on_reset()
+
+    def on_reset(self) -> None:
+        """An episode boundary re-references the clamp to home, as the budget
+        guard does; the robot is at home after a reset."""
+        home = np.asarray(self.limits.fallback_qpos, dtype=np.float32)
+        self._base: tuple[np.ndarray, float] = (home, 0.0)
+        self._turn = self._base
+
+    def end_turn(self) -> None:
+        """The bridge stepped physics: what this turn released is now the
+        target the next turn's commands are limited against."""
+        self._base = self._turn
+
+    def reference(self) -> tuple[np.ndarray, float]:
+        """The target the rate limit is measured from."""
+        return self._base[0].copy(), self._base[1]
+
+    def turn_target(self) -> tuple[np.ndarray, float]:
+        """What this turn has released so far; pass it to `retract`."""
+        return self._turn
+
+    def retract(self, target: tuple[np.ndarray, float]) -> None:
+        """A released command was not applied after all (the driver side
+        refused it or could not record it): it must not become the next
+        rate reference."""
+        self._turn = target
 
     def submit(
         self,
@@ -159,6 +241,10 @@ class LiveGateway:
             # the delegated validator reads element zero only: a gripper
             # request is one value or it is malformed (THR-7)
             request = {**request, "data": None, "rejected_length": len(data)}
+        elif channel == "joint_cmd" and data is not None and fingers_differ(data, self.limits):
+            request = {**request, "data": None, "rejected": "fingers_differ"}
+        # every command of a turn is limited against the previous step's target
+        self.gateway.last_safe, self.gateway.last_gripper = self._base[0].copy(), self._base[1]
         result = self.gateway.request(request, now_ns=now_ns, source=source)
         command = self._outbox.take()
         if command is None:
@@ -167,31 +253,33 @@ class LiveGateway:
             # THR-7 / THR-8: the gateway could not record its own receipt for
             # this command, so this command is not released either
             return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None
-        joints = np.asarray(command["joints"], dtype=np.float32)
-        signed = joints if channel == "joint_cmd" else np.array([command["gripper"]])
+        if channel == "joint_cmd":
+            signed = payload = np.asarray(command["joints"], dtype=np.float32)
+            # the fingers are the gripper: one target carries both
+            target = (payload, fingers_to_gripper(payload, self.limits))
+        else:
+            signed = np.array([command["gripper"]])
+            payload = signed.astype(np.float32)
+            joints = self._turn[0].copy()
+            joints[self.limits.n_arm_dof :] = gripper_to_fingers(command["gripper"], self.limits)
+            target = (joints, command["gripper"])
         delta = float(np.max(np.abs(signed - np.asarray(data, dtype=np.float64))))
         result = {**result, "clamp_delta": delta}
-        if result["decision"] == "clamp" and not self.gateway._audit(
+        # THR-8: the gateway's own rows hash the joint array only, so the
+        # value actually released on this channel is recorded here
+        if not self.gateway._audit(
             {
                 "monotonic_ns": now_ns,
                 "correlation_id": result["correlation_id"],
                 "source": source,
-                "decision": "clamp_detail",
+                "decision": "released",
                 "reason": channel,
                 "clamp_delta": delta,
+                "payload_hash": payload_hash(channel, payload),
             }
         ):
             return {**result, "decision": "stop", "reason": "audit_sink_failure"}, None
-        if channel == "joint_cmd":
-            # the fingers are the gripper: keep both rate references in step,
-            # as the budget guard does, so the two clamps stay identical
-            self.gateway.last_gripper = fingers_to_gripper(joints, self.limits)
-            payload = joints
-        else:
-            synced = joints.copy()
-            synced[self.limits.n_arm_dof :] = gripper_to_fingers(command["gripper"], self.limits)
-            self.gateway.last_safe = synced
-            payload = np.array([command["gripper"]], dtype=np.float32)
+        self._turn = target
         return result, SignedCommand(payload, self._seal(channel, command))
 
     def _seal(self, channel: str, command: dict) -> str:
@@ -222,20 +310,10 @@ class LiveGateway:
             }
         )
 
-    def reference(self) -> tuple[np.ndarray, float]:
-        """The target the rate limit is measured from."""
-        return np.array(self.gateway.last_safe, dtype=np.float32), float(self.gateway.last_gripper)
-
     def stop(self) -> None:
         """THR-7 / THR-8: evidence that cannot be recorded ends the session;
         every later request is stopped."""
         self.gateway.teardown = True
-
-    def on_reset(self) -> None:
-        """An episode boundary re-references the clamp to home, as the budget
-        guard does; the robot is at home after a reset."""
-        self.gateway.last_safe = np.asarray(self.limits.fallback_qpos, dtype=np.float32)
-        self.gateway.last_gripper = 0.0
 
 
 def _sequence(correlation_id: Any) -> int | None:
@@ -356,4 +434,5 @@ class DriverVerifier:
         if reason != "ok":
             return self.hold(channel), {**row, "decision": "driver_rejected", "reason": reason}
         self._commit(channel, payload)
-        return payload, {**row, "decision": "receipt", "reason": "ok"}
+        receipt = {**row, "decision": "receipt", "reason": "ok"}
+        return payload, {**receipt, "payload_hash": payload_hash(channel, payload)}

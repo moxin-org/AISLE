@@ -39,8 +39,9 @@ only: `check_supported` refuses anything else at start-up. The settle
 countdown is a mirror of the bridge's, driven by the bridge's own `sim_turn`
 output; a profile without a home pose, for which the bridge does not settle,
 is refused at start-up. In the turn that shuts the bridge down the bridge
-reads its commands and exits without stepping, so those last commands have a
-receipt and were never applied. A malformed command that the bridge alone would reject
+reads its commands and exits without stepping; the wrapper sees the shutdown
+flag on the turn's commit first, so those commands are recorded as
+`not_forwarded` and get no receipt. A malformed command that the bridge alone would reject
 loudly is held or clamped here instead, and shows in the audit file. The
 staleness reference is the newest simulation time seen on any input, not an
 independent clock.
@@ -55,7 +56,7 @@ from typing import Any
 import numpy as np
 import pyarrow as pa
 
-from aisle.harness.gateway_wire import CHANNELS, DriverVerifier, LiveGateway
+from aisle.harness.gateway_wire import CHANNELS, DriverVerifier, FileAuditStream, LiveGateway
 
 AUDIT_NAME = "actuation-audit.jsonl"
 RECEIPTS_NAME = "actuation-receipts.jsonl"
@@ -95,6 +96,21 @@ def require_home(profile: dict, embodiment: str) -> None:
     of what was forwarded would be wrong: refuse instead (THR-8)."""
     if "home_qpos" not in profile:
         raise SystemExit(f"the gated bridge needs a home pose for {embodiment!r} (home_qpos)")
+
+
+def open_records(records: Path, launch: str, turn_epoch: str) -> tuple[Any, Any]:
+    """THR-8: a relaunched bridge appends to the same two files. Every row
+    carries `launch`, and each launch opens with a row naming its turn
+    epoch, so sequence numbers, stamps and arrival numbers are read per
+    launch."""
+    streams = (
+        FileAuditStream(records / AUDIT_NAME, launch=launch),
+        FileAuditStream(records / RECEIPTS_NAME, launch=launch),
+    )
+    opening = {"monotonic_ns": 0, "decision": "launch", "reason": f"turn_epoch {turn_epoch}"}
+    if not all(stream.write(opening) for stream in streams):
+        raise SystemExit("the gateway's records cannot be written; refusing to start (THR-8)")
+    return streams
 
 
 class Deferred:
@@ -139,6 +155,7 @@ class GatedNode:
         self._now_ns = 0
         self._arrivals = 0
         self._reset_in_turn = False
+        self._shutdown = False
         self._pending: list[tuple[int, str, Deferred]] = []
 
     def send_output(self, output_id: Any, *args: Any, **kwargs: Any) -> Any:
@@ -168,9 +185,11 @@ class GatedNode:
         superseded or discarded, and a turn without a reset stepped physics
         once, which is one tick of the post-reset settle."""
         self._flush_unread()
+        self._gateway.end_turn()
         if not self._reset_in_turn and self._settle_left > 0:
             self._settle_left -= 1
         self._reset_in_turn = False
+        self._shutdown = False
 
     def _flush_unread(self) -> None:
         for arrival, channel, value in self._pending:
@@ -201,6 +220,10 @@ class GatedNode:
         if topic == "reset":
             raw = event["value"]
             return {**event, "value": Deferred(lambda: self._on_reset(raw))}
+        if topic == "turn_commit":
+            # the bridge ends on the turn this commit closes when it carries
+            # the shutdown flag, and then steps no physics
+            self._shutdown = metadata.get("shutdown") is True
         if topic not in ACTUATION_INPUTS:
             return event
         values = event["value"].to_numpy(zero_copy_only=False)
@@ -237,19 +260,23 @@ class GatedNode:
 
     def _decide(self, topic: str, values: np.ndarray, stamp: Any, arrival: int) -> np.ndarray:
         """Called when the bridge reads the surviving command of a turn."""
-        if self.settling:
-            # the bridge drops what it reads while the arm settles at home:
+        unapplied = (
+            "bridge_shutdown" if self._shutdown else "reset_settling" if self.settling else None
+        )
+        if unapplied:
+            # the bridge reads this command and never applies it (it exits
+            # before stepping, or drops it while the arm settles at home):
             # nothing reaches the simulator, so nothing is signed or receipted
             self._record(
                 {
                     "channel": topic,
                     "decision": "not_forwarded",
-                    "reason": "reset_settling",
+                    "reason": unapplied,
                     "arrival": arrival,
                 }
             )
             return self._verifier.hold(topic)
-        committed = self._verifier.snapshot()
+        committed, released = self._verifier.snapshot(), self._gateway.turn_target()
         _, command = self._gateway.submit(
             topic,
             values,
@@ -260,10 +287,12 @@ class GatedNode:
         if command is None:
             return self._verifier.hold(topic)
         applied, row = self._verifier.admit(topic, command.values, command.envelope, self._now_ns)
-        if not self._record({**row, "arrival": arrival}):
-            # the receipt could not be recorded: do not move. `_record` has
-            # stopped the gateway, so its rate reference no longer matters
+        recorded = self._record({**row, "arrival": arrival})
+        if row["decision"] != "receipt" or not recorded:
+            # refused by the driver side, or the receipt could not be
+            # recorded: do not move, and do not count the command as applied
             self._verifier.restore(committed)
+            self._gateway.retract(released)
             return self._verifier.hold(topic)
         return applied
 
@@ -271,7 +300,7 @@ class GatedNode:
 def main() -> None:  # pragma: no cover - dora runtime
     import dora
 
-    from aisle.harness.gateway_wire import FileAuditStream, mint_capability
+    from aisle.harness.gateway_wire import mint_capability, require_paired_fingers
     from aisle.nodes import dora_genesis
     from aisle.nodes.budget_guard import load_limits
     from aisle.scenes.pharmacy import load_physics
@@ -281,10 +310,13 @@ def main() -> None:  # pragma: no cover - dora runtime
     embodiment = os.environ.get("AISLE_EMBODIMENT", "franka")
     require_home(load_physics()["embodiment"][embodiment], embodiment)
     limits = load_limits(embodiment)
+    require_paired_fingers(limits)
     capability = mint_capability(f"gated-genesis-{os.getpid()}")
-    gateway = LiveGateway(capability, limits, FileAuditStream(records / AUDIT_NAME))
+    audit, receipts = open_records(
+        records, capability["nonce"], os.environ.get("AISLE_TURN_EPOCH", "1")
+    )
+    gateway = LiveGateway(capability, limits, audit)
     verifier = DriverVerifier(capability, limits)
-    receipts = FileAuditStream(records / RECEIPTS_NAME)
     raw_node = dora.Node
 
     def gated_node(*args: Any, **kwargs: Any) -> GatedNode:

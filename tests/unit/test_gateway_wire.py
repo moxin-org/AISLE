@@ -11,12 +11,13 @@ import json
 import numpy as np
 import pytest
 
-from aisle.harness.actuation_gateway import AuditStream
+from aisle.harness.actuation_gateway import AuditStream, sha256
 from aisle.harness.gateway_wire import (
     DriverVerifier,
     FileAuditStream,
     LiveGateway,
     mint_capability,
+    require_paired_fingers,
 )
 from aisle.nodes.budget_guard import (
     clamp_gripper_cmd,
@@ -224,6 +225,7 @@ def test_the_gateway_is_transparent_to_an_already_safe_stream(tmp_path):
     n_arm = LIMITS.n_arm_dof
     for step in range(400):
         now = NOW + step * 10_000_000
+        gateway.end_turn()  # one command per physics step
         if step % 97 == 96:  # an episode boundary
             last_safe, last_gripper = HOME.copy(), 0.0
             gateway.on_reset()
@@ -239,6 +241,7 @@ def test_the_gateway_is_transparent_to_an_already_safe_stream(tmp_path):
             result, command = gateway.submit("gripper_cmd", values, sim_time_ns=now, now_ns=now)
         else:
             raw_q = last_safe + rng.normal(0.0, 0.05, size=last_safe.shape).astype(np.float32)
+            raw_q[n_arm:] = raw_q[n_arm]  # the fingers of one gripper are commanded as a pair
             safe, _ = clamp_joint_cmd(raw_q, last_safe, LIMITS, False)
             last_safe, last_gripper = safe, fingers_to_gripper(safe, LIMITS)
             values = safe
@@ -342,3 +345,122 @@ def test_the_file_audit_keeps_its_history_on_disk_only(tmp_path):
     assert not audit.write({"monotonic_ns": NOW + 60, "value": float("nan")})
     rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
     assert [r["seq"] for r in rows] == list(range(50))
+
+
+def _closing(amount: float) -> np.ndarray:
+    """Home with both fingers moved `amount` of the gripper range closed."""
+    out = HOME.copy()
+    out[LIMITS.n_arm_dof :] = gripper_to_fingers(amount, LIMITS)
+    return out
+
+
+def test_joint_and_gripper_in_one_turn_share_one_rate_allowance(tmp_path):
+    """THR-5: the bridge reads a turn's joint command and its gripper command
+    before one physics step, and both move the fingers. Each is limited
+    against the previous step's target, so the pair cannot spend two
+    allowances on the same fingers; the next turn starts from what the turn
+    left."""
+    gateway, driver = _pair(tmp_path)
+    one_step, _ = clamp_gripper_cmd(1.0, 0.0, LIMITS, False)
+    _, joint = gateway.submit("joint_cmd", _closing(1.0), sim_time_ns=NOW, now_ns=NOW)
+    assert fingers_to_gripper(joint.values, LIMITS) > 0.0, "the joint command moved the fingers"
+    result, grip = gateway.submit("gripper_cmd", np.array([1.0]), sim_time_ns=NOW, now_ns=NOW)
+    assert result["decision"] == "clamp"
+    assert float(grip.values[0]) == pytest.approx(one_step, abs=ROUNDING)
+    driver.admit("joint_cmd", joint.values, joint.envelope, NOW)
+    driver.admit("gripper_cmd", grip.values, grip.envelope, NOW)
+    fingers = driver.hold("joint_cmd")[LIMITS.n_arm_dof :]
+    np.testing.assert_allclose(fingers, gripper_to_fingers(one_step, LIMITS), atol=1e-7)
+    gateway.end_turn()
+    assert gateway.reference()[1] == pytest.approx(one_step, abs=ROUNDING)
+    _, again = gateway.submit("gripper_cmd", np.array([1.0]), sim_time_ns=NOW, now_ns=NOW)
+    assert float(again.values[0]) == pytest.approx(2 * one_step, abs=ROUNDING)
+
+
+def test_two_commands_without_a_step_between_do_not_add_up(tmp_path):
+    """THR-5: until the turn ends the rate reference does not move, whatever
+    was released in the turn."""
+    gateway, _ = _pair(tmp_path)
+    wild = HOME.copy()
+    wild[0] += 2.0
+    _, first = gateway.submit("joint_cmd", wild, sim_time_ns=NOW, now_ns=NOW)
+    _, second = gateway.submit("joint_cmd", wild, sim_time_ns=NOW, now_ns=NOW)
+    np.testing.assert_array_equal(first.values, second.values)
+    np.testing.assert_array_equal(gateway.reference()[0], HOME)
+
+
+@pytest.mark.parametrize("fingers", [(0.0396, 0.04), (0.04, np.nan)], ids=["apart", "not_finite"])
+def test_a_joint_command_that_separates_paired_fingers_is_held(tmp_path, fingers):
+    """THR-7: the bridge applies a gripper value to every finger joint, so no
+    gripper hold leaves two differently placed fingers alone. A joint command
+    that would place them differently is held and signs nothing; the
+    committed fingers stay equal, and a gripper hold repeats them exactly."""
+    gateway, driver = _pair(tmp_path)
+    request = HOME.copy()
+    request[LIMITS.n_arm_dof :] = fingers
+    result, command = gateway.submit("joint_cmd", request, sim_time_ns=NOW, now_ns=NOW)
+    assert command is None
+    assert (result["decision"], result["reason"]) == ("hold", "malformed_request")
+    held = gripper_to_fingers(float(driver.hold("gripper_cmd")[0]), LIMITS)
+    np.testing.assert_array_equal(held, driver.hold("joint_cmd")[LIMITS.n_arm_dof :])
+
+
+def test_identical_finger_limits_are_required():
+    """THR-7: paired fingers with different limits could be limited to
+    different positions from equal requests; that embodiment is refused."""
+    require_paired_fingers(LIMITS)
+    require_paired_fingers(load_limits("so101"))
+    lopsided = LIMITS.qdot_max[:-1] + (LIMITS.qdot_max[-1] * 2,)
+    with pytest.raises(SystemExit):
+        require_paired_fingers(type(LIMITS)(**{**_fields(LIMITS), "qdot_max": lopsided}))
+
+
+def _fields(limits):
+    return {name: getattr(limits, name) for name in type(limits).__dataclass_fields__}
+
+
+def test_the_recorded_hash_covers_the_value_handed_to_the_bridge(tmp_path):
+    """THR-8: the gateway's row for a released command and the driver side's
+    receipt both hash the channel and the forwarded payload. Two different
+    gripper values from the same state have different hashes, and both sides
+    agree with a digest computed here."""
+    hashes = []
+    for i, target in enumerate((0.01, 0.02)):
+        folder = tmp_path / str(i)
+        folder.mkdir()
+        gateway, driver = _pair(folder)
+        _, grip = gateway.submit("gripper_cmd", np.array([target]), sim_time_ns=NOW, now_ns=NOW)
+        _, receipt = driver.admit("gripper_cmd", grip.values, grip.envelope, NOW)
+        rows = [json.loads(line) for line in (folder / "audit.jsonl").read_text().splitlines()]
+        (released,) = [r for r in rows if r["decision"] == "released"]
+        expected = sha256({"channel": "gripper_cmd", "payload": grip.values.tolist()})
+        assert released["payload_hash"] == receipt["payload_hash"] == expected
+        hashes.append(expected)
+    assert hashes[0] != hashes[1]
+
+
+def test_two_launches_share_a_file_without_mixing_their_rows(tmp_path):
+    """THR-8: a relaunched bridge appends to the same file. Each launch
+    numbers its own rows and keeps its own stamp order, and every row says
+    which launch wrote it."""
+    path = tmp_path / "audit.jsonl"
+    first = FileAuditStream(path, launch="a")
+    assert first.write({"monotonic_ns": NOW, "decision": "pass"})
+    assert first.write({"monotonic_ns": NOW + 5, "decision": "pass"})
+    first.close()
+    second = FileAuditStream(path, launch="b")
+    assert second.write({"monotonic_ns": 3, "decision": "pass"}), "a new launch has its own clock"
+    assert not second.write({"monotonic_ns": 2, "decision": "pass"})
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert [(r["launch"], r["seq"]) for r in rows] == [("a", 0), ("a", 1), ("b", 0)]
+
+
+def test_a_torn_last_line_does_not_swallow_the_next_launch(tmp_path):
+    """THR-8: a bridge killed in mid-write leaves a line without its end.
+    The next launch starts on a line of its own."""
+    path = tmp_path / "audit.jsonl"
+    path.write_text('{"decision": "pass", "seq": 0}\n{"decision": "pa')
+    stream = FileAuditStream(path, launch="b")
+    assert stream.write({"monotonic_ns": 1, "decision": "launch"})
+    lines = path.read_text().splitlines()
+    assert json.loads(lines[-1])["launch"] == "b" and len(lines) == 3

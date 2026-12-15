@@ -47,23 +47,26 @@ def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
     receipts = _rows(tmp_path / "actuation-receipts.jsonl")
     decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")}
     kinds = {r["decision"] for r in receipts}
-    assert kinds <= {"receipt", "reset", "not_forwarded"}, kinds
+    assert kinds <= {"launch", "receipt", "reset", "not_forwarded"}, kinds
     admitted = [r for r in receipts if r["decision"] == "receipt"]
     assert admitted
     assert {r["correlation_id"] for r in admitted} == decided
     arrived = sorted(r["arrival"] for r in audit if r["decision"] == "arrival")
-    closed = sorted(r["arrival"] for r in receipts if r["decision"] != "reset")
+    closed = sorted(r["arrival"] for r in receipts if "arrival" in r)
     assert closed == arrived, "every arrival ends as a receipt or a not_forwarded row"
     assert not [r for r in audit if r["decision"] in ("refuse", "hold", "stop")]
 
     resets = [r["monotonic_ns"] for r in receipts if r["decision"] == "reset"]
     assert resets, "the reset boundary must be on record"
-    real_clamps = [
-        r for r in audit if r["decision"] == "clamp_detail" and r["clamp_delta"] > ROUNDING
-    ]
+    real_clamps = [r for r in audit if r["decision"] == "released" and r["clamp_delta"] > ROUNDING]
     in_episode = [
         r
         for r in real_clamps
         if not any(0 <= r["monotonic_ns"] - at <= RESET_WINDOW_NS for at in resets)
     ]
     assert not in_episode, in_episode[:5]
+    released = {
+        r["correlation_id"]: r["payload_hash"] for r in audit if r["decision"] == "released"
+    }
+    assert {r["correlation_id"]: r["payload_hash"] for r in admitted} == released
+    assert len({r["launch"] for r in audit + receipts}) == 1

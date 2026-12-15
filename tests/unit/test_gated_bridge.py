@@ -24,7 +24,12 @@ from aisle.harness.gateway_wire import (
     mint_capability,
 )
 from aisle.harness.validate import validate
-from aisle.nodes.budget_guard import clamp_joint_cmd, gripper_to_fingers, load_limits
+from aisle.nodes.budget_guard import (
+    clamp_gripper_cmd,
+    clamp_joint_cmd,
+    gripper_to_fingers,
+    load_limits,
+)
 from aisle.nodes.dora_genesis import RESET_SETTLE_TICKS, ResetQuarantine
 from aisle.nodes.gated_genesis import (
     AUDIT_NAME,
@@ -32,6 +37,7 @@ from aisle.nodes.gated_genesis import (
     Deferred,
     GatedNode,
     check_supported,
+    open_records,
     record_dir,
     require_home,
 )
@@ -84,11 +90,12 @@ def _values(event):
 
 def _drive(node):
     """Read every input the way a bridge that forwards all of them would:
-    each value once, in arrival order."""
+    each value once, in arrival order, one command per physics step."""
     out = []
     for event in node:
         if event.get("type") == "INPUT" and isinstance(event["value"], Deferred):
             _values(event)
+            _close_turn(node)
         out.append(event)
     return out
 
@@ -269,15 +276,20 @@ def _turn_event(topic, values, seq, stamp):
     )
 
 
-def _commit(turn, **counts):
+def _commit(turn, node=None, shutdown=False, **counts):
+    """Commit a turn the way the bridge does. With `node`, the commit goes
+    through the wrapper first, as every bridge input does."""
     names = sorted(counts)
-    return turn.commit(
-        {
-            **turn.stamp.metadata(),
-            "expected_inputs": names,
-            "expected_counts": [counts[n] for n in names],
-        }
-    )
+    metadata = {
+        **turn.stamp.metadata(),
+        "expected_inputs": names,
+        "expected_counts": [counts[n] for n in names],
+    }
+    if shutdown:
+        metadata["shutdown"] = True
+    if node is not None:
+        node.admit({"type": "INPUT", "id": "turn_commit", "value": None, "metadata": metadata})
+    return turn.commit(metadata)
 
 
 def test_two_commands_in_one_turn_advance_the_limit_once(tmp_path):
@@ -378,7 +390,7 @@ class LockstepBridge:
             counts[topic] = counts.get(topic, 0) + 1
             event = self.node.admit(_turn_event(topic, values, counts[topic], stamp))
             turn.accept(topic, event, event["metadata"])
-        actions = _commit(turn, **counts)
+        actions = _commit(turn, self.node, shutdown, **counts)
         self.turn_id += 1
         queued, was_reset = None, False
         for kind, event in actions:
@@ -565,3 +577,180 @@ def test_the_gated_graph_validates():
     its committed turn plan."""
     report = validate(REPO_ROOT / "graphs" / "gated_t0.yaml", REPO_ROOT, "franka", False)
     assert report["ok"] is True, report["errors"]
+
+
+def _closing(amount):
+    out = HOME.copy()
+    out[LIMITS.n_arm_dof :] = gripper_to_fingers(amount, LIMITS)
+    return out
+
+
+def _finger_target(actions):
+    """The finger target the bridge has after applying a turn's commands in
+    the order it reads them: a joint command sets every joint, a gripper
+    command then sets every finger."""
+    fingers = None
+    for kind, event in actions:
+        values = _values(event)
+        if kind == "joint_cmd":
+            fingers = values[LIMITS.n_arm_dof :]
+        elif kind == "gripper_cmd":
+            fingers = gripper_to_fingers(float(values[0]), LIMITS)
+    return fingers
+
+
+def test_a_turn_with_both_channels_moves_the_fingers_one_allowance(tmp_path):
+    """THR-5: the bridge reads `joint_cmd` and then `gripper_cmd` before one
+    physics step. With both closing the fingers, the target the simulator is
+    left with is one gripper step from the target before the turn, and the
+    next turn adds one more."""
+    one_step, _ = clamp_gripper_cmd(1.0, 0.0, LIMITS, False)
+    node, _ = _node(tmp_path, [])
+    reached = []
+    for turn_id in (5, 6):
+        stamp = TurnStamp(1, turn_id, NOW)
+        turn = BridgeTurn(stamp)
+        for topic, values in (("gripper_cmd", [1.0]), ("joint_cmd", _closing(1.0))):
+            event = node.admit(_turn_event(topic, values, 1, stamp))
+            turn.accept(topic, event, event["metadata"])
+        actions = _commit(turn, node, joint_cmd=1, gripper_cmd=1)
+        assert [kind for kind, _ in actions] == ["joint_cmd", "gripper_cmd"]
+        reached.append(_finger_target(actions))
+        _close_turn(node)
+    np.testing.assert_allclose(reached[0], gripper_to_fingers(one_step, LIMITS), atol=1e-7)
+    np.testing.assert_allclose(reached[1], gripper_to_fingers(2 * one_step, LIMITS), atol=1e-7)
+
+
+def test_a_refused_request_leaves_both_fingers_where_they_were(tmp_path):
+    """THR-7: a joint command that would place the two fingers differently
+    is held, so the committed fingers are always a pair. The gripper hold
+    the bridge is then given for a refused gripper request commands exactly
+    those finger positions: nothing moves."""
+    apart = _closing(0.5)
+    apart[-1] = HOME[-1]
+    events = [
+        _event("gripper_cmd", [1.0]),
+        _event("joint_cmd", apart, NOW + 1),
+        _event("gripper_cmd", [np.nan], NOW + 2),
+    ]
+    node, _ = _node(tmp_path, events)
+    out = _drive(node)
+    closed = gripper_to_fingers(float(_values(out[0])[0]), LIMITS)
+    np.testing.assert_allclose(_values(out[1])[LIMITS.n_arm_dof :], closed, atol=1e-7)
+    np.testing.assert_allclose(gripper_to_fingers(float(_values(out[2])[0]), LIMITS), closed)
+    assert [r["decision"] for r in _rows(tmp_path, RECEIPTS_NAME)] == ["receipt"]
+
+
+def test_commands_in_the_shutdown_turn_are_recorded_as_not_forwarded(tmp_path):
+    """THR-8: on a turn committed with the shutdown flag the bridge reads its
+    commands and exits without stepping. They get no decision and no
+    receipt, are given the hold, and are on record as not forwarded."""
+    node, _ = _node(tmp_path, [], settle_ticks=RESET_SETTLE_TICKS)
+    bridge = LockstepBridge(node)
+    bridge.run_turn([("reset", [3.0, 0.0])])
+    for _ in range(RESET_SETTLE_TICKS):
+        bridge.run_turn([])
+    assert bridge.run_turn([("joint_cmd", _near_home())]) is not None
+    stamp, turn = bridge.stamp(), BridgeTurn(bridge.stamp())
+    event = node.admit(_turn_event("joint_cmd", _near_home(0.002), 1, stamp))
+    turn.accept("joint_cmd", event, event["metadata"])
+    ((_, last),) = _commit(turn, node, shutdown=True, joint_cmd=1)
+    np.testing.assert_array_equal(_values(last), _near_home())
+    rows = [r for r in _rows(tmp_path, RECEIPTS_NAME) if r["decision"] != "reset"]
+    assert [(r["decision"], r["reason"]) for r in rows] == [
+        ("receipt", "ok"),
+        ("not_forwarded", "bridge_shutdown"),
+    ]
+    decisions = [r["decision"] for r in _rows(tmp_path, AUDIT_NAME)]
+    assert decisions.count("arrival") == 2 and decisions.count("pass") == 1
+
+
+def test_the_shutdown_flag_does_not_outlive_its_turn(tmp_path):
+    """THR-8: the flag belongs to the turn its commit closes, as in the
+    bridge; a later turn's commands are decided normally."""
+    node, _ = _node(tmp_path, [])
+    node.admit(
+        {"type": "INPUT", "id": "turn_commit", "value": None, "metadata": {"shutdown": True}}
+    )
+    _close_turn(node)
+    np.testing.assert_array_equal(
+        _values(node.admit(_event("joint_cmd", _near_home()))), _near_home()
+    )
+
+
+def test_a_relaunch_into_the_same_run_directory_keeps_its_rows_apart(tmp_path):
+    """THR-8: the rollout harness relaunches the bridge into the same run
+    directory with the next turn epoch. Both files then hold two launches;
+    every row names its launch, each launch opens with its turn epoch, and
+    sequence and arrival numbers restart with the launch."""
+    for launch, epoch in (("one", "1"), ("two", "2")):
+        capability = mint_capability("env-test")
+        audit, receipts = open_records(tmp_path, launch, epoch)
+        node = GatedNode(
+            FakeNode([_event("joint_cmd", _near_home()), _event("gripper_cmd", [0.0])]),
+            LiveGateway(capability, LIMITS, audit),
+            DriverVerifier(capability, LIMITS),
+            receipts,
+            settle_ticks=0,
+        )
+        _drive(node)
+        audit.close()
+        receipts.close()
+    for name in (AUDIT_NAME, RECEIPTS_NAME):
+        rows = _rows(tmp_path, name)
+        assert {r["launch"] for r in rows} == {"one", "two"}
+        for launch, epoch in (("one", "1"), ("two", "2")):
+            mine = [r for r in rows if r["launch"] == launch]
+            assert (mine[0]["decision"], mine[0]["reason"]) == ("launch", f"turn_epoch {epoch}")
+            assert [r["seq"] for r in mine] == list(range(len(mine)))
+            assert sorted(r["arrival"] for r in mine if "arrival" in r) == [1, 2]
+
+
+def test_a_held_gripper_request_keeps_the_fingers_of_the_same_turns_joint_command(tmp_path):
+    """THR-7: the bridge applies a turn's joint command and then its gripper
+    command. When the gripper request is refused, the hold it is given is
+    the finger position the joint command just set, so nothing moves back."""
+    node, _ = _node(tmp_path, [])
+    stamp = TurnStamp(1, 5, NOW)
+    turn = BridgeTurn(stamp)
+    for topic, values in (("joint_cmd", _closing(1.0)), ("gripper_cmd", [np.nan])):
+        event = node.admit(_turn_event(topic, values, 1, stamp))
+        turn.accept(topic, event, event["metadata"])
+    actions = _commit(turn, node, joint_cmd=1, gripper_cmd=1)
+    joint = _values(actions[0][1])
+    assert joint[-1] < HOME[-1], "the joint command closed the fingers one step"
+    np.testing.assert_allclose(_finger_target(actions), joint[LIMITS.n_arm_dof :], atol=1e-7)
+
+
+def test_a_command_the_driver_side_refuses_is_not_the_next_rate_reference(tmp_path):
+    """THR-5 / THR-6: a command the gateway released and the driver side
+    then refused was never applied. The bridge gets the hold, and the next
+    turn is limited against the target that was applied, not the refused
+    one."""
+    wild = HOME.copy()
+    wild[0] += 2.0
+    node, _ = _node(tmp_path, [])
+    node._verifier._nonce = "another-epoch"  # the driver side no longer accepts this gateway
+    np.testing.assert_array_equal(_values(node.admit(_event("joint_cmd", wild))), HOME)
+    _close_turn(node)
+    np.testing.assert_array_equal(node._gateway.reference()[0], HOME)
+    rows = _rows(tmp_path, RECEIPTS_NAME)
+    assert [(r["decision"], r["reason"]) for r in rows] == [
+        ("driver_rejected", "wrong_epoch_nonce")
+    ]
+
+
+def test_a_shutdown_commit_that_arrives_before_its_commands_still_applies(tmp_path):
+    """THR-8: the commit may arrive first and wait for the turn's commands.
+    The bridge keeps the shutdown flag until the turn finishes, and so does
+    the wrapper."""
+    node, _ = _node(tmp_path, [])
+    stamp = TurnStamp(1, 5, NOW)
+    turn = BridgeTurn(stamp)
+    assert _commit(turn, node, shutdown=True, joint_cmd=1) is None
+    event = node.admit(_turn_event("joint_cmd", _near_home(), 1, stamp))
+    turn.accept("joint_cmd", event, event["metadata"])
+    assert turn.ready_to_commit
+    ((_, last),) = turn.finish()
+    np.testing.assert_array_equal(_values(last), HOME)
+    assert [r["reason"] for r in _rows(tmp_path, RECEIPTS_NAME)] == ["bridge_shutdown"]
