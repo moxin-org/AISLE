@@ -56,7 +56,16 @@ SPEC_460_TABLE_SUCCESSORS = {
     "cse-causal-study-pilot-v21": "cse-causal-study-pilot-v22",
 }
 
-LATER_SUCCESSORS = {**SPEC_APPROVAL_SUCCESSORS, **SPEC_460_TABLE_SUCCESSORS}
+# ADR-75, issue #682: the gated-bridge manifest moved the registry hash
+GATED_BRIDGE_SUCCESSORS = {
+    "bnd-task-band-calibration-v20": "bnd-task-band-calibration-v21",
+}
+
+LATER_SUCCESSORS = {
+    **SPEC_APPROVAL_SUCCESSORS,
+    **SPEC_460_TABLE_SUCCESSORS,
+    **GATED_BRIDGE_SUCCESSORS,
+}
 
 UNUSED_HELPER_SUCCESSORS = {
     "cse-causal-study-v36": "cse-causal-study-v37",
@@ -73,7 +82,8 @@ def _assert_g1_successor_current(previous_id):
     assert successor["declaration"]["superseded"].startswith(f"{previous_id} (")
     latest_id = LATER_SUCCESSORS.get(successor_id)
     if latest_id:
-        # a spec acceptance moved the bound spec bytes, or a table that carries them, once more
+        # a spec acceptance moved the bound spec bytes, or a table that carries them, once
+        # more; or the gated-bridge manifest moved the registry hash
         latest = json.loads(
             (REPO_ROOT / "analysis/freeze" / latest_id / "freeze-manifest.json").read_text()
         )
@@ -477,7 +487,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 102
+    assert len(manifests) == 103
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -790,6 +800,38 @@ def test_p3_task_host_registry_successor_preserves_protocol_and_gates():
     }
     assert moved == {"registry", lineage}
     _assert_g1_successor_current(current_id)
+
+
+def test_gated_bridge_registry_successor_preserves_protocol_and_gates():
+    """BND-12/BND-13, CAP-7, ADR-75: the gated-bridge manifest entered the registry, so
+    BND needs a successor that changes only identity and lineage, binds the new registry
+    bytes, keeps the seed commitment and every pending gate, and stays unfrozen."""
+    root = REPO_ROOT / "analysis/freeze"
+    ((previous_id, current_id),) = GATED_BRIDGE_SUCCESSORS.items()
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
+    current = json.loads((root / current_id / "freeze-manifest.json").read_text())
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    assert current["seed_commitment"] == previous["seed_commitment"]
+    assert current["pending_gates"] == previous["pending_gates"]
+    assert not current["frozen"] and current["status"] == "registered_pending_review"
+    assert current["timestamp"] is None and current["timestamp_source"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {"registry", "seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
 
 
 @pytest.mark.parametrize(
