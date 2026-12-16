@@ -284,6 +284,7 @@ fn judge_requires_contact_lift_release_and_settling() {
         stamp: 0,
         base: [1., 1.],
         yaw: 0.,
+        tilt_deg: 0.,
         cube: [1., 1., 0.02],
         finger_contact: false,
         robot_contact: false,
@@ -371,6 +372,7 @@ fn judge_rejects_a_dropped_cube_even_if_it_settles_in_zone() {
             stamp: i * 200_000_000,
             base: [0., 0.],
             yaw: 0.,
+            tilt_deg: 0.,
             cube: [0.404, -0.23, 0.30],
             finger_contact: true,
             robot_contact: true,
@@ -384,6 +386,7 @@ fn judge_rejects_a_dropped_cube_even_if_it_settles_in_zone() {
             stamp: i * 200_000_000,
             base: [0., 0.],
             yaw: 0.,
+            tilt_deg: 0.,
             cube: [0.34, -0.23, 0.2],
             finger_contact: false,
             robot_contact: false,
@@ -398,6 +401,7 @@ fn judge_rejects_a_dropped_cube_even_if_it_settles_in_zone() {
         stamp: 3_000_000_000,
         base: [0., 0.],
         yaw: 0.,
+        tilt_deg: 0.,
         cube: [0.34, -0.23, 0.2],
         finger_contact: true,
         robot_contact: true,
@@ -409,6 +413,7 @@ fn judge_rejects_a_dropped_cube_even_if_it_settles_in_zone() {
             stamp: i * 200_000_000,
             base: [0., 0.],
             yaw: 0.,
+            tilt_deg: 0.,
             cube: [0.34, -0.23, 0.2],
             finger_contact: false,
             robot_contact: false,
@@ -430,6 +435,7 @@ fn judge_rejects_missing_physics_observations() {
         stamp: 0,
         base: [0., 0.],
         yaw: 0.,
+        tilt_deg: 0.,
         cube: [0.4, 0., 0.3],
         finger_contact: true,
         robot_contact: true,
@@ -585,4 +591,23 @@ fn leave_a_square_grid_corner_only_with_full_disc_clearance() {
     let route = map.transit_route(start, [1., 1.]).unwrap();
     assert!(map.clear(route[0]));
     assert!(map.transit_route([-0.66, -0.20], [1., 1.]).is_err());
+}
+
+/// CON-4, TC-8: bundled Adora Nano model includes the 5 kg bottom chassis ballast and matches provenance.
+#[test]
+fn nano_model_carries_chassis_ballast_and_matches_provenance() {
+    let root =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/robots/adora_nano");
+    let model = root.join("model.urdf");
+    let prov: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("provenance.json")).unwrap()).unwrap();
+    assert_eq!(
+        aisle_nano::assets::sha256(&model).unwrap(),
+        prov["studio_urdf_sha256"].as_str().unwrap()
+    );
+    let urdf = urdf_rs::read_file(&model).unwrap();
+    let base = urdf.links.iter().find(|l| l.name == "base_link").unwrap();
+    assert!((base.inertial.mass.value - 10.987692).abs() < 1e-6);
+    assert!((base.inertial.origin.xyz[2] - 0.077022).abs() < 1e-6);
+    assert_eq!(prov["chassis_ballast_override"]["ballast_mass_kg"], 5.0);
 }

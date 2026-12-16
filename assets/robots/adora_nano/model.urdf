@@ -44,9 +44,10 @@
   </material>
   <link name="base_link">
     <inertial>
-      <origin xyz="-0.00482 -0.004363 0.124638" rpy="0 0 0"/>
-      <mass value="5.987692"/>
-      <inertia ixx="0.162143326" ixy="0.001853346" ixz="0.007045481" iyy="0.110515552" iyz="0.000351892" izz="0.167827992"/>
+      <!-- Includes 5.0 kg bottom chassis ballast plate (0.22x0.22x0.03 m at z=0.020 m) via parallel-axis theorem -->
+      <origin xyz="-0.002627 -0.002378 0.077022" rpy="0 0 0"/>
+      <mass value="10.987692"/>
+      <inertia ixx="0.212570197" ixy="0.001796046" ixz="0.008419711" iyy="0.160953858" iyz="0.001595827" izz="0.208276495"/>
     </inertial>
     <visual>
       <origin xyz="0 0 0" rpy="0 0 0"/>

@@ -1,5 +1,13 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+
+/// Maximum permissible base tilt from vertical (+Z) across an episode (degrees).
+pub const MAX_TILT_DEG: f64 = 5.0;
+
+fn default_upright() -> bool {
+    true
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub stamp: u64,
@@ -7,6 +15,9 @@ pub struct Sample {
     /// Base heading in radians; absent from traces recorded before it was judged.
     #[serde(default)]
     pub yaw: f64,
+    /// Base tilt from vertical in degrees; absent from traces recorded before it was judged.
+    #[serde(default)]
+    pub tilt_deg: f64,
     pub cube: [f64; 3],
     pub finger_contact: bool,
     pub robot_contact: bool,
@@ -19,6 +30,15 @@ pub struct Verdict {
     pub placed: bool,
     pub furniture_contacts: u64,
     pub max_lift_m: f64,
+    /// Peak base tilt from vertical across all judged samples (degrees).
+    #[serde(default)]
+    pub peak_tilt_deg: f64,
+    /// Timestamp (ns) of the sample where peak base tilt occurred.
+    #[serde(default)]
+    pub peak_tilt_stamp: Option<u64>,
+    /// True iff base tilt stayed strictly below `MAX_TILT_DEG` on every judged sample.
+    #[serde(default = "default_upright")]
+    pub upright: bool,
     pub samples: u64,
 }
 pub struct Judge {
@@ -49,6 +69,9 @@ impl Judge {
                 placed: false,
                 furniture_contacts: 0,
                 max_lift_m: 0.,
+                peak_tilt_deg: 0.,
+                peak_tilt_stamp: None,
+                upright: true,
                 samples: 0,
             },
         }
@@ -66,11 +89,19 @@ impl Judge {
             s.base
                 .iter()
                 .chain(&s.cube)
-                .chain([&s.yaw])
-                .all(|x| x.is_finite()),
+                .chain([&s.yaw, &s.tilt_deg])
+                .all(|x| x.is_finite())
+                && s.tilt_deg >= 0.,
             "Invalid physics sample"
         );
         self.v.samples += 1;
+        if self.v.peak_tilt_stamp.is_none() || s.tilt_deg > self.v.peak_tilt_deg {
+            self.v.peak_tilt_deg = s.tilt_deg;
+            self.v.peak_tilt_stamp = Some(s.stamp);
+        }
+        if s.tilt_deg >= MAX_TILT_DEG {
+            self.v.upright = false;
+        }
         // Stationary means neither translating nor turning on the spot.
         let stopped = self.last.is_some_and(|p| {
             let turn = (s.yaw - p.yaw).rem_euclid(std::f64::consts::TAU);
