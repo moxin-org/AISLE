@@ -194,10 +194,17 @@ pub fn audit(root: &Path) -> Result<Value> {
     let pass_count = items.iter().filter(|v| v["passed"] == true).count();
     let delivered = pass_count == entries.len() && capture["terminal_acknowledged"] == true;
     let contact_free = diag["furniture_contacts"] == 0;
-    let passed = delivered && contact_free;
-    let result = json!({"success":passed,"all_deliveries_verified":delivered,"zero_robot_furniture_contacts":contact_free,"deliveries":pass_count,"required":entries.len(),"base_travel_m":travel,"frames":n,"cameras":capture["cameras"],"furniture_contact_samples":diag["furniture_contacts"],"terminal_acknowledged":capture["terminal_acknowledged"],"items":items});
+    let upright = stayed_upright(&diag);
+    let passed = delivered && contact_free && upright;
+    let result = json!({"success":passed,"all_deliveries_verified":delivered,"zero_robot_furniture_contacts":contact_free,"base_stayed_upright":upright,"peak_tilt_deg":diag["peak_tilt_deg"],"deliveries":pass_count,"required":entries.len(),"base_travel_m":travel,"frames":n,"cameras":capture["cameras"],"furniture_contact_samples":diag["furniture_contacts"],"terminal_acknowledged":capture["terminal_acknowledged"],"items":items});
     aisle_nano::runtime::write(&root.join("household-result.json"), &result)?;
     Ok(result)
+}
+
+/// Whether the judge kept the base upright for the whole mission. Runs recorded
+/// before tilt was judged carry no `upright` field and are not failed for it.
+fn stayed_upright(diag: &Value) -> bool {
+    diag.get("upright").is_none_or(|v| v == true)
 }
 
 /// Label the new replay with this household mission after the lossless recorder closes.
@@ -252,6 +259,15 @@ mod tests {
         assert!(check_roster(&entries[1..]).is_err());
         entries[0] = entries[1].clone();
         assert!(check_roster(&entries).is_err());
+    }
+
+    /// TC-8: a household mission in which the base tipped cannot be reported as a success.
+    #[test]
+    fn household_success_requires_an_upright_base() {
+        assert!(stayed_upright(&json!({"upright": true})));
+        assert!(!stayed_upright(&json!({"upright": false})));
+        assert!(!stayed_upright(&json!({"upright": null})));
+        assert!(stayed_upright(&json!({"furniture_contacts": 0})));
     }
 
     /// SCN-1, HAR-1. A tipped bundle overhanging the edge cannot count as a basket delivery.

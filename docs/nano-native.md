@@ -70,8 +70,17 @@ Nexus simulator ── RGB + depth + camera pose + robot state ──▶ policy
 ```
 
 The judge pairs each oracle row with the simulator's `state` of the same
-observation and uses only its base heading: arrival requires the base to be
-neither translating nor turning. It never reads policy or guard output.
+observation and uses only its base attitude: arrival requires the base to be
+neither translating nor turning, and every task, household sorting included,
+fails if the base tilts 5° or more from vertical on any judged observation.
+`peak_tilt_deg` and `peak_tilt_stamp` record the worst sample; traces recorded
+before tilt was judged carry no tilt and are not failed for it. The judge never
+reads policy or guard output.
+
+The bundled `assets/robots/adora_nano/model.urdf` merges a 5.0 kg chassis
+ballast plate into `base_link` (`chassis_ballast_override` in its
+`provenance.json`). Results recorded before this change, including those in
+ADR-74 and the PEAR guide, used the unballasted model with SHA-256 `a03319b7…`.
 
 Hot topics use Arrow arrays: `state` Float32[24] is world XYZ + quaternion XYZW +
 17 URDF-ordered joints; RGB is UInt8[640×480×3], depth Float32[640×480], camera
