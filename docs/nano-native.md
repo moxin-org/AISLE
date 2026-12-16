@@ -97,7 +97,9 @@ Controller completion cannot set success. Furniture contact fails the
 overall task. Contact auditing reads only the active GPU contact range, requires contact separation ≤1.5 mm, and checks both fingers in the same physics step. Missing judge observations fail evaluation. Robot self-collision remains disabled in this inherited simulation model. There is no weld, object attachment or root teleport during rollout.
 The guard enforces velocity/position limits, coarse reach/floor sanity bounds and
 base/arm mutual exclusion. These bounds do not prevent arm–furniture collisions.
-IK plans reject branch jumps over 1.5 rad between waypoints. Loaded arm motion is
+IK plans reject branch jumps over 1.5 rad between waypoints. Pickup descent
+and lift are split into five straight-line Cartesian steps, so the jaws do not
+sweep sideways into the object; the unloaded descent is limited to 0.25 rad/s. Loaded arm motion is
 limited to 0.20 rad/s; this remains a waypoint controller, not a collision planner.
 
 The experimental bridge applies URDF effort limits (the underlying URDF importer

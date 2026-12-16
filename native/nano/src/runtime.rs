@@ -527,6 +527,42 @@ pub fn node(role: &str) -> Result<()> {
     Ok(())
 }
 
+/// Number of Cartesian vertical sub-waypoints used for pick descent and lift
+/// so joint-space interpolation does not sweep laterally into the target object.
+pub const VERTICAL_DESCENT_STEPS: usize = 5;
+
+/// Subdivide a Cartesian TCP segment into `steps` linearly spaced waypoints,
+/// solving IK sequentially from `initial` and validating continuous joint
+/// transitions at every step to prevent lateral jaw sweep or elbow flips.
+#[allow(clippy::too_many_arguments)]
+pub fn solve_cartesian_segment(
+    robot: &Robot,
+    arm: &str,
+    link: &str,
+    tcp: Vector3<f64>,
+    start: Vector3<f64>,
+    end: Vector3<f64>,
+    align_dir: Option<Vector3<f64>>,
+    initial: &[f64],
+    grip: f64,
+    steps: usize,
+) -> Result<Vec<Vec<f64>>> {
+    let steps = steps.max(1);
+    let joints = robot.arm(arm)?;
+    let mut q = initial.to_vec();
+    let mut out = Vec::with_capacity(steps);
+    for step in 1..=steps {
+        let frac = step as f64 / steps as f64;
+        let point = start + (end - start) * frac;
+        let mut next = robot.ik_axis(arm, link, tcp, point, Vector3::x(), align_dir, &q)?;
+        crate::safety::validate_arm_transition(&q, &next, &joints[..5])?;
+        next[joints[5]] = grip;
+        q = next.clone();
+        out.push(next);
+    }
+    Ok(out)
+}
+
 pub(crate) struct Policy {
     pub(crate) config: Config,
     pub(crate) robot: Robot,
@@ -540,6 +576,10 @@ pub(crate) struct Policy {
     pub(crate) depart_from: Option<[f64; 2]>,
     transit: Option<Map>,
     pub(crate) poses: Vec<Vec<f64>>,
+    pub(crate) descent_poses: Vec<Vec<f64>>,
+    pub(crate) descent_index: usize,
+    pub(crate) lift_poses: Vec<Vec<f64>>,
+    pub(crate) lift_index: usize,
     pub(crate) pose_index: usize,
     pub(crate) external_skill: bool,
     pub(crate) pose_offset: usize,
@@ -560,6 +600,10 @@ impl Policy {
             item_height: 0.04,
             depart_from: None,
             poses: Vec::new(),
+            descent_poses: Vec::new(),
+            descent_index: 0,
+            lift_poses: Vec::new(),
+            lift_index: 0,
             pose_index: 0,
             external_skill: false,
             pose_offset: 0,
@@ -652,6 +696,10 @@ impl Policy {
             solve(0.10, true)?
         };
         self.poses = poses;
+        self.descent_poses.clear();
+        self.descent_index = 0;
+        self.lift_poses.clear();
+        self.lift_index = 0;
         self.pose_index = 0;
         self.pose_offset = 4;
         self.stage = "manipulate".into();
@@ -811,46 +859,77 @@ impl Policy {
                     * Vector3::y()
                     * if self.config.arm == "left" { 1. } else { -1. };
                 let arm = self.robot.arm(&self.config.arm)?;
-                let mut initial = q.to_vec();
-                for (p, grip) in [
-                    (local + Vector3::z() * 0.10, -0.2),
-                    (local, -0.2),
-                    (local, 0.75),
-                    (local + Vector3::z() * 0.10, 0.75),
-                ] {
-                    let mut solved = self.robot.ik_axis(
-                        &self.config.arm,
-                        &link,
-                        offset,
-                        p,
-                        Vector3::x(),
-                        Some(dir),
-                        &initial,
-                    )?;
-                    solved[arm[5]] = grip;
-                    self.poses.push(solved.clone());
-                    initial = solved;
-                }
+                let pre_grasp_pt = local + Vector3::z() * 0.10;
+                let mut pre_grasp = self.robot.ik_axis(
+                    &self.config.arm,
+                    &link,
+                    offset,
+                    pre_grasp_pt,
+                    Vector3::x(),
+                    Some(dir),
+                    q,
+                )?;
+                pre_grasp[arm[5]] = -0.2;
+                let mut descent_chain = solve_cartesian_segment(
+                    &self.robot,
+                    &self.config.arm,
+                    &link,
+                    offset,
+                    pre_grasp_pt,
+                    local,
+                    Some(dir),
+                    &pre_grasp,
+                    -0.2,
+                    VERTICAL_DESCENT_STEPS,
+                )?;
+                let grasp_open = descent_chain.pop().context("empty Cartesian descent")?;
+                let mut grasp_closed = grasp_open.clone();
+                grasp_closed[arm[5]] = 0.75;
+                let mut lift_chain = solve_cartesian_segment(
+                    &self.robot,
+                    &self.config.arm,
+                    &link,
+                    offset,
+                    local,
+                    pre_grasp_pt,
+                    Some(dir),
+                    &grasp_closed,
+                    0.75,
+                    VERTICAL_DESCENT_STEPS,
+                )?;
+                let post_lift = lift_chain.pop().context("empty Cartesian lift")?;
+                self.poses = vec![pre_grasp, grasp_open, grasp_closed, post_lift.clone()];
+                self.descent_poses = descent_chain;
+                self.descent_index = 0;
+                self.lift_poses = lift_chain;
+                self.lift_index = 0;
+                let mut initial = post_lift;
                 if !self.external_skill {
                     let drop = base
                         .inverse_transform_point(&Vector3::from(self.config.drop).into())
                         .coords;
-                    for (p, grip) in [
-                        (drop + Vector3::z() * 0.10, 0.75),
-                        (drop + Vector3::z() * 0.015, 0.75),
-                        (drop + Vector3::z() * 0.015, -0.2),
-                        (drop + Vector3::z() * 0.10, -0.2),
+                    let drop_high = drop + Vector3::z() * 0.10;
+                    let drop_low = drop + Vector3::z() * 0.015;
+                    for (start, end, grip, steps) in [
+                        (pre_grasp_pt, drop_high, 0.75, 4usize),
+                        (drop_high, drop_low, 0.75, VERTICAL_DESCENT_STEPS),
+                        (drop_low, drop_low, -0.2, 1usize),
+                        (drop_low, drop_high, -0.2, VERTICAL_DESCENT_STEPS),
                     ] {
-                        let mut solved = self.robot.ik_axis(
+                        let solved = solve_cartesian_segment(
+                            &self.robot,
                             &self.config.arm,
                             &link,
                             offset,
-                            p,
-                            Vector3::x(),
+                            start,
+                            end,
                             Some(dir),
                             &initial,
-                        )?;
-                        solved[arm[5]] = grip;
+                            grip,
+                            steps,
+                        )?
+                        .pop()
+                        .context("empty drop segment")?;
                         self.poses.push(solved.clone());
                         initial = solved;
                     }
@@ -870,17 +949,32 @@ impl Policy {
                 bail!("RGB target not found; no oracle fallback");
             }
         } else if self.stage == "manipulate" {
-            let goal = &self.poses[self.pose_index];
+            let sub_descent = self.pose_offset == 0
+                && self.pose_index == 1
+                && self.descent_index < self.descent_poses.len();
+            let sub_lift = self.pose_offset == 0
+                && self.pose_index == 3
+                && self.lift_index < self.lift_poses.len();
+            let goal = if sub_descent {
+                &self.descent_poses[self.descent_index]
+            } else if sub_lift {
+                &self.lift_poses[self.lift_index]
+            } else {
+                &self.poses[self.pose_index]
+            };
             let arm = self.robot.arm(&self.config.arm)?;
             let mut error = 0f64;
-            // Carrying a friction-held object needs lower arm acceleration than
-            // the unloaded approach. The gripper keeps its independent closure.
+            // Vertical descent and carrying a friction-held object use lower arm
+            // velocity caps to avoid nudging the object or exciting chassis pitch.
             let carrying = matches!(self.pose_index + self.pose_offset, 3..=5);
+            let descending = sub_descent || (self.pose_offset == 0 && self.pose_index == 1);
             for &i in &arm {
                 let e = goal[i] - q[i];
                 let gripper = i == arm[5];
                 let (gain, cap) = if carrying && !gripper {
                     (1.0, 0.20)
+                } else if descending && !gripper {
+                    (1.4, 0.25)
                 } else {
                     (2.0, 0.45)
                 };
@@ -889,21 +983,38 @@ impl Policy {
                     error = error.max(e.abs());
                 }
             }
-            let minimum = if matches!(self.pose_index + self.pose_offset, 2 | 6) {
-                15
+            if sub_descent || sub_lift {
+                if error < 0.035 || seq - self.stage_frame > 40 {
+                    ensure!(
+                        error < 0.12,
+                        "Arm stalled during vertical Cartesian sub-step (pose {}): {error:.3} rad",
+                        self.pose_index
+                    );
+                    if sub_descent {
+                        self.descent_index += 1;
+                    } else {
+                        self.lift_index += 1;
+                    }
+                    self.stage_frame = seq;
+                }
             } else {
-                5
-            };
-            if error < 0.025 && seq - self.stage_frame > minimum || seq - self.stage_frame > 150 {
-                ensure!(
-                    error < 0.08,
-                    "Arm stalled at pose {}: {error:.3} rad",
-                    self.pose_index
-                );
-                self.pose_index += 1;
-                self.stage_frame = seq;
-                if self.pose_index == self.poses.len() {
-                    self.stage = "settle".into();
+                let minimum = if matches!(self.pose_index + self.pose_offset, 2 | 6) {
+                    15
+                } else {
+                    5
+                };
+                if error < 0.025 && seq - self.stage_frame > minimum || seq - self.stage_frame > 150
+                {
+                    ensure!(
+                        error < 0.08,
+                        "Arm stalled at pose {}: {error:.3} rad",
+                        self.pose_index
+                    );
+                    self.pose_index += 1;
+                    self.stage_frame = seq;
+                    if self.pose_index == self.poses.len() {
+                        self.stage = "settle".into();
+                    }
                 }
             }
         } else if self.stage == "settle" && seq - self.stage_frame > 15 {
@@ -1053,5 +1164,176 @@ mod household_tests {
             }
         }
         std::fs::remove_dir_all(output).unwrap();
+    }
+
+    /// BG-2: 5-step Cartesian vertical descent tracks straight down within 3 mm laterally without elbow flips.
+    #[test]
+    fn cartesian_vertical_descent_stays_vertical_and_continuous() {
+        let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/robots/adora_nano/model.urdf");
+        let robot = Robot::read(&model).unwrap();
+        let tcp = Vector3::new(0.012, 0., -0.12);
+        let q0 = vec![0.; 17];
+        for (arm, sign) in [("right", -1.), ("left", 1.)] {
+            let link = format!("{arm}_wrist_housing");
+            let grasp = Vector3::new(0.41, sign * 0.23, 0.205);
+            let pre_grasp = grasp + Vector3::z() * 0.10;
+            let dir = Vector3::y() * sign;
+            let q_pre = robot
+                .ik_axis(arm, &link, tcp, pre_grasp, Vector3::x(), Some(dir), &q0)
+                .unwrap();
+            let chain = solve_cartesian_segment(
+                &robot,
+                arm,
+                &link,
+                tcp,
+                pre_grasp,
+                grasp,
+                Some(dir),
+                &q_pre,
+                -0.2,
+                VERTICAL_DESCENT_STEPS,
+            )
+            .unwrap();
+            assert_eq!(chain.len(), VERTICAL_DESCENT_STEPS);
+            let mut prev_z = pre_grasp.z;
+            for (idx, q) in chain.iter().enumerate() {
+                let p = robot
+                    .fk(&link, q)
+                    .unwrap()
+                    .transform_point(&tcp.into())
+                    .coords;
+                let xy_err = ((p.x - grasp.x).powi(2) + (p.y - grasp.y).powi(2)).sqrt();
+                assert!(
+                    xy_err < 0.003,
+                    "{arm} descent step {idx} drifted laterally by {xy_err:.4} m"
+                );
+                assert!(p.z < prev_z, "{arm} descent step {idx} did not decrease Z");
+                prev_z = p.z;
+            }
+            let lift = solve_cartesian_segment(
+                &robot,
+                arm,
+                &link,
+                tcp,
+                grasp,
+                pre_grasp,
+                Some(dir),
+                chain.last().unwrap(),
+                0.75,
+                VERTICAL_DESCENT_STEPS,
+            )
+            .unwrap();
+            assert_eq!(lift.len(), VERTICAL_DESCENT_STEPS);
+            let top = robot
+                .fk(&link, lift.last().unwrap())
+                .unwrap()
+                .transform_point(&tcp.into())
+                .coords;
+            assert!((top - pre_grasp).norm() < 0.003);
+        }
+    }
+
+    /// BG-2: driving `Policy::step` through pickup visits every descent and lift sub-waypoint
+    /// and keeps the executed (not just planned) tool path vertical between the two heights.
+    #[test]
+    fn executed_descent_and_lift_follow_the_vertical_sub_waypoints() {
+        let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/robots/adora_nano/model.urdf");
+        let robot = Robot::read(&model).unwrap();
+        let tcp = Vector3::new(0.012, 0., -0.12);
+        let link = "right_wrist_housing";
+        let grasp = Vector3::new(0.41, -0.23, 0.205);
+        let above = grasp + Vector3::z() * 0.10;
+        let dir = Some(-Vector3::y());
+        let grip = robot.arm("right").unwrap()[5];
+        let mut pre = robot
+            .ik_axis("right", link, tcp, above, Vector3::x(), dir, &[0.; 17])
+            .unwrap();
+        pre[grip] = -0.2;
+        let segment = |from, to, seed: &[f64], g| {
+            solve_cartesian_segment(
+                &robot,
+                "right",
+                link,
+                tcp,
+                from,
+                to,
+                dir,
+                seed,
+                g,
+                VERTICAL_DESCENT_STEPS,
+            )
+            .unwrap()
+        };
+        let mut descent = segment(above, grasp, &pre, -0.2);
+        let open = descent.pop().unwrap();
+        let mut closed = open.clone();
+        closed[grip] = 0.75;
+        let mut lift = segment(grasp, above, &closed, 0.75);
+        let top = lift.pop().unwrap();
+
+        let config = Config {
+            model: model.clone(),
+            output: std::env::temp_dir(),
+            map: Map {
+                bounds: [-6., 6., -5., 5.],
+                clearance: 0.55,
+                obstacles: vec![],
+            },
+            goal: [0., 0.],
+            drop: [0.41, -0.23, 0.2],
+            task: "pickup".into(),
+            arm: "right".into(),
+            seed: 0,
+            max_frames: 1000,
+        };
+        let mut p = Policy::new(config, Robot::read(&model).unwrap()).unwrap();
+        p.external_skill = true;
+        p.poses = vec![pre.clone(), open, closed, top];
+        p.descent_poses = descent;
+        p.lift_poses = lift;
+        p.stage = "manipulate".into();
+
+        // Ideal velocity tracking at the 5 Hz control period, starting above the object.
+        let mut state = vec![0.; 24];
+        state[6] = 1.;
+        state[7..].copy_from_slice(&pre);
+        let (mut drift, mut lowest, mut seq) = (0f64, f64::INFINITY, 0);
+        while p.stage == "manipulate" {
+            seq += 1;
+            assert!(seq < 400, "pickup stalled at pose {}", p.pose_index);
+            let moving = matches!(p.pose_index, 1 | 3);
+            let (v, _, _) = p
+                .step(
+                    seq,
+                    seq * 200_000_000,
+                    &state,
+                    &[],
+                    &[],
+                    &Isometry3::identity(),
+                    0,
+                    0,
+                )
+                .unwrap();
+            for (q, v) in state[7..].iter_mut().zip(&v) {
+                *q += v * 0.2;
+            }
+            let at = robot
+                .fk(link, &state[7..])
+                .unwrap()
+                .transform_point(&tcp.into())
+                .coords;
+            lowest = lowest.min(at.z);
+            if moving {
+                drift = drift.max((at.x - grasp.x).hypot(at.y - grasp.y));
+            }
+        }
+        assert_eq!(p.descent_index, VERTICAL_DESCENT_STEPS - 1);
+        assert_eq!(p.lift_index, VERTICAL_DESCENT_STEPS - 1);
+        assert_eq!(p.stage, "settle");
+        assert!((lowest - grasp.z).abs() < 0.01, "lowest point {lowest:.4}");
+        assert!(drift < 0.01, "executed path drifted {drift:.4} m sideways");
+        eprintln!("executed drift {drift:.4} m in {seq} frames");
     }
 }
