@@ -35,7 +35,8 @@ turn that opens in that state the wrapper keeps `gripper_cmd` from the
 bridge: it holds the turn's commit until the turn's inputs are complete,
 takes `gripper_cmd` out of the commit's counts, and hands the bridge one
 joint command that carries the fingers (the turn's own, or one it adds when
-the turn has none). Turns that open with the fingers together, which is
+the turn has none). That one command gets one receipt, which names every
+request it carried. Turns that open with the fingers together, which is
 every turn of the expert graph, pass through as before.
 
 The gateway lives in the bridge process because VAL-5 allows nothing between
@@ -67,6 +68,7 @@ independent clock.
 
 from __future__ import annotations
 
+import contextlib
 import os
 from pathlib import Path
 from typing import Any
@@ -79,6 +81,7 @@ from aisle.harness.gateway_wire import (
     DriverVerifier,
     FileAuditStream,
     LiveGateway,
+    payload_hash,
     step_ratio,
 )
 from aisle.turns import ProtocolError, require_turn_stamp
@@ -199,6 +202,8 @@ class GatedNode:
         self._applied = self._verifier.snapshot()[0]
         self._receipted = False
         self._ahead = False  # the rate reference ran ahead of the applied target
+        self._by_gripper = False  # an applied gripper request set the fingers
+        self._unrecorded = False  # a receipts row could not be written
 
     def send_output(self, output_id: Any, *args: Any, **kwargs: Any) -> Any:
         if output_id == "sim_turn":
@@ -209,17 +214,30 @@ class GatedNode:
     # would go around the gateway, so it fails instead of being delegated.
 
     def __iter__(self):
+        # the bridge closes its last turn without opening another, so what
+        # it left unread is recorded when the stream ends
         try:
             for event in self._raw:
                 yield from self.route(self.admit(event))
-        finally:
-            # the bridge closes its last turn without opening another
-            self._flush_unread()
+        except BaseException:
+            # the stream ended on an error: that error is the one to report,
+            # not a record that could not be written on the way out
+            with contextlib.suppress(RuntimeError):
+                self._flush_unread()
+            raise
+        self._flush_unread()
 
     def _record(self, row: dict) -> bool:
         ok = self._receipts.write({"monotonic_ns": self._now_ns, **row})
-        if not ok:
-            self._gateway.stop()  # THR-7 / THR-8: no record, no further motion
+        if not ok and not self._unrecorded:
+            # THR-7 / THR-8: no record, no further motion. The stop is put on
+            # record in the audit file now: the row lost here may belong to
+            # the session's last step, after which no request arrives
+            self._unrecorded = True
+            if not self._gateway.stop(now_ns=self._now_ns, reason="receipt_sink_failure"):
+                raise RuntimeError(
+                    "neither gateway record can be written; the bridge stops (THR-8)"
+                )
         return ok
 
     def _close_turn(self) -> None:
@@ -248,7 +266,9 @@ class GatedNode:
         step means the limit was not kept."""
         target = self._verifier.snapshot()[0]
         if self._receipted:
-            ratio = step_ratio(self._applied, target, self._gateway.limits)
+            ratio = step_ratio(
+                self._applied, target, self._gateway.limits, gripper=self._by_gripper
+            )
             if ratio > STEP_SLACK:
                 self._record(
                     {
@@ -256,10 +276,11 @@ class GatedNode:
                         "decision": "step_over_allowance",
                         "reason": "after_reset" if self._ahead else "in_episode",
                         "allowances": round(ratio, 3),
+                        "fingers": "gripper_cmd" if self._by_gripper else "joint_cmd",
                     }
                 )
         self._ahead = not np.array_equal(self._gateway.reference()[0], target)
-        self._applied, self._receipted = target, False
+        self._applied, self._receipted, self._by_gripper = target, False, False
 
     def _flush_unread(self) -> None:
         for arrival, channel, value in self._pending:
@@ -331,8 +352,10 @@ class GatedNode:
             meta = event.get("metadata") or {}
             if require_turn_stamp(meta, context="gripper_cmd") != stamp:
                 raise ProtocolError("gripper_cmd does not belong to the open turn")
-            if meta.get("env_id") not in (None, 0) or isinstance(meta.get("env_id"), bool):
-                raise ProtocolError(f"gripper_cmd env_id {meta.get('env_id')!r} outside [0, 1)")
+            env_id = meta.get("env_id")
+            # as `BridgeTurn`: an integer and no coercion, so 0.0 is refused
+            if env_id is not None and (type(env_id) is not int or env_id != 0):
+                raise ProtocolError(f"gripper_cmd env_id {env_id!r} outside [0, 1)")
             seq = meta.get("seq")
             if isinstance(seq, bool) or not isinstance(seq, int) or seq < 1 or seq in seqs:
                 raise ProtocolError(f"gripper_cmd seq {seq!r} is missing or repeated")
@@ -406,17 +429,30 @@ class GatedNode:
         self._settle_left = self._settle_ticks
         self._reset_in_turn = True
         self._applied, self._receipted, self._ahead = self._verifier.snapshot()[0], False, False
+        self._by_gripper = False
         # THR-8: the boundary is on record, so a reader can tell a stale
         # command limited just after a reset from a clamp inside an episode
         self._record({"channel": None, "decision": "reset", "reason": "ok"})
         return raw.to_numpy(zero_copy_only=False)
 
-    def _hold(self, topic: str) -> np.ndarray:
+    def _hold(self, topic: str, request: dict) -> np.ndarray:
         """The command that moves nothing. The bridge puts every finger at a
         gripper hold's one value, so fingers this turn's joint command set
-        apart become a pair again, on both sides."""
+        apart become a pair again, on both sides. That changes the target
+        the joint command's receipt describes, so the hold is recorded with
+        its own hash against the request it answers (THR-8)."""
         value = self._verifier.hold(topic)
         if topic == "gripper_cmd":
+            if self._verifier.fingers_apart:
+                self._record(
+                    {
+                        **request,
+                        "channel": topic,
+                        "decision": "hold_applied",
+                        "reason": "fingers_paired",
+                        "payload_hash": payload_hash(topic, value),
+                    }
+                )
             self._verifier.pair(float(value[0]))
             self._gateway.pair(float(value[0]))
         return value
@@ -463,6 +499,7 @@ class GatedNode:
                 )
             return self._verifier.hold(wire)
         committed, released = self._verifier.snapshot(), self._gateway.turn_target()
+        answered: dict = {}
         if folded:
             command = self._gateway.submit_folded(
                 {
@@ -473,38 +510,42 @@ class GatedNode:
             )
         else:
             values, stamp, arrival = requests[wire]
-            _, command = self._gateway.submit(
+            result, command = self._gateway.submit(
                 wire,
                 values,
                 sim_time_ns=stamp,
                 now_ns=self._now_ns,
                 source=self._source(wire, arrival),
             )
+            answered = {"correlation_id": result.get("correlation_id")}
+        # a hold answers the request the bridge is reading (folded turns
+        # hold a joint command, which is never recorded as a hold)
+        answered = {**answered, "arrival": arrivals.get(wire)}
         if command is None:
-            return self._hold(wire)
+            return self._hold(wire, answered)
         applied, row = self._verifier.admit(wire, command.values, command.envelope, self._now_ns)
-        mark = {"folded": True} if folded else {}
-        recorded = all(
-            [
-                self._record(
-                    {
-                        **row,
-                        **mark,
-                        "channel": channel,
-                        "correlation_id": correlation_id,
-                        "arrival": arrivals[channel],
-                    }
-                )
-                for channel, correlation_id in command.parts
-            ]
-        )
+        first = command.parts[0]
+        # THR-8: one bridge command, one row, in one write. A folded command
+        # names every request it carries
+        carried = {"correlation_id": first[1], "arrival": arrivals[first[0]]}
+        if folded:
+            carried = {
+                **carried,
+                "folded": True,
+                "requests": [
+                    {"channel": channel, "correlation_id": cid, "arrival": arrivals[channel]}
+                    for channel, cid in command.parts
+                ],
+            }
+        recorded = self._record({**row, **carried})
         if row["decision"] != "receipt" or not recorded:
             # refused by the driver side, or the receipt could not be
             # recorded: do not move, and do not count the command as applied
             self._verifier.restore(committed)
             self._gateway.retract(released)
-            return self._hold(wire)
+            return self._hold(wire, answered)
         self._receipted = True
+        self._by_gripper = self._by_gripper or any(c == "gripper_cmd" for c, _ in command.parts)
         return applied
 
 

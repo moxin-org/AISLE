@@ -67,7 +67,11 @@ not when the command arrives.
    environment, epoch, payload and sequence number (THR-4, THR-6) and writes
    a receipt to `actuation-receipts.jsonl` with the same hash, computed
    from the value it admits. If the receipt cannot be written the command is
-   not applied and the session stops.
+   not applied and the session stops. When any row of the receipts file
+   cannot be written, the wrapper writes a `stop` row (`receipt_sink_failure`)
+   to the audit file at once, so the failure shows even when no further
+   command arrives. If that row cannot be written either, the bridge process
+   stops.
 5. A refused command is replaced by the last committed target, never
    dropped: the bridge closes each turn by counting commands, and holding
    position is the fail-closed outcome (THR-7). Joints and gripper share one
@@ -116,7 +120,12 @@ The cost is stated in the record, not hidden: the first target applied after
 a reset can be many rate allowances from the last applied target (home).
 When a turn's applied target is more than one allowance from the previous
 turn's, the wrapper writes a `step_over_allowance` row to the receipts file
-with the size in allowances and a reason. The reason is `after_reset` when
+with the size in allowances and a reason. A finger is measured against the
+allowance of the channel that placed it: the gripper channel's when an
+applied gripper request set the fingers in that turn, and the joint
+channel's otherwise, which is the smaller of the two (0.5 mm against about
+1.7 mm a step for the Franka). The row's `fingers` field names the channel
+used. The reason is `after_reset` when
 the reference was ahead of the applied target before the turn, which only
 commands dropped after a reset cause, and `in_episode` otherwise. An
 `in_episode` row means the limit was not kept, and fails the safety report.
@@ -145,8 +154,13 @@ for that turn:
   that finger stood, using the guard's gripper clamp per finger, and
   overrides the joint request's fingers, as the bridge's order of
   application does. A refused request changes nothing of its own.
-- Each request gets its own `released` row and its own receipt, marked
-  `folded`, with the hash of the one command the bridge was given.
+- Each request gets its own `released` row in the audit file, marked
+  `folded`, with the hash of the one command the bridge was given. The
+  receipts file gets one row for that one command, written in one write:
+  it is marked `folded` and its `requests` field lists the channel,
+  correlation id and arrival number of every request the command carried.
+- If recording one request trips the gateway's teardown, the whole command
+  is cancelled, the request accepted before it included.
 - The command is signed with its whole-arm target, and the driver side
   admits it only with that target.
 
@@ -154,7 +168,11 @@ When the fingers are a pair again the next turn passes through as before.
 In a turn that opens with the fingers together, a joint command that parts
 them followed by a refused gripper request leaves them together: the bridge
 applies the gripper hold to both fingers, within one allowance of where they
-stood, and the gateway and the driver side record that position.
+stood, and the gateway and the driver side record that position. The hold
+changed the target that the joint command's receipt describes, so the
+wrapper writes a `hold_applied` row (`fingers_paired`) to the receipts file
+with the refused request's correlation id and arrival number and the hash of
+the gripper value the bridge was given.
 
 The expert graph never parts the fingers, so its turns never take this path.
 
@@ -267,7 +285,8 @@ turn or a relaunch. The unit tests do.
 - No simulator run exercises the fingers-apart path. It is covered by unit
   tests against the bridge's real turn class.
 - A hold is handed to the bridge without a `released` row or a receipt. The
-  refusal is on record; the hold value itself is not hashed.
+  refusal is on record; the hold value itself is not hashed, except for a
+  gripper hold that puts parted fingers back together (`hold_applied`).
 - The gateway's own decision rows hash the joint array of its internal
   command. For a gripper command that array is the pre-turn target, so use
   the `released` row's `payload_hash` for what was sent.

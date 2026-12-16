@@ -160,6 +160,19 @@ def _command(row: dict) -> tuple:
     return row.get("launch"), row.get("correlation_id")
 
 
+def _requests(row: dict) -> list[dict]:
+    """The requests one receipts row stands for: a folded bridge command
+    carries two, and names each."""
+    carried = row.get("requests")
+    if isinstance(carried, list) and carried:
+        return [r for r in carried if isinstance(r, dict)]
+    return [row]
+
+
+def _commands(row: dict) -> list[tuple]:
+    return [(row.get("launch"), r.get("correlation_id")) for r in _requests(row)]
+
+
 def _record_problems(audit: list[dict], receipts: list[dict]) -> list[str]:
     problems = []
     for name, rows in ((AUDIT_NAME, audit), (RECEIPTS_NAME, receipts)):
@@ -208,7 +221,11 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         decision, key = row.get("decision"), _command(row)
         tag = ARRIVAL_IN_SOURCE.search(str(row.get("source", "")))
         ending = decision == "stop" or row.get("reason") in SESSION_ENDING
-        if (decision in ("pass", "clamp") and key in settling) or (
+        if decision == "stop" and row.get("correlation_id") is None:
+            # the driver side could not write a receipts row: no request
+            counts["stops"] += 1
+            counts["record_failures"] += 1
+        elif (decision in ("pass", "clamp") and key in settling) or (
             decision in WITHHELD
             and not ending
             and tag
@@ -245,7 +262,12 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
     arrived = set(arrivals)
     if len(arrived) != len(arrivals) or not all(isinstance(a, int) for _, a in arrivals):
         problems.append(f"{AUDIT_NAME} arrival numbers are missing or repeated")
-    closed = {(r.get("launch"), r.get("arrival")) for r in receipts if "arrival" in r}
+    closed = {
+        (row.get("launch"), r.get("arrival"))
+        for row in receipts
+        for r in _requests(row)
+        if "arrival" in r
+    }
     for row in audit:
         tagged = ARRIVAL_IN_SOURCE.search(str(row.get("source", "")))
         if tagged and row.get("decision") in WITHHELD:
@@ -258,14 +280,18 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
     elif arrived - closed:
         problems.append(f"{len(arrived - closed)} request(s) arrived with no recorded outcome")
     admitted = [r for r in receipts if r.get("decision") == "receipt"]
-    applied = [_command(r) for r in admitted]
+    # one receipt is one command the bridge applied; a folded one carries
+    # two requests, so requests and commands are counted apart
+    applied = [key for r in admitted for key in _commands(r)]
     rejected = [r for r in receipts if r.get("decision") == "driver_rejected"]
     unchecked = [key for key in applied if key not in decided]
-    unreceipted = decided - set(applied) - {_command(r) for r in rejected}
+    unreceipted = decided - set(applied) - {key for r in rejected for key in _commands(r)}
     # THR-8: both sides hash the channel and the value handed to the bridge
     unmatched = sum(
         not r.get("payload_hash")
-        or r["payload_hash"] != released.get(_command(r), {}).get("payload_hash")
+        or any(
+            r["payload_hash"] != released.get(key, {}).get("payload_hash") for key in _commands(r)
+        )
         for r in admitted
     )
     if unmatched:
@@ -287,6 +313,8 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
         problems.append(
             f"{elsewhere} applied step(s) of more than one rate allowance outside a reset"
         )
+    if counts["record_failures"]:
+        problems.append("a receipts row could not be written: the receipts file is incomplete")
     if counts["stops"]:
         problems.append("the gateway stopped the session (teardown or audit failure)")
     if not decided and not counts["withheld"]:
@@ -306,8 +334,10 @@ def _gateway(audit: list[dict], receipts: list[dict]) -> tuple[dict, list[str]]:
             (r["allowances"] for r in steps if isinstance(r.get("allowances"), (int, float))),
             default=None,
         ),
+        "holds_that_paired_fingers": sum(r.get("decision") == "hold_applied" for r in receipts),
         "driver_rejected": len(rejected),
-        "applied": len(applied),
+        "applied": len(admitted),
+        "applied_requests": len(applied),
         "receipts_without_decision": len(unchecked),
         "payload_hash_mismatches": unmatched,
         "stopped": bool(counts["stops"]),

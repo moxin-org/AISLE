@@ -37,7 +37,8 @@ as evidence kinds and never labels a session measured.
   applied commands.
 - **Steps over one allowance**: turns whose applied target is more than one
   rate allowance from the previous turn's, by reason, with the largest size
-  in allowances. The first step after a reset can be one, in the gated and
+  in allowances. A finger is measured against the allowance of the channel
+  that placed it in that turn. The first step after a reset can be one, in the gated and
   in the ungated graph: the bridge dropped commands the guard had counted
   (`docs/actuation-gateway-live.md`). One inside an episode fails the
   report.
@@ -52,6 +53,12 @@ as evidence kinds and never labels a session measured.
 - **Payload hashes**: the gateway and the driver side each record a hash of
   the channel and the value handed to the bridge. A receipt whose hash is
   missing or differs fails the report.
+- **Applied commands and applied requests**: `applied` counts the commands
+  the bridge was given, one per receipt. `applied_requests` counts the
+  requests they carried. The two differ only when fingers stood apart and a
+  turn's joint and gripper requests left as one command.
+- **Holds that paired the fingers**: gripper holds that put fingers a joint
+  command had set apart back together. Each is recorded with its hash.
 - **Gateway commands withheld**: refused, held or stopped, with reasons. The
   arm held position.
 - **Episodes**: total, success, failure classes, wrong-object deliveries.
@@ -68,7 +75,8 @@ runs in one file); no reset row; two environments in one launch; a receipt
 whose payload hash is missing or differs from the gateway's; a receipt
 without a gateway decision or a decision without a receipt; a doubled
 receipt; a clamp with no recorded size; a signed command the driver side
-rejected; a gateway stop; an applied step of more than one rate allowance
+rejected; a gateway stop; a receipts row that could not be written; an
+applied step of more than one rate allowance
 inside an episode; more than one dataflow log directory; a guard violation
 line that cannot be read; a stream with no usage event.
 

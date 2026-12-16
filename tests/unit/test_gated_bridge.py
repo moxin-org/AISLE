@@ -22,6 +22,7 @@ from aisle.harness.gateway_wire import (
     FileAuditStream,
     LiveGateway,
     mint_capability,
+    payload_hash,
     step_ratio,
 )
 from aisle.harness.validate import validate
@@ -752,8 +753,9 @@ def test_with_the_fingers_apart_the_turn_reaches_the_bridge_as_one_joint_command
     """THR-5 / THR-8: with the fingers apart, a turn's joint command and
     gripper command reach the bridge as one joint command, whichever of the
     commit and the commands arrives first. Each finger moves by at most one
-    gripper allowance; both requests get a receipt with the hash of that one
-    command; and no step is over the allowance."""
+    gripper allowance; the one command gets one receipt, which names both
+    requests and carries the hash the gateway recorded for each; and no step
+    is over the allowance."""
     node, _ = _node(tmp_path, [])
     stood, turn_id = _spread(node)
     n = LIMITS.n_arm_dof
@@ -766,20 +768,27 @@ def test_with_the_fingers_apart_the_turn_reaches_the_bridge_as_one_joint_command
     allowance = LIMITS.gripper_rate_max * LIMITS.gripper_dt_s * float(HOME[n] - LIMITS.q_min[n])
     assert np.all(applied[n:] < stood[n:]), "both fingers close toward the newest request"
     assert np.max(stood[n:] - applied[n:]) <= allowance * 1.0001
-    receipts = _rows(tmp_path, RECEIPTS_NAME)[-3:]
-    assert [(r["decision"], r["channel"], r.get("folded")) for r in receipts] == [
-        ("receipt", "joint_cmd", True),
-        ("receipt", "gripper_cmd", True),
-        ("not_forwarded", "gripper_cmd", None),
-    ]
+    before = sum(r["decision"] == "receipt" for r in _rows(tmp_path, RECEIPTS_NAME)[:-2])
+    receipt, unread = _rows(tmp_path, RECEIPTS_NAME)[-2:]
+    assert before == turn_id - 1, "one receipt for this turn's one bridge command"
+    assert (receipt["decision"], receipt["channel"], receipt["folded"]) == (
+        "receipt",
+        "joint_cmd",
+        True,
+    )
+    assert (unread["decision"], unread["channel"]) == ("not_forwarded", "gripper_cmd")
+    assert [r["channel"] for r in receipt["requests"]] == ["joint_cmd", "gripper_cmd"]
+    assert receipt["correlation_id"] == receipt["requests"][0]["correlation_id"]
     released = {
         r["correlation_id"]: r["payload_hash"]
         for r in _rows(tmp_path, AUDIT_NAME)
         if r["decision"] == "released"
     }
-    for row in receipts[:2]:
-        assert row["payload_hash"] == released[row["correlation_id"]]
-    assert receipts[0]["payload_hash"] == receipts[1]["payload_hash"]
+    for request in receipt["requests"]:
+        assert released[request["correlation_id"]] == receipt["payload_hash"]
+    assert sorted(r["arrival"] for r in [*receipt["requests"], unread]) == [
+        unread["arrival"] + i for i in range(3)
+    ]
     assert not any(r["decision"] == "step_over_allowance" for r in _rows(tmp_path, RECEIPTS_NAME))
 
 
@@ -810,9 +819,22 @@ def test_a_gripper_hold_after_a_joint_command_that_parts_the_fingers_is_tracked(
     """THR-5 / THR-7: in one turn a joint command parts the fingers and the
     gripper request is refused. The bridge applies the gripper hold to both
     fingers, so they are a pair, within one allowance of where they stood;
-    the gateway's reference and the driver side's target say the same."""
+    the gateway's reference and the driver side's target say the same. The
+    hold changed the target the joint command's receipt describes, so it is
+    recorded against the refused request with the hash of what was sent
+    (THR-8)."""
     node, _ = _node(tmp_path, [])
     actions = _run_turn(node, 1, [("joint_cmd", _apart()), ("gripper_cmd", [np.nan])])
+    receipt, hold = _rows(tmp_path, RECEIPTS_NAME)
+    refused = [r for r in _rows(tmp_path, AUDIT_NAME) if r["decision"] == "hold"]
+    assert (receipt["decision"], hold["decision"], hold["reason"]) == (
+        "receipt",
+        "hold_applied",
+        "fingers_paired",
+    )
+    assert hold["payload_hash"] == payload_hash("gripper_cmd", actions[1][1])
+    assert hold["arrival"] == 2 and hold["channel"] == "gripper_cmd"
+    assert [r["correlation_id"] for r in refused] == [hold["correlation_id"]]
     assert [kind for kind, _ in actions] == ["joint_cmd", "gripper_cmd"]
     fingers = gripper_to_fingers(float(actions[1][1][0]), LIMITS)
     np.testing.assert_allclose(fingers, HOME[LIMITS.n_arm_dof :] - 0.0002, atol=1e-6)
@@ -1045,18 +1067,45 @@ def test_nothing_is_accepted_after_a_folded_turn_is_complete(tmp_path, late):
         node.route(node.admit(extra))
 
 
-def test_a_gripper_command_for_another_environment_is_refused_when_kept_from_the_bridge(tmp_path):
-    """THR-7: the bridge checks a command's environment. The wrapper does it
-    for a gripper command it keeps from the bridge."""
+@pytest.mark.parametrize("with_joint", [True, False], ids=["mixed", "gripper_only"])
+@pytest.mark.parametrize("env_id", [7, 0.0, True, "0"])
+def test_a_gripper_command_kept_from_the_bridge_has_its_environment_checked_as_the_bridge_does(
+    tmp_path, env_id, with_joint
+):
+    """THR-7: the bridge's turn takes an environment id only as a plain
+    integer inside the range, so 0.0 and True are refused although Python
+    counts them equal to 0. The wrapper refuses the same values for a
+    gripper command it keeps from the bridge, with or without a joint
+    command in the turn."""
+    stamp = TurnStamp(1, 9, NOW)
+    reference = _turn_event("gripper_cmd", [0.0], 1, stamp)
+    reference["metadata"]["env_id"] = env_id
+    with pytest.raises(ProtocolError, match="env_id"):
+        BridgeTurn(stamp).accept("gripper_cmd", reference, reference["metadata"])
     node, _ = _node(tmp_path, [])
     stood, turn_id = _spread(node, turns=2)
     stamp = TurnStamp(1, turn_id, NOW)
     gripper = _turn_event("gripper_cmd", [0.0], 1, stamp)
-    gripper["metadata"]["env_id"] = 7
+    gripper["metadata"]["env_id"] = env_id
     node.route(node.admit(gripper))
-    node.route(node.admit(_turn_event("joint_cmd", stood, 1, stamp)))
+    names = ["gripper_cmd"]
+    if with_joint:
+        node.route(node.admit(_turn_event("joint_cmd", stood, 1, stamp)))
+        names.append("joint_cmd")
     with pytest.raises(ProtocolError, match="env_id"):
-        node.route(node.admit(_fold_commit(stamp, ["gripper_cmd", "joint_cmd"], [1, 1])))
+        node.route(node.admit(_fold_commit(stamp, names, [1] * len(names))))
+
+
+def test_a_gripper_command_kept_from_the_bridge_may_name_environment_zero(tmp_path):
+    """THR-7: the plain integer 0 is the one environment there is."""
+    node, _ = _node(tmp_path, [])
+    _, turn_id = _spread(node, turns=2)
+    stamp = TurnStamp(1, turn_id, NOW)
+    gripper = _turn_event("gripper_cmd", [0.0], 1, stamp)
+    gripper["metadata"]["env_id"] = 0
+    node.route(node.admit(gripper))
+    handed = node.route(node.admit(_fold_commit(stamp, ["gripper_cmd"], [1])))
+    assert [event["id"] for event in handed] == ["joint_cmd", "turn_commit"]
 
 
 @pytest.mark.parametrize("failure", ["driver", "record"])
@@ -1077,8 +1126,90 @@ def test_a_folded_command_that_is_not_admitted_moves_nothing(tmp_path, failure):
     np.testing.assert_array_equal(applied, stood)
     np.testing.assert_array_equal(node._gateway.reference()[0], stood)
     if failure == "driver":
-        tail = _rows(tmp_path, RECEIPTS_NAME)[-2:]
-        assert [(r["decision"], r["channel"]) for r in tail] == [
-            ("driver_rejected", "joint_cmd"),
-            ("driver_rejected", "gripper_cmd"),
-        ]
+        rejected = _rows(tmp_path, RECEIPTS_NAME)[-1]
+        assert (rejected["decision"], rejected["channel"]) == ("driver_rejected", "joint_cmd")
+        assert [r["channel"] for r in rejected["requests"]] == ["joint_cmd", "gripper_cmd"]
+
+
+def _settled_with_a_finger_ahead(node):
+    """Reset, then two commands the bridge drops while the arm settles, each
+    closing one finger by a joint allowance. Returns the guard's reference:
+    home with that finger two joint allowances (1.0 mm) closed."""
+    _run_turn(node, 1, [("reset", [3.0, 0.0])])
+    guard = HOME
+    for turn_id in (2, 3):
+        guard, _ = clamp_joint_cmd(_apart(1.0), guard, LIMITS, False)
+        _run_turn(node, turn_id, [("joint_cmd", guard)])
+    return guard
+
+
+def test_a_finger_moved_by_a_joint_command_is_measured_with_the_joint_allowance(tmp_path):
+    """THR-8: the first joint command applied after a settle moves one
+    finger 1.0 mm, with no gripper command in the turn. The joint channel
+    allows a finger 0.5 mm a step, so the step is recorded as two
+    allowances. Measured with the gripper channel's larger allowance it
+    would pass unrecorded."""
+    node, _ = _node(tmp_path, [], settle_ticks=2)
+    guard = _settled_with_a_finger_ahead(node)
+    ((kind, applied),) = _run_turn(node, 4, [("joint_cmd", guard)])
+    assert kind == "joint_cmd"
+    np.testing.assert_array_equal(applied, guard)
+    assert step_ratio(HOME, guard, LIMITS, gripper=True) < 1.0
+    (step,) = [r for r in _rows(tmp_path, RECEIPTS_NAME) if r["decision"] == "step_over_allowance"]
+    assert (step["reason"], step["fingers"]) == ("after_reset", "joint_cmd")
+    assert step["allowances"] == pytest.approx(2.0, rel=1e-3)
+
+
+class _LosesStepRows:
+    """A receipts file that cannot take a `step_over_allowance` row."""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def write(self, row):
+        return row.get("decision") != "step_over_allowance" and self._inner.write(row)
+
+
+def test_a_lost_step_row_on_the_last_turn_is_on_record_without_another_command(tmp_path):
+    """THR-7 / THR-8: the over-allowance row is written after the physics
+    step. When that write fails on the session's last motion, no later
+    command would show the stop, so the stop is written to the audit file
+    at once, and the safety report fails on it."""
+    from aisle.harness.safety_report import build_report, read_session
+
+    node, receipts = _node(tmp_path, [], settle_ticks=2)
+    node._receipts = _LosesStepRows(receipts)
+    guard = _settled_with_a_finger_ahead(node)
+    _run_turn(node, 4, [("joint_cmd", guard)])
+    assert not [r for r in _rows(tmp_path, RECEIPTS_NAME) if r["decision"] == "step_over_allowance"]
+    last = _rows(tmp_path, AUDIT_NAME)[-1]
+    assert (last["decision"], last["reason"]) == ("stop", "receipt_sink_failure")
+    (tmp_path / "results.jsonl").write_text("{}\n")
+    report = build_report(read_session(tmp_path), "development_check")
+    assert not report["ok"] and report["gateway"]["stopped"] is True
+    assert any("receipts row could not be written" in p for p in report["problems"])
+
+
+def test_the_bridge_stops_when_neither_record_can_be_written(tmp_path):
+    """THR-7 / THR-8: with the receipts file and the audit file both
+    unwritable, nothing can say the session failed, so the bridge stops."""
+    node, receipts = _node(tmp_path, [], audit=AuditStream(fail_after=0))
+    receipts.close()
+    with pytest.raises(RuntimeError, match="neither gateway record"):
+        _run_turn(node, 1, [("reset", [3.0, 0.0])])
+
+
+def test_an_error_that_ends_the_stream_is_not_replaced_by_a_record_failure(tmp_path):
+    """THR-8: when the bridge's event stream ends on an error and the
+    records cannot be written either, the stream's error is the one raised."""
+
+    class Broken:
+        def __iter__(self):
+            yield _event("joint_cmd", _near_home())
+            raise ProtocolError("the stream broke")
+
+    node, receipts = _node(tmp_path, [], audit=AuditStream(fail_after=0))
+    node._raw = Broken()
+    receipts.close()
+    with pytest.raises(ProtocolError, match="the stream broke"):
+        list(node)

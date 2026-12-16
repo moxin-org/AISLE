@@ -101,14 +101,16 @@ def with_fingers_at(joints: np.ndarray, gripper: float, limits: GuardLimits) -> 
     return out
 
 
-def step_ratio(before: Any, after: Any, limits: GuardLimits) -> float:
+def step_ratio(before: Any, after: Any, limits: GuardLimits, *, gripper: bool = False) -> float:
     """The largest move between two targets, counted in rate allowances of
-    one step. A finger may move by the gripper channel's allowance, which is
-    the larger of its two."""
+    one step. A finger is measured against the allowance of the channel that
+    placed it: the gripper channel's when an applied gripper request set the
+    fingers (`gripper`), the joint channel's otherwise."""
     n = limits.n_arm_dof
     allowance = limits.max_step_arr.astype(np.float64)
-    reach = np.abs(limits.q_max_arr[n:] - limits.q_min_arr[n:]).astype(np.float64)
-    allowance[n:] = np.maximum(allowance[n:], reach * limits.gripper_rate_max * limits.gripper_dt_s)
+    if gripper:
+        reach = np.abs(limits.q_max_arr[n:] - limits.q_min_arr[n:]).astype(np.float64)
+        allowance[n:] = reach * limits.gripper_rate_max * limits.gripper_dt_s
     moved = np.abs(np.asarray(after, dtype=np.float64) - np.asarray(before, dtype=np.float64))
     return float(np.max(moved / allowance))
 
@@ -414,7 +416,9 @@ class LiveGateway:
                 joints[n:] = [gripper_to_fingers(g, self.limits)[i] for i, g in enumerate(each)]
                 delta = max(abs(g - want) for g in each)
                 accepted.append(("gripper_cmd", command, result, delta, source))
-        if not accepted:
+        if not accepted or self.gateway.teardown:
+            # THR-7: one request tripping the teardown cancels the whole
+            # command, the request accepted before it included
             return None
         payload = np.asarray(joints, dtype=np.float32)
         digest = payload_hash("joint_cmd", payload)
@@ -470,10 +474,21 @@ class LiveGateway:
             }
         )
 
-    def stop(self) -> None:
+    def stop(self, *, now_ns: int, reason: str) -> bool:
         """THR-7 / THR-8: evidence that cannot be recorded ends the session;
-        every later request is stopped."""
+        every later request is stopped. The stop goes on record at once, so
+        it shows even when no further request arrives; False when it could
+        not be written."""
         self.gateway.teardown = True
+        return self.gateway._audit(
+            {
+                "monotonic_ns": now_ns,
+                "correlation_id": None,
+                "source": "driver",
+                "decision": "stop",
+                "reason": reason,
+            }
+        )
 
 
 def _sequence(correlation_id: Any) -> int | None:

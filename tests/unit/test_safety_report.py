@@ -140,8 +140,10 @@ def test_a_clean_session_reports_no_intervention(tmp_path):
         "checked_while_settling": 0,
         "steps_over_allowance": {},
         "largest_step_allowances": None,
+        "holds_that_paired_fingers": 0,
         "driver_rejected": 0,
         "applied": 4,
+        "applied_requests": 4,
         "receipts_without_decision": 0,
         "payload_hash_mismatches": 0,
         "stopped": False,
@@ -543,3 +545,67 @@ def test_a_command_refused_while_the_arm_settles_is_not_an_intervention(tmp_path
     assert report["ok"], report["problems"]
     assert report["gateway"]["withheld"] == 0 and report["interventions"]["gateway_withheld"] == 0
     assert report["gateway"]["checked_while_settling"] == 1
+
+
+def _folded(first, second, digest="sha256:folded"):
+    """Two requests that left as one bridge command: the gateway's rows for
+    each, and the one receipt that names both."""
+    audit = []
+    for n in (first, second):
+        audit += [_arrival(n), _decision(n), _decision(n, "receipt")]
+        audit.append({**_released(n), "payload_hash": digest, "folded": True})
+    receipt = {
+        **_receipt(first),
+        "payload_hash": digest,
+        "folded": True,
+        "requests": [
+            {"channel": "joint_cmd", "correlation_id": f"{ENV}-{first}", "arrival": first},
+            {"channel": "gripper_cmd", "correlation_id": f"{ENV}-{second}", "arrival": second},
+        ],
+    }
+    return audit, receipt
+
+
+def test_a_folded_command_is_one_application_of_two_requests(tmp_path):
+    """THR-8: one bridge command that carried two requests is counted once
+    as applied, and both requests are accounted for."""
+    audit, receipts = _clean(2)
+    more, receipt = _folded(3, 4)
+    report = _report(tmp_path, audit + more, [*receipts, receipt], [_ok()])
+    assert report["ok"], report["problems"]
+    gateway = report["gateway"]
+    assert (gateway["applied"], gateway["applied_requests"]) == (3, 4)
+    assert gateway["passed_unchanged"] == 4 and gateway["arrivals_without_outcome"] == 0
+
+
+def test_a_folded_receipt_must_match_the_hash_of_every_request_it_names(tmp_path):
+    """THR-8: the receipt of a folded command carries one hash; the gateway
+    must have recorded that hash for each request the command carried."""
+    audit, receipts = _clean(2)
+    more, receipt = _folded(3, 4)
+    more[-1] = {**more[-1], "payload_hash": "sha256:other"}
+    report = _report(tmp_path, audit + more, [*receipts, receipt], [_ok()])
+    assert _problem(report, "payload hash") and report["gateway"]["payload_hash_mismatches"] == 1
+
+
+def test_a_receipts_row_that_could_not_be_written_fails_the_report(tmp_path):
+    """THR-7 / THR-8: the driver side records in the audit file that a
+    receipts row was lost. The report fails on it and does not count it as
+    a withheld request, because no request is behind it."""
+    audit, receipts = _clean()
+    stop = {**_decision(5, "stop", reason="receipt_sink_failure"), "source": "driver"}
+    audit.append({**stop, "correlation_id": None})
+    report = _report(tmp_path, audit, receipts, [_ok()])
+    assert _problem(report, "receipts row could not be written")
+    assert report["gateway"]["stopped"] is True and report["gateway"]["withheld"] == 0
+
+
+def test_a_hold_that_paired_the_fingers_is_counted(tmp_path):
+    """THR-8: a gripper hold that put fingers set apart back together moved
+    the target; the report counts such holds."""
+    audit, receipts = _clean(2)
+    audit += [_arrival(3), _decision(3, "hold", reason="non_finite")]
+    hold = {**_receipt(3), "channel": "gripper_cmd", "decision": "hold_applied"}
+    report = _report(tmp_path, audit, [*receipts, {**hold, "reason": "fingers_paired"}], [_ok()])
+    assert report["ok"], report["problems"]
+    assert report["gateway"]["holds_that_paired_fingers"] == 1 and report["gateway"]["applied"] == 2

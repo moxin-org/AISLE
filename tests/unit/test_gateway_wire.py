@@ -540,8 +540,10 @@ def test_a_command_dropped_while_the_arm_settles_is_checked_and_not_released(tmp
 
 
 def test_a_step_is_measured_in_rate_allowances():
-    """THR-8: one joint step, or one gripper step of the fingers, is one
-    allowance; twelve joint steps are twelve."""
+    """THR-8: one joint step is one allowance and twelve are twelve. One
+    gripper step of the fingers is one allowance when a gripper request
+    placed them, and more than one when a joint command did, because the
+    joint channel allows a finger less."""
     one_step, _ = clamp_joint_cmd(_step(HOME, 2.0), HOME, LIMITS, False)
     assert step_ratio(HOME, one_step, LIMITS) == pytest.approx(1.0, rel=1e-4)
     far = HOME + 12 * (one_step - HOME)
@@ -549,7 +551,8 @@ def test_a_step_is_measured_in_rate_allowances():
     gripper, _ = clamp_gripper_cmd(1.0, 0.0, LIMITS, False)
     closed = HOME.copy()
     closed[LIMITS.n_arm_dof :] = gripper_to_fingers(gripper, LIMITS)
-    assert step_ratio(HOME, closed, LIMITS) == pytest.approx(1.0, rel=1e-4)
+    assert step_ratio(HOME, closed, LIMITS, gripper=True) == pytest.approx(1.0, rel=1e-4)
+    assert step_ratio(HOME, closed, LIMITS) > 2.0
 
 
 def test_identical_finger_limits_are_required():
@@ -611,3 +614,55 @@ def test_a_torn_last_line_does_not_swallow_the_next_launch(tmp_path):
     assert stream.write({"monotonic_ns": 1, "decision": "launch"})
     lines = path.read_text().splitlines()
     assert json.loads(lines[-1])["launch"] == "b" and len(lines) == 3
+
+
+class _OneLostWrite(FileAuditStream):
+    """Fails the first `decision` row that comes from `source` (any row
+    when `decision` is None), then works again."""
+
+    def __init__(self, path, source, decision=None):
+        super().__init__(path)
+        self._source, self._decision, self.lost = source, decision, 0
+
+    def write(self, row):
+        wanted = self._decision in (None, row.get("decision"))
+        if not self.lost and wanted and row.get("source") == self._source:
+            self.lost += 1
+            return False
+        return super().write(row)
+
+
+@pytest.mark.parametrize("lost", [None, "released"], ids=["decision_row", "released_row"])
+def test_a_folded_command_is_cancelled_when_its_second_request_trips_the_teardown(tmp_path, lost):
+    """THR-7 / THR-8: the joint request of a folded command is accepted,
+    then one audit write for the gripper request fails (its decision, or
+    its `released` row) and the sink works again. The gateway has stopped,
+    so nothing is released: no part of the command is signed and the rate
+    reference stays where it stood."""
+    capability = mint_capability("env-test", key=b"k" * 32)
+    audit = _OneLostWrite(tmp_path / "audit.jsonl", "gripper", lost)
+    gateway = LiveGateway(capability, LIMITS, audit)
+    stood = _spread(gateway, DriverVerifier(capability, LIMITS))
+    requests = {"joint_cmd": (_step(stood), NOW, "joint"), "gripper_cmd": ([0.0], NOW, "gripper")}
+    assert gateway.submit_folded(requests, now_ns=NOW) is None
+    assert audit.lost == 1 and gateway.gateway.teardown
+    np.testing.assert_array_equal(gateway.turn_target()[0], stood)
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    released = [r for r in rows if r["decision"] == "released" and r.get("folded")]
+    assert len(released) == (1 if lost else 0), "at most the row written before the failure"
+    assert gateway.submit_folded(requests, now_ns=NOW) is None, "and it stays stopped"
+
+
+def test_stopping_the_gateway_is_put_on_record_at_once(tmp_path):
+    """THR-7 / THR-8: a stop asked for by the driver side is written when it
+    happens, so it shows even when no further request arrives."""
+    gateway, _ = _pair(tmp_path)
+    assert gateway.stop(now_ns=NOW, reason="receipt_sink_failure") is True
+    row = json.loads((tmp_path / "audit.jsonl").read_text().splitlines()[-1])
+    assert (row["decision"], row["reason"], row["correlation_id"]) == (
+        "stop",
+        "receipt_sink_failure",
+        None,
+    )
+    _, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
+    assert command is None
