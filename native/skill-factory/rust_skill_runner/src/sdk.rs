@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 
-use crate::json::Json;
+use crate::json::{quote, Json};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Odometry {
@@ -110,7 +110,11 @@ impl NanoSkill {
         let addr = std::env::var("DORA_BRIDGE_ADDR").map_err(|_| {
             "DORA_BRIDGE_ADDR env var not set (launch inside Dora dataflow)".to_owned()
         })?;
-        let writer = TcpStream::connect(&addr)
+        Self::connect(&addr)
+    }
+
+    fn connect(addr: &str) -> Result<Self, String> {
+        let writer = TcpStream::connect(addr)
             .map_err(|e| format!("connect DORA_BRIDGE_ADDR ({addr}) failed: {e}"))?;
         let reader_stream = writer.try_clone().map_err(|e| e.to_string())?;
         Ok(Self {
@@ -136,13 +140,17 @@ impl NanoSkill {
         if n == 0 {
             return Err("Dora bridge closed".to_owned());
         }
-        Json::parse(resp.trim())
+        let reply = Json::parse(resp.trim())?;
+        if reply.get("ok").and_then(|v| v.as_bool()) == Some(false) {
+            return Err(format!("{op} failed: {reply:?}"));
+        }
+        Ok(reply)
     }
 
     // ---- Perception (`perception_node` via Dora `perceive_req`/`perceive_res`) ----
     pub fn sense(&self) -> Result<SenseState, String> {
         let j = self.rpc("perceive_req", "sense", "{}")?;
-        Ok(parse_sense(&j))
+        parse_sense(&j)
     }
 
     pub fn perceive(
@@ -158,9 +166,7 @@ impl NanoSkill {
             if i > 0 {
                 col_arr.push(',');
             }
-            col_arr.push('"');
-            col_arr.push_str(c);
-            col_arr.push('"');
+            col_arr.push_str(&quote(c));
         }
         col_arr.push(']');
 
@@ -169,9 +175,7 @@ impl NanoSkill {
             if i > 0 {
                 h_obj.push(',');
             }
-            h_obj.push('"');
-            h_obj.push_str(k);
-            h_obj.push_str(&format!("\":{v:.4}"));
+            h_obj.push_str(&format!("{}:{v:.4}", quote(k)));
         }
         h_obj.push('}');
 
@@ -179,7 +183,7 @@ impl NanoSkill {
             r#"{{"colors":{col_arr},"cube_height_m":{cube_height_m:.4},"object_heights_m":{h_obj},"detect_table":{detect_table},"scan_obstacles":{scan_obstacles}}}"#
         );
         let j = self.rpc("perceive_req", "detect", &args)?;
-        let st = parse_sense(&j);
+        let st = parse_sense(&j)?;
 
         let mut cubes = Vec::new();
         let mut held_colors = Vec::new();
@@ -309,8 +313,13 @@ impl NanoSkill {
                 obs_s.push(',');
             }
             obs_s.push_str(&format!(
-                r#"{{"name":"{}","center":[{:.5},{:.5}],"half":[{:.5},{:.5}],"yaw_deg":{:.3}}}"#,
-                o.name, o.center[0], o.center[1], o.half[0], o.half[1], o.yaw_deg
+                r#"{{"name":{},"center":[{:.5},{:.5}],"half":[{:.5},{:.5}],"yaw_deg":{:.3}}}"#,
+                quote(o.name),
+                o.center[0],
+                o.center[1],
+                o.half[0],
+                o.half[1],
+                o.yaw_deg
             ));
         }
         obs_s.push(']');
@@ -437,39 +446,97 @@ impl NanoSkill {
     }
 }
 
-fn parse_sense(j: &Json) -> SenseState {
-    let od = j.get("odometry");
-    let wg = j.get("wheel_guard");
-    SenseState {
+/// Reads odometry and the wheel guard. A reply without either is an error: a skill must
+/// not act on an assumed pose or an assumed healthy base.
+fn parse_sense(j: &Json) -> Result<SenseState, String> {
+    let field = |section: &str, key: &str| j.get(section).and_then(|o| o.get(key));
+    let pose = |key: &str| {
+        field("odometry", key)
+            .and_then(|v| v.as_f64())
+            .ok_or_else(|| format!("reply has no odometry.{key}"))
+    };
+    let yaw_rad = pose("yaw_rad")?;
+    let tilt = |key: &str| {
+        field("wheel_guard", key)
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+    };
+    Ok(SenseState {
         odometry: Odometry {
-            x_m: od
-                .and_then(|o| o.get("x_m"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            y_m: od
-                .and_then(|o| o.get("y_m"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            yaw_rad: od
-                .and_then(|o| o.get("yaw_rad"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
-            yaw_deg: od
-                .and_then(|o| o.get("yaw_deg"))
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0),
+            x_m: pose("x_m")?,
+            y_m: pose("y_m")?,
+            yaw_rad,
+            yaw_deg: yaw_rad.to_degrees(),
         },
-        wheel_guard_ok: wg
-            .and_then(|w| w.get("ok"))
+        wheel_guard_ok: field("wheel_guard", "ok")
             .and_then(|v| v.as_bool())
-            .unwrap_or(true),
-        tilt_deg: wg
-            .and_then(|w| w.get("tilt_deg"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0),
-        peak_tilt_deg: wg
-            .and_then(|w| w.get("peak_tilt_deg"))
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0),
+            .ok_or("reply has no wheel_guard.ok")?,
+        tilt_deg: tilt("tilt_deg"),
+        peak_tilt_deg: tilt("peak_tilt_deg"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    /// Serves `replies` in order and returns the request lines it received.
+    fn bridge(replies: &[&str]) -> (NanoSkill, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let replies: Vec<String> = replies.iter().map(|r| r.to_string()).collect();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut seen = Vec::new();
+            for reply in &replies {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                writeln!(stream, "{reply}").unwrap();
+                seen.push(line);
+            }
+            seen.extend(reader.lines().map_while(Result::ok));
+            seen
+        });
+        (NanoSkill::connect(&addr).unwrap(), server)
+    }
+
+    const SENSE: &str =
+        r#"{"odometry":{"x_m":1.0,"y_m":2.0,"yaw_rad":0.0},"wheel_guard":{"ok":true}}"#;
+
+    #[test]
+    fn a_failed_motion_is_an_error() {
+        let (skill, _server) = bridge(&[r#"{"ok":false,"error":"arena offline"}"#]);
+        let e = skill.drive_distance(0.1, 0.1).unwrap_err();
+        assert!(e.contains("arena offline"), "{e}");
+    }
+
+    #[test]
+    fn missing_odometry_or_guard_is_an_error_not_a_default() {
+        let (skill, _server) = bridge(&[
+            SENSE,
+            r#"{"wheel_guard":{"ok":true}}"#,
+            r#"{"odometry":{"x_m":1.0,"y_m":2.0,"yaw_rad":0.0}}"#,
+        ]);
+        assert_eq!(skill.sense().unwrap().odometry.x_m, 1.0);
+        assert!(skill.sense().is_err());
+        assert!(skill.sense().is_err());
+    }
+
+    #[test]
+    fn caller_text_cannot_inject_a_bridge_request() {
+        let (skill, server) = bridge(&[SENSE]);
+        let evil = "red\"],\"x\":1},\"op\":\"snapshot\",\"args\":{\"y\":[\"\n{}";
+        skill.perceive(&[evil], 0.04, &[], false, false).unwrap();
+        drop(skill);
+        let seen = server.join().unwrap();
+        assert_eq!(seen.len(), 1);
+        let request = Json::parse(&seen[0]).unwrap();
+        let entries = request.as_obj().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(request.get("op").unwrap().as_str(), Some("detect"));
+        let colors = request.get("args").unwrap().get("colors").unwrap();
+        assert_eq!(colors.idx(0).unwrap().as_str(), Some(evil));
     }
 }

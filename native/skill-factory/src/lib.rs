@@ -1,3 +1,4 @@
-//! 100% pure-Rust Dora 0.4.1 Atomic Skill Factory (0 Python).
+//! Pure-Rust Dora 1.0.1 atomic skill factory.
 pub mod audit;
 pub mod http;
+pub mod process;

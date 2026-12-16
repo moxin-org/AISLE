@@ -217,6 +217,21 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Encodes a string as a JSON literal, so caller text cannot add fields or requests.
+pub fn quote(text: &str) -> String {
+    let mut s = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => s.push_str("\\\""),
+            '\\' => s.push_str("\\\\"),
+            c if c.is_control() => s.push_str(&format!("\\u{:04x}", c as u32)),
+            c => s.push(c),
+        }
+    }
+    s.push('"');
+    s
+}
+
 pub fn json_kv_pairs(pairs: &[(&str, f64)]) -> String {
     let mut s = String::from("{");
     for (i, (k, v)) in pairs.iter().enumerate() {

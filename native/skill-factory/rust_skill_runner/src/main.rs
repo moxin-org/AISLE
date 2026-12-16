@@ -13,7 +13,9 @@ fn main() {
         }
     };
     let res = skill_node::run(&skill);
-    let _ = skill.stop();
+    if let Err(e) = skill.stop() {
+        eprintln!("[skill] final stop failed: {e}");
+    }
     if let Err(e) = res {
         eprintln!("[skill] ERROR: {e}");
         std::process::exit(1);

@@ -7,7 +7,7 @@ fn factory_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// TC-9, BG-2: static audit rejects oracle shortcuts, raw networking, filesystem, process, and unsafe.
+/// TC-9: static audit rejects oracle shortcuts, raw networking, filesystem, process, and unsafe.
 #[test]
 fn static_audit_rejects_cheating_and_sandbox_escapes() {
     let cases = [
@@ -36,7 +36,7 @@ fn static_audit_rejects_cheating_and_sandbox_escapes() {
     }
 }
 
-/// TC-9, BG-2: every bundled pure-Rust skill passes the static anti-cheat audit with zero violations.
+/// TC-9: every bundled pure-Rust skill passes the static anti-cheat audit with zero violations.
 #[test]
 fn all_bundled_pure_rust_skills_pass_static_audit() {
     let skills_dir = factory_root().join("skills");
