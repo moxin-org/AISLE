@@ -24,7 +24,6 @@ pytestmark = [
 
 ENV = {"AISLE_SEEDS": "3,3", "AISLE_TARGET_MEDS": "ibuprofen,ibuprofen", "AISLE_TIMEOUT_S": "60"}
 ROUNDING = 1e-6
-RESET_WINDOW_NS = 500_000_000
 
 
 def _rows(path):
@@ -35,9 +34,10 @@ def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
     """THR-5 / THR-8: two seed-3 ibuprofen episodes of the T0 expert
     close with status=success on `gated_t0.yaml`. Every command the driver
     side admitted has a gateway decision on disk and nothing was refused.
-    Inside an episode the gateway changes no guard output by more than a
-    float32 rounding error, so it costs the expert nothing; the only real
-    clamps are stale pre-reset commands limited just after a reset."""
+    The gateway changes no guard output by more than a float32 rounding
+    error, after a reset included, so it costs the expert nothing. The only
+    steps over one rate allowance are the first applied after each reset,
+    and the expert never parts the fingers."""
     results, stderr = _run_expert_graph(tmp_path, "gated_t0.yaml", ENV)
     assert results.exists(), f"no results written; stderr tail: {(stderr or '')[-3000:]}"
     records = _rows(results)
@@ -45,9 +45,10 @@ def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
 
     audit = _rows(tmp_path / "actuation-audit.jsonl")
     receipts = _rows(tmp_path / "actuation-receipts.jsonl")
-    decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")}
+    settling = {r["correlation_id"] for r in audit if r["decision"] == "unforwarded"}
+    decided = {r["correlation_id"] for r in audit if r["decision"] in ("pass", "clamp")} - settling
     kinds = {r["decision"] for r in receipts}
-    assert kinds <= {"launch", "receipt", "reset", "not_forwarded"}, kinds
+    assert kinds <= {"launch", "receipt", "reset", "not_forwarded", "step_over_allowance"}, kinds
     admitted = [r for r in receipts if r["decision"] == "receipt"]
     assert admitted
     assert {r["correlation_id"] for r in admitted} == decided
@@ -59,12 +60,11 @@ def test_the_expert_episodes_succeed_through_the_gateway(tmp_path):
     resets = [r["monotonic_ns"] for r in receipts if r["decision"] == "reset"]
     assert resets, "the reset boundary must be on record"
     real_clamps = [r for r in audit if r["decision"] == "released" and r["clamp_delta"] > ROUNDING]
-    in_episode = [
-        r
-        for r in real_clamps
-        if not any(0 <= r["monotonic_ns"] - at <= RESET_WINDOW_NS for at in resets)
-    ]
-    assert not in_episode, in_episode[:5]
+    assert not real_clamps, real_clamps[:5]
+    assert not [r for r in audit if r["decision"] == "clamp" and r["correlation_id"] in settling]
+    steps = [r for r in receipts if r["decision"] == "step_over_allowance"]
+    assert {r["reason"] for r in steps} <= {"after_reset"} and len(steps) <= len(resets), steps
+    assert not [r for r in audit + receipts if r.get("folded")]
     released = {
         r["correlation_id"]: r["payload_hash"] for r in audit if r["decision"] == "released"
     }

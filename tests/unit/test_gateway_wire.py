@@ -18,6 +18,7 @@ from aisle.harness.gateway_wire import (
     LiveGateway,
     mint_capability,
     require_paired_fingers,
+    step_ratio,
 )
 from aisle.nodes.budget_guard import (
     clamp_gripper_cmd,
@@ -389,20 +390,169 @@ def test_two_commands_without_a_step_between_do_not_add_up(tmp_path):
     np.testing.assert_array_equal(gateway.reference()[0], HOME)
 
 
-@pytest.mark.parametrize("fingers", [(0.0396, 0.04), (0.04, np.nan)], ids=["apart", "not_finite"])
-def test_a_joint_command_that_separates_paired_fingers_is_held(tmp_path, fingers):
-    """THR-7: the bridge applies a gripper value to every finger joint, so no
-    gripper hold leaves two differently placed fingers alone. A joint command
-    that would place them differently is held and signs nothing; the
-    committed fingers stay equal, and a gripper hold repeats them exactly."""
+def _apart(by=0.0004):
+    """Home with one finger closed a little: a legal step that leaves the
+    fingers of the gripper apart."""
+    out = HOME.copy()
+    out[LIMITS.n_arm_dof] -= by
+    return out
+
+
+def _spread(gateway, driver, steps=8):
+    """Close one finger by a joint step per turn until the two stand well
+    over one gripper allowance apart. Returns the applied target."""
+    target = HOME.copy()
+    for _ in range(steps):
+        target = target.copy()
+        target[LIMITS.n_arm_dof] -= 0.0005
+        _, command = gateway.submit("joint_cmd", target, sim_time_ns=NOW, now_ns=NOW)
+        applied, row = driver.admit("joint_cmd", command.values, command.envelope, NOW)
+        assert row["decision"] == "receipt"
+        gateway.end_turn()
+    return applied
+
+
+def test_a_joint_command_may_place_the_fingers_apart(tmp_path):
+    """THR-5: a joint command that places the two fingers of the gripper
+    differently is within the guard's limits and is applied as it is, as the
+    bridge alone applies it. The gateway then knows that no gripper value
+    describes its reference."""
     gateway, driver = _pair(tmp_path)
+    assert not gateway.folding
+    result, command = gateway.submit("joint_cmd", _apart(), sim_time_ns=NOW, now_ns=NOW)
+    assert result["decision"] == "pass"
+    applied, row = driver.admit("joint_cmd", command.values, command.envelope, NOW)
+    assert row["decision"] == "receipt"
+    np.testing.assert_array_equal(applied, _apart())
+    gateway.end_turn()
+    assert gateway.folding
+
+
+def test_a_joint_command_with_a_non_finite_finger_is_held(tmp_path):
+    """THR-7: a finger that is not a number is malformed, and held."""
+    gateway, _ = _pair(tmp_path)
     request = HOME.copy()
-    request[LIMITS.n_arm_dof :] = fingers
+    request[-1] = np.nan
     result, command = gateway.submit("joint_cmd", request, sim_time_ns=NOW, now_ns=NOW)
     assert command is None
     assert (result["decision"], result["reason"]) == ("hold", "malformed_request")
-    held = gripper_to_fingers(float(driver.hold("gripper_cmd")[0]), LIMITS)
-    np.testing.assert_array_equal(held, driver.hold("joint_cmd")[LIMITS.n_arm_dof :])
+
+
+def test_with_the_fingers_apart_each_finger_keeps_its_own_rate_limit(tmp_path):
+    """THR-5: the bridge would put both fingers at a gripper command's one
+    value in a single step, however far apart they stand. The gateway sends
+    one joint command instead, in which each finger moves toward the
+    requested value by at most one gripper allowance. The request is on
+    record as limited, and after enough turns the fingers are a pair."""
+    gateway, driver = _pair(tmp_path)
+    stood = _spread(gateway, driver)
+    n = LIMITS.n_arm_dof
+    allowance = (
+        LIMITS.gripper_rate_max * LIMITS.gripper_dt_s * float(LIMITS.q_max[n] - LIMITS.q_min[n])
+    )
+    assert stood[n + 1] - stood[n] > 2 * allowance, "one value would move a finger too far"
+    command = gateway.submit_folded({"gripper_cmd": ([0.0], NOW, "test")}, now_ns=NOW)
+    assert [channel for channel, _ in command.parts] == ["gripper_cmd"]
+    applied, row = driver.admit("joint_cmd", command.values, command.envelope, NOW)
+    assert row["decision"] == "receipt"
+    np.testing.assert_array_equal(applied[:n], stood[:n])
+    assert applied[n + 1] == stood[n + 1], "the open finger was already there"
+    np.testing.assert_allclose(applied[n] - stood[n], allowance, rtol=1e-4)
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert rows[-1]["decision"] == "released" and rows[-1]["folded"] is True
+    assert rows[-1]["reason"] == "gripper_cmd" and rows[-1]["clamp_delta"] > ROUNDING
+    assert rows[-1]["payload_hash"] == row["payload_hash"]
+    assert [r["decision"] for r in rows if r["correlation_id"] == command.parts[0][1]][0] == "clamp"
+    for _ in range(10):
+        gateway.end_turn()
+        if not gateway.folding:
+            break
+        command = gateway.submit_folded({"gripper_cmd": ([0.0], NOW, "test")}, now_ns=NOW)
+        driver.admit("joint_cmd", command.values, command.envelope, NOW)
+    assert not gateway.folding
+    np.testing.assert_array_equal(gateway.reference()[0], HOME)
+
+
+def test_with_the_fingers_apart_a_refused_request_moves_nothing_of_its_own(tmp_path):
+    """THR-7: with the fingers apart no gripper value holds them still, so a
+    refused gripper request sends nothing, and beside a joint command it
+    leaves that command's fingers alone. A refused joint request beside a
+    gripper command keeps the arm where it stood."""
+    gateway, driver = _pair(tmp_path)
+    stood = _spread(gateway, driver)
+    n = LIMITS.n_arm_dof
+    assert gateway.submit_folded({"gripper_cmd": ([np.nan], NOW, "test")}, now_ns=NOW) is None
+    move = _step(stood)
+    command = gateway.submit_folded(
+        {"joint_cmd": (move, NOW, "test"), "gripper_cmd": ([0.0, 1.0], NOW, "test")}, now_ns=NOW
+    )
+    assert [channel for channel, _ in command.parts] == ["joint_cmd"]
+    np.testing.assert_array_equal(command.values, move)
+    gateway.retract(gateway.reference())
+    stale = NOW - 10**9
+    command = gateway.submit_folded(
+        {"joint_cmd": (move, stale, "test"), "gripper_cmd": ([0.0], NOW, "test")}, now_ns=NOW
+    )
+    assert [channel for channel, _ in command.parts] == ["gripper_cmd"]
+    np.testing.assert_array_equal(command.values[:n], stood[:n])
+    assert command.values[n] > stood[n]
+
+
+def test_a_folded_command_is_bound_to_its_whole_arm_target(tmp_path):
+    """THR-6: a folded command is admitted only with the target it was
+    signed for, and both requests it stands for are signed."""
+    gateway, driver = _pair(tmp_path)
+    stood = _spread(gateway, driver)
+    requests = {"joint_cmd": (_step(stood), NOW, "test"), "gripper_cmd": ([0.0], NOW, "test")}
+    command = gateway.submit_folded(requests, now_ns=NOW)
+    assert [channel for channel, _ in command.parts] == ["joint_cmd", "gripper_cmd"]
+    wire = json.loads(command.envelope)
+    other = command.values.copy()
+    other[0] += 0.001
+    held, row = driver.admit("joint_cmd", other, command.envelope, NOW)
+    assert row["reason"] == "payload_mismatch"
+    np.testing.assert_array_equal(held, stood)
+    forged = json.dumps({**wire, "target": other.tolist()})
+    assert driver.admit("joint_cmd", other, forged, NOW)[1]["reason"] == "bad_signature"
+    unsigned = json.dumps({**wire, "also": [{**wire["also"][0], "gripper": 1.0}]})
+    assert driver.admit("joint_cmd", command.values, unsigned, NOW)[1]["reason"] == "bad_signature"
+    applied, row = driver.admit("joint_cmd", command.values, command.envelope, NOW)
+    assert row["decision"] == "receipt"
+    np.testing.assert_array_equal(applied, command.values)
+
+
+def test_a_command_dropped_while_the_arm_settles_is_checked_and_not_released(tmp_path):
+    """THR-5 / THR-8: `budget-guard` advances its rate reference on commands
+    the bridge drops after a reset. The gateway checks such a command the
+    same way, so the references stay equal; it signs nothing, and the record
+    says the command was not forwarded."""
+    gateway, _ = _pair(tmp_path)
+    wild = HOME.copy()
+    wild[0] += 2.0
+    one_step, _ = clamp_joint_cmd(wild, HOME, LIMITS, False)
+    result, command = gateway.submit("joint_cmd", wild, sim_time_ns=NOW, now_ns=NOW, forward=False)
+    assert command is None and result["decision"] == "clamp"
+    gateway.end_turn()
+    np.testing.assert_array_equal(gateway.reference()[0], one_step)
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    assert rows[-1]["decision"] == "unforwarded" and rows[-1]["reason"] == "reset_settling"
+    assert not any(r["decision"] == "released" for r in rows)
+
+
+def test_a_step_is_measured_in_rate_allowances():
+    """THR-8: one joint step is one allowance and twelve are twelve. One
+    gripper step of the fingers is one allowance when a gripper request
+    placed them, and more than one when a joint command did, because the
+    joint channel allows a finger less."""
+    one_step, _ = clamp_joint_cmd(_step(HOME, 2.0), HOME, LIMITS, False)
+    assert step_ratio(HOME, one_step, LIMITS) == pytest.approx(1.0, rel=1e-4)
+    far = HOME + 12 * (one_step - HOME)
+    assert step_ratio(HOME, far, LIMITS) == pytest.approx(12.0, rel=1e-4)
+    gripper, _ = clamp_gripper_cmd(1.0, 0.0, LIMITS, False)
+    closed = HOME.copy()
+    closed[LIMITS.n_arm_dof :] = gripper_to_fingers(gripper, LIMITS)
+    assert step_ratio(HOME, closed, LIMITS, gripper=True) == pytest.approx(1.0, rel=1e-4)
+    assert step_ratio(HOME, closed, LIMITS) > 2.0
 
 
 def test_identical_finger_limits_are_required():
@@ -464,3 +614,55 @@ def test_a_torn_last_line_does_not_swallow_the_next_launch(tmp_path):
     assert stream.write({"monotonic_ns": 1, "decision": "launch"})
     lines = path.read_text().splitlines()
     assert json.loads(lines[-1])["launch"] == "b" and len(lines) == 3
+
+
+class _OneLostWrite(FileAuditStream):
+    """Fails the first `decision` row that comes from `source` (any row
+    when `decision` is None), then works again."""
+
+    def __init__(self, path, source, decision=None):
+        super().__init__(path)
+        self._source, self._decision, self.lost = source, decision, 0
+
+    def write(self, row):
+        wanted = self._decision in (None, row.get("decision"))
+        if not self.lost and wanted and row.get("source") == self._source:
+            self.lost += 1
+            return False
+        return super().write(row)
+
+
+@pytest.mark.parametrize("lost", [None, "released"], ids=["decision_row", "released_row"])
+def test_a_folded_command_is_cancelled_when_its_second_request_trips_the_teardown(tmp_path, lost):
+    """THR-7 / THR-8: the joint request of a folded command is accepted,
+    then one audit write for the gripper request fails (its decision, or
+    its `released` row) and the sink works again. The gateway has stopped,
+    so nothing is released: no part of the command is signed and the rate
+    reference stays where it stood."""
+    capability = mint_capability("env-test", key=b"k" * 32)
+    audit = _OneLostWrite(tmp_path / "audit.jsonl", "gripper", lost)
+    gateway = LiveGateway(capability, LIMITS, audit)
+    stood = _spread(gateway, DriverVerifier(capability, LIMITS))
+    requests = {"joint_cmd": (_step(stood), NOW, "joint"), "gripper_cmd": ([0.0], NOW, "gripper")}
+    assert gateway.submit_folded(requests, now_ns=NOW) is None
+    assert audit.lost == 1 and gateway.gateway.teardown
+    np.testing.assert_array_equal(gateway.turn_target()[0], stood)
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    released = [r for r in rows if r["decision"] == "released" and r.get("folded")]
+    assert len(released) == (1 if lost else 0), "at most the row written before the failure"
+    assert gateway.submit_folded(requests, now_ns=NOW) is None, "and it stays stopped"
+
+
+def test_stopping_the_gateway_is_put_on_record_at_once(tmp_path):
+    """THR-7 / THR-8: a stop asked for by the driver side is written when it
+    happens, so it shows even when no further request arrives."""
+    gateway, _ = _pair(tmp_path)
+    assert gateway.stop(now_ns=NOW, reason="receipt_sink_failure") is True
+    row = json.loads((tmp_path / "audit.jsonl").read_text().splitlines()[-1])
+    assert (row["decision"], row["reason"], row["correlation_id"]) == (
+        "stop",
+        "receipt_sink_failure",
+        None,
+    )
+    _, command = gateway.submit("joint_cmd", _step(HOME), sim_time_ns=NOW, now_ns=NOW)
+    assert command is None
