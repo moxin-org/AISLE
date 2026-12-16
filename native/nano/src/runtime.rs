@@ -1166,7 +1166,7 @@ mod household_tests {
         std::fs::remove_dir_all(output).unwrap();
     }
 
-    /// TC-6, BG-2: 5-step Cartesian vertical descent tracks straight down within 3 mm laterally without elbow flips.
+    /// BG-2: 5-step Cartesian vertical descent tracks straight down within 3 mm laterally without elbow flips.
     #[test]
     fn cartesian_vertical_descent_stays_vertical_and_continuous() {
         let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1232,5 +1232,108 @@ mod household_tests {
                 .coords;
             assert!((top - pre_grasp).norm() < 0.003);
         }
+    }
+
+    /// BG-2: driving `Policy::step` through pickup visits every descent and lift sub-waypoint
+    /// and keeps the executed (not just planned) tool path vertical between the two heights.
+    #[test]
+    fn executed_descent_and_lift_follow_the_vertical_sub_waypoints() {
+        let model = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/robots/adora_nano/model.urdf");
+        let robot = Robot::read(&model).unwrap();
+        let tcp = Vector3::new(0.012, 0., -0.12);
+        let link = "right_wrist_housing";
+        let grasp = Vector3::new(0.41, -0.23, 0.205);
+        let above = grasp + Vector3::z() * 0.10;
+        let dir = Some(-Vector3::y());
+        let grip = robot.arm("right").unwrap()[5];
+        let mut pre = robot
+            .ik_axis("right", link, tcp, above, Vector3::x(), dir, &[0.; 17])
+            .unwrap();
+        pre[grip] = -0.2;
+        let segment = |from, to, seed: &[f64], g| {
+            solve_cartesian_segment(
+                &robot,
+                "right",
+                link,
+                tcp,
+                from,
+                to,
+                dir,
+                seed,
+                g,
+                VERTICAL_DESCENT_STEPS,
+            )
+            .unwrap()
+        };
+        let mut descent = segment(above, grasp, &pre, -0.2);
+        let open = descent.pop().unwrap();
+        let mut closed = open.clone();
+        closed[grip] = 0.75;
+        let mut lift = segment(grasp, above, &closed, 0.75);
+        let top = lift.pop().unwrap();
+
+        let config = Config {
+            model: model.clone(),
+            output: std::env::temp_dir(),
+            map: Map {
+                bounds: [-6., 6., -5., 5.],
+                clearance: 0.55,
+                obstacles: vec![],
+            },
+            goal: [0., 0.],
+            drop: [0.41, -0.23, 0.2],
+            task: "pickup".into(),
+            arm: "right".into(),
+            seed: 0,
+            max_frames: 1000,
+        };
+        let mut p = Policy::new(config, Robot::read(&model).unwrap()).unwrap();
+        p.external_skill = true;
+        p.poses = vec![pre.clone(), open, closed, top];
+        p.descent_poses = descent;
+        p.lift_poses = lift;
+        p.stage = "manipulate".into();
+
+        // Ideal velocity tracking at the 5 Hz control period, starting above the object.
+        let mut state = vec![0.; 24];
+        state[6] = 1.;
+        state[7..].copy_from_slice(&pre);
+        let (mut drift, mut lowest, mut seq) = (0f64, f64::INFINITY, 0);
+        while p.stage == "manipulate" {
+            seq += 1;
+            assert!(seq < 400, "pickup stalled at pose {}", p.pose_index);
+            let moving = matches!(p.pose_index, 1 | 3);
+            let (v, _, _) = p
+                .step(
+                    seq,
+                    seq * 200_000_000,
+                    &state,
+                    &[],
+                    &[],
+                    &Isometry3::identity(),
+                    0,
+                    0,
+                )
+                .unwrap();
+            for (q, v) in state[7..].iter_mut().zip(&v) {
+                *q += v * 0.2;
+            }
+            let at = robot
+                .fk(link, &state[7..])
+                .unwrap()
+                .transform_point(&tcp.into())
+                .coords;
+            lowest = lowest.min(at.z);
+            if moving {
+                drift = drift.max((at.x - grasp.x).hypot(at.y - grasp.y));
+            }
+        }
+        assert_eq!(p.descent_index, VERTICAL_DESCENT_STEPS - 1);
+        assert_eq!(p.lift_index, VERTICAL_DESCENT_STEPS - 1);
+        assert_eq!(p.stage, "settle");
+        assert!((lowest - grasp.z).abs() < 0.01, "lowest point {lowest:.4}");
+        assert!(drift < 0.01, "executed path drifted {drift:.4} m sideways");
+        eprintln!("executed drift {drift:.4} m in {seq} frames");
     }
 }
