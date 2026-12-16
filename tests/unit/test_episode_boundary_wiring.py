@@ -29,6 +29,8 @@ GRAPHS = sorted((ROOT / "graphs").glob("*.yaml"))
 #: The node that owns the boundary. It is the ONLY legitimate consumer of
 #: the bridge's reset_done: it relays that reply onto its own output.
 RELAY = "reset"
+# the bridge, and the same bridge behind the actuation-gateway (ADR-75)
+BRIDGES = ("dora-genesis/", "gated-genesis/")
 
 
 def _reset_done_source(node: dict):
@@ -70,7 +72,7 @@ def test_only_the_relay_consumes_the_bridges_reset_done(path):
     offenders = [
         node_id
         for node_id, source in _consumers(path).items()
-        if node_id != RELAY and "dora-genesis" in source
+        if node_id != RELAY and source.startswith(BRIDGES)
     ]
     assert not offenders, (
         f"{path.name}: {offenders} take reset_done straight from the bridge — they will "
@@ -155,7 +157,7 @@ def test_the_relay_still_hears_the_bridge(path):
     if not relay:
         pytest.skip(f"{path.name} has no reset service")
     source = _reset_done_source(relay[0])
-    assert source and "dora-genesis" in source, (
+    assert source and source.startswith(BRIDGES), (
         f"{path.name}: the reset service does not consume the bridge's reset_done "
         f"(got {source!r}) — the teleport route would never be relayed"
     )

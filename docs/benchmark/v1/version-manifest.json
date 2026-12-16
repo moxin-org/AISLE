@@ -1,6 +1,6 @@
 {
   "benchmark_version": "aisle-benchmark-v1-draft",
-  "manifest_sha256": "abae8be94c93c773c40baec6fbe24ce7bedf633fea003df458f0efa18c49badc",
+  "manifest_sha256": "0c7e65a0f5fc666708a187a1aa3ae9828834407662b0fce8336a473ee7fe9da9",
   "missing_surfaces": [],
   "schema_version": "aisle.benchmark.version-manifest.v1",
   "status": "draft",
@@ -111,11 +111,11 @@
     },
     "typed_surface_graphs": {
       "path": "graphs",
-      "sha256": "sha256:521b65694f4b33f51c8c970dde3322cd7420fa23c9d87a58b19756b260fed98d"
+      "sha256": "sha256:a725f7fb3b9da63da3312f90cc1c9f9a6c6e9dd7e71b40e1e9d2376533bca4a0"
     },
     "typed_surface_registry": {
       "path": "registry/manifests",
-      "sha256": "sha256:846f0984ba8846f1ecabcda8f0522ec29501fa7ad11d3f2bdb2a7736a952e8e8"
+      "sha256": "sha256:fa1e23f2c5498e0d39194b0aca28eb1abf118a587600dbd9d7e9dda3079300e0"
     }
   }
 }
