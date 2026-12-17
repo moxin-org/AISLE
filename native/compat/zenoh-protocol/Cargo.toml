@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.75.0"
 name = "zenoh-protocol"
-version = "1.9.0"
+version = "1.10.2"
 authors = [
     "Julien Enoch <julien@enoch.fr>",
     "Luca Cominardi <luca.cominardi@zettascale.tech>",
@@ -88,18 +88,18 @@ version = "0.8.0"
 default-features = false
 
 [dependencies.zenoh-buffers]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dependencies.zenoh-keyexpr]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dependencies.zenoh-macros]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-result]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dev-dependencies.lazy_static]
@@ -109,3 +109,6 @@ version = "1.5.0"
 version = "0.8.5"
 features = ["default"]
 default-features = false
+
+[dev-dependencies.serde_json]
+version = "1.0.145"

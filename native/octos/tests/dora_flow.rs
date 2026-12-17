@@ -7,7 +7,7 @@ use std::{process::Stdio, time::Duration};
 /// CON-3/4, TC-2/7: real Dora carries stamped subgoals while other timers run;
 /// cancellation emits status only. The model here is an explicit HTTP stand-in.
 #[tokio::test]
-#[ignore = "requires AISLE_TEST_DORA pointing to the existing Dora 1.0.1 CLI"]
+#[ignore = "requires AISLE_TEST_DORA pointing to the existing Dora 1.2.0 CLI"]
 async fn actual_dora_roundtrip_and_cancel() {
     let dora = std::env::var_os("AISLE_TEST_DORA").expect("AISLE_TEST_DORA required");
     // Only the outer harness includes cold JIT startup. The node's 20-second

@@ -52,7 +52,7 @@ torch = [
 
 [project.optional-dependencies]
 sim = [
-    "dora-rs==1.0.1",
+    "dora-rs==1.2.0",
     "genesis-world>=1.2.3",
     "pyarrow>=25.0.0",
     "torch>=2.13.0",
@@ -69,7 +69,7 @@ sim = [
 # wheel has CUDA, ADR-70), torch resolved from the CUDA index (CON-1).
 # `uv sync --extra cuda` replaces `uv sync --extra sim`.
 cuda = [
-    "dora-rs==1.0.1",
+    "dora-rs==1.2.0",
     "genesis-world>=1.2.3",
     "pyarrow>=25.0.0",
     "torch>=2.13.0",

@@ -72,6 +72,25 @@ UNUSED_HELPER_SUCCESSORS = {
     "cse-causal-study-pilot-v22": "cse-causal-study-pilot-v23",
 }
 
+# The Dora 1.2.0 upgrade moved the dependency pins and the declared runtime
+DORA_1_2_SUCCESSORS = {
+    "bnd-task-band-calibration-v21": "bnd-task-band-calibration-v22",
+    "cse-causal-study-v37": "cse-causal-study-v38",
+    "cse-causal-study-pilot-v23": "cse-causal-study-pilot-v24",
+}
+
+
+def _load_registration(campaign_id):
+    path = REPO_ROOT / "analysis/freeze" / campaign_id / "freeze-manifest.json"
+    return json.loads(path.read_text())
+
+
+def _dora_1_2_successor(campaign_id):
+    """The registration that binds the Dora 1.2.0 pins in place of `campaign_id`."""
+    successor = _load_registration(DORA_1_2_SUCCESSORS[campaign_id])
+    assert successor["declaration"]["superseded"].startswith(f"{campaign_id} (")
+    return successor
+
 
 def _assert_g1_successor_current(previous_id):
     """The G1 frozen-set change moved shared bytes; the successor binds the current ones."""
@@ -97,6 +116,8 @@ def _assert_g1_successor_current(previous_id):
             )
             assert final["declaration"]["superseded"].startswith(f"{latest_id} (")
             successor = final
+    if successor["campaign_id"] in DORA_1_2_SUCCESSORS:
+        successor = _dora_1_2_successor(successor["campaign_id"])
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -487,7 +508,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 103
+    assert len(manifests) == 106
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -598,7 +619,13 @@ def test_engine_lock_successors_preserve_protocol_and_gates(previous_id, current
     for key in unchanged:
         assert current["declaration"][key] == previous["declaration"][key], key
     lock = "lock" if "lock" in current["artifact_hashes"] else "dependency_lock"
-    assert current["artifact_hashes"][lock] == hash_path(REPO_ROOT, "uv.lock")
+    # that lock stayed in place until the Dora 1.2.0 upgrade; its successor binds the current one
+    series = current_id.rsplit("-v", 1)[0]
+    (last_id,) = (key for key in DORA_1_2_SUCCESSORS if key.rsplit("-v", 1)[0] == series)
+    last = _load_registration(last_id)
+    assert current["artifact_hashes"][lock] == last["artifact_hashes"][lock]
+    latest = _dora_1_2_successor(last_id)
+    assert latest["artifact_hashes"][lock] == hash_path(REPO_ROOT, "uv.lock")
 
 
 def test_pilot_purpose_registers_as_its_own_campaign(tmp_path):
@@ -831,7 +858,8 @@ def test_gated_bridge_registry_successor_preserves_protocol_and_gates():
     }
     assert moved == {"registry", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+    latest = _dora_1_2_successor(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
 @pytest.mark.parametrize(
@@ -904,6 +932,10 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         # moved by the issue #519 helper removal; bound again by v37 and pilot v23
         "artifact_hashes.matched_source:src/aisle/harness/monolithic.py",
         "artifact_hashes.monolithic_validators",
+        # moved by the Dora 1.2.0 upgrade; bound again by v38 and pilot v24
+        "artifact_hashes.dependency_declaration",
+        "artifact_hashes.dependency_lock",
+        "artifact_hashes.dora_runtime_selection",
     }
 
 
@@ -1160,6 +1192,42 @@ def test_unused_helper_removal_successors_move_only_the_monolithic_source(previo
         "matched_source:src/aisle/harness/monolithic.py",
         "monolithic_validators",
     }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _dora_1_2_successor(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(DORA_1_2_SUCCESSORS.items()))
+def test_dora_1_2_successors_move_only_the_dependency_pins(previous_id, current_id):
+    """BND-12/BND-13/CSE-15, CON-7: the Dora 1.2.0 upgrade changes the dependency pins, so
+    each registration that bound them has a successor. It changes identity and lineage
+    only, binds the new pins, keeps the seed commitment and every pending gate, and stays
+    unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _dora_1_2_successor(previous_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    pins = (
+        {"lock"}
+        if current_id.startswith("bnd-")
+        else {"dependency_declaration", "dependency_lock", "dora_runtime_selection"}
+    )
+    assert moved == pins | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
 

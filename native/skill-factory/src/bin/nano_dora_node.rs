@@ -1,11 +1,11 @@
-//! Pure-Rust Native Dora 1.0.1 Atomic Nodes for Adora Nano (`0` Python).
+//! Pure-Rust Native Dora 1.2.0 Atomic Nodes for Adora Nano (`0` Python).
 //!
 //! One fast native binary supporting all 4 Dora dataflow roles via `--role`:
 //!   - `--role arena`:        Pure-Rust HTTP bridge to `nano_sim_server` (onboard routes only).
 //!   - `--role perception`:   Pure-RGB onboard vision (`detect`, `sense`).
 //!   - `--role motion`:       Composable motion & manipulation primitives over Dora `arena_req`/`arena_res`.
 //!   - `--role skill-bridge`: Runs a zero-dep pure-Rust skill (via `makepad/relax` JIT or frozen
-//!     `rustc --release` binary) and relays its requests strictly onto real Dora 1.0.1 Arrow IPC
+//!     `rustc --release` binary) and relays its requests strictly onto real Dora 1.2.0 Arrow IPC
 //!     (`perceive_req`, `motion_req`).
 
 use std::collections::VecDeque;
@@ -895,8 +895,8 @@ fn run_motion_role() -> Result<(), String> {
     Ok(())
 }
 
-/// Pure-Rust Dora 1.0.1 Skill Bridge: runs a zero-dep pure-Rust skill (via `makepad/relax` JIT or
-/// frozen `rustc --release` binary) and dispatches every request over real Dora 1.0.1 Arrow IPC!
+/// Pure-Rust Dora 1.2.0 Skill Bridge: runs a zero-dep pure-Rust skill (via `makepad/relax` JIT or
+/// frozen `rustc --release` binary) and dispatches every request over real Dora 1.2.0 Arrow IPC!
 fn run_skill_bridge_role() -> Result<(), String> {
     let (mut node, mut events) =
         DoraNode::init_from_env().map_err(|e| format!("DoraNode::init_from_env: {e}"))?;

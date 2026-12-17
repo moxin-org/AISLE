@@ -13,10 +13,10 @@ require_executable() {
 absolute() { case "$1" in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
 require_executable "$AISLE_NANO_SIMULATOR"
 if [ "$prepare" = false ]; then
-    : "${AISLE_DORA:?set to the Dora 1.0.1 executable}"
+    : "${AISLE_DORA:?set to the Dora 1.2.0 executable}"
     require_executable "$AISLE_DORA"
     AISLE_DORA=$(absolute "$AISLE_DORA")
-    case "$("$AISLE_DORA" --version)" in *' 1.0.1') ;; *) echo 'Dora 1.0.1 is required' >&2; exit 2 ;; esac
+    case "$("$AISLE_DORA" --version)" in *' 1.2.0') ;; *) echo 'Dora 1.2.0 is required' >&2; exit 2 ;; esac
     if [ -z "${DEEPSEEK_API_KEY:-}" ]; then
         # An exported empty key would stop the planner from reading the profile.
         unset DEEPSEEK_API_KEY

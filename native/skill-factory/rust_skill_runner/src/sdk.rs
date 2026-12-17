@@ -1,8 +1,8 @@
-//! Zero-dependency Pure-Rust Dora 1.0.1 Skill Client SDK (`NanoSkill`).
+//! Zero-dependency Pure-Rust Dora 1.2.0 Skill Client SDK (`NanoSkill`).
 //!
 //! Runs identically under `makepad/relax` JIT (90 ms!) AND `cargo build --release` (`rustc`).
 //! Every method sends a newline-JSON RPC over `DORA_BRIDGE_ADDR` to `nano_dora_node --role skill-bridge`,
-//! which dispatches over real Dora 1.0.1 Arrow IPC (`perceive_req`/`motion_req`).
+//! which dispatches over real Dora 1.2.0 Arrow IPC (`perceive_req`/`motion_req`).
 
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Write};

@@ -56,7 +56,7 @@ fn fixture(name: &str) -> std::path::PathBuf {
     // In "hang" mode Dora exits on SIGINT while its worker ignores SIGINT.
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = --version ]; then echo "${{FAKE_DORA_VERSION:-dora-cli 1.0.1}}"; exit 0; fi
+if [ "$1" = --version ]; then echo "${{FAKE_DORA_VERSION:-dora-cli 1.2.0}}"; exit 0; fi
 out=$(dirname "$2")
 if [ "$FAKE_DORA" = hang ]; then
   (trap '' INT; sh -c 'echo $$ > {0}/worker.pid; exec sleep 300') &
@@ -242,7 +242,7 @@ fn refused_rollout_does_not_consume_the_output_directory() {
     );
     refused(
         rollout(&dir, "ok", &[]).env("FAKE_DORA_VERSION", "dora-cli 0.9.0"),
-        "Dora CLI 1.0.1 required",
+        "Dora CLI 1.2.0 required",
     );
     let blocked = ["--task", "pickup", "--goal-x", "1.9", "--goal-y", "-2.5"];
     refused(&mut rollout(&dir, "ok", &blocked), "Pickup docking point");

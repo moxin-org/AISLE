@@ -23,3 +23,9 @@ The metadata regression, timer-pressure regression and exact-revision Linux
 clone/archive evidence are recorded in `docs/benchmark/v1/dora-runtime.md`.
 The diagnostic runs retain their original classification; supported-installation
 checks must pass independently before the Linux acceptance PR is merged.
+
+The second pin adopts the v1.2.0 release commit
+`d0fd5696a40366cd2ae015b46a4400ac4836b2ea`, with the Python API moved to 1.2.0
+in the same change. It contains the merged form of the fix the first pin took
+before release. The evidence and its limits are recorded in
+`docs/dora-1.2.0-validation.md`.

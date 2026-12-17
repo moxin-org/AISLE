@@ -109,7 +109,7 @@ jobs:
           fi
           # A separate bootstrap environment supplies the pinned node API;
           # the project environment is installed by the quickstart itself.
-          uv run --no-project --with dora-rs==1.0.1 python tools/dora_runtime.py install --prefix "$RUNNER_TEMP/declared-dora" > "$GITHUB_WORKSPACE/runtime-install.json"
+          uv run --no-project --with dora-rs==1.2.0 python tools/dora_runtime.py install --prefix "$RUNNER_TEMP/declared-dora" > "$GITHUB_WORKSPACE/runtime-install.json"
           cp "$RUNNER_TEMP/declared-dora/aisle-dora-receipt.json" "$GITHUB_WORKSPACE/runtime-receipt.json"
       # BMK-7/BMK-8: these are separate fresh runners, with no restored uv
       # cache, pre-installed project environment, or pre-existing runs/.

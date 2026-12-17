@@ -156,7 +156,7 @@ def test_dora_observe_act_observe_through_real_guard(tmp_path, endpoint, mode, e
     """TC-1/2/3/6/9, BG-1/2/3: live Dora/HTTP round trips retain the actual guard."""
     dora, python = os.environ.get("AISLE_PEAR_TEST_DORA"), os.environ.get("AISLE_PEAR_TEST_PYTHON")
     if not dora or not python:
-        pytest.skip("set AISLE_PEAR_TEST_DORA and AISLE_PEAR_TEST_PYTHON for Dora 1.0.1")
+        pytest.skip("set AISLE_PEAR_TEST_DORA and AISLE_PEAR_TEST_PYTHON for Dora 1.2.0")
     url, requests = endpoint
     world = tmp_path / "world.py"
     world.write_text(WORLD)

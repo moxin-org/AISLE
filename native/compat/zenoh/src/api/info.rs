@@ -54,6 +54,12 @@ pub struct SessionInfo {
     pub(crate) session: WeakSession,
 }
 
+impl std::fmt::Debug for SessionInfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SessionInfo").field(&"..").finish()
+    }
+}
+
 impl SessionInfo {
     /// Return the [`ZenohId`](crate::session::ZenohId) of the current zenoh [`Session`](crate::Session).
     ///
@@ -115,7 +121,7 @@ impl SessionInfo {
     /// ```
     #[zenoh_macros::unstable]
     pub fn locators(&self) -> impl Resolve<Vec<Locator>> + '_ {
-        ResolveClosure::new(|| self.session.runtime().get_locators())
+        ResolveClosure::new(|| self.session.runtime().get_locators_noloopback())
     }
 
     /// Return information about currently opened transport sessions. Transport session is a connection to another zenoh node.
@@ -445,6 +451,15 @@ impl Link {
         &self.interfaces
     }
 
+    /// Iterate over the network interfaces associated with the link without allocating.
+    ///
+    /// The iterator borrows the interface names from this link, in the same order as
+    /// [`Self::interfaces`].
+    #[inline]
+    pub fn interfaces_iter(&self) -> std::slice::Iter<'_, String> {
+        self.interfaces.iter()
+    }
+
     /// Gets the authentication identifier used for the link (if any).
     #[inline]
     pub fn auth_identifier(&self) -> Option<&str> {
@@ -559,6 +574,27 @@ mod tests {
     use zenoh_protocol::core::WhatAmI;
 
     use super::*;
+
+    #[cfg(feature = "unstable")]
+    #[test]
+    fn link_interfaces_iter() {
+        let mut link = Link::empty();
+        assert_eq!(link.interfaces_iter().next(), None);
+
+        link.interfaces = vec!["eth0".into(), "lo".into()];
+        let mut iter = link.interfaces_iter();
+        let mut independent = iter.clone();
+        assert_eq!(iter.len(), link.interfaces().len());
+        for interface in link.interfaces() {
+            assert!(std::ptr::eq(iter.next().unwrap(), interface));
+        }
+        assert_eq!(iter.next(), None);
+        assert_eq!(iter.next(), None);
+        assert!(std::ptr::eq(
+            independent.next_back().unwrap(),
+            &link.interfaces()[1]
+        ));
+    }
 
     #[test]
     fn test_new_from_fields_equals_new_from_peer() {

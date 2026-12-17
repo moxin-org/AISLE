@@ -1,6 +1,6 @@
 {
   "benchmark_version": "aisle-benchmark-v1-draft",
-  "manifest_sha256": "0c7e65a0f5fc666708a187a1aa3ae9828834407662b0fce8336a473ee7fe9da9",
+  "manifest_sha256": "e38b9e5d47c8bdaa7b290f203becf3234b39bc11becf2a4f063e2855f5f75e05",
   "missing_surfaces": [],
   "schema_version": "aisle.benchmark.version-manifest.v1",
   "status": "draft",
@@ -27,7 +27,7 @@
     },
     "dora_runtime_contract": {
       "path": "docs/benchmark/v1/dora-runtime.md",
-      "sha256": "sha256:1ed0a9b9cdbc3c2c0db2c249d8ad694f8d7e6a7a2cbd8806fbb72bc5e545e11c"
+      "sha256": "sha256:9785caab4efaa65205612d1cc9f30ca4e7fc085f9e1b17196ddbd5ed8ce9ea1a"
     },
     "dora_runtime_installer": {
       "path": "tools/dora_runtime.py",
@@ -35,7 +35,7 @@
     },
     "dora_runtime_pin": {
       "path": "dora-runtime.json",
-      "sha256": "sha256:f9eb7ffe285a0f0ed26d50303e31cf1e94d2f93ed62b599071dff5a183c15f53"
+      "sha256": "sha256:76d2742064d1869a1d3c920e298158ae2e827fe380a485f5614820c80606bd0b"
     },
     "governance": {
       "path": "docs/benchmark/v1/governance.md",

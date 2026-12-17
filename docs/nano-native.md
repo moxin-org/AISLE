@@ -2,7 +2,7 @@
 
 This experimental profile connects AISLE's Rust policy, RGB/depth perception,
 URDF FK/IK, motion guard and independent judge to DoRobot's Rust Nexus simulator
-through Dora 1.0.1. No Python process participates in a rollout. The existing
+through Dora 1.2.0. No Python process participates in a rollout. The existing
 pharmacy benchmark, registered skills and hardware drivers are unchanged.
 
 Use a macOS Apple Silicon machine and this AISLE checkout. The simulator side

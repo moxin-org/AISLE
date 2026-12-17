@@ -22,7 +22,7 @@ git -C "$deps/octos" checkout 5fb009a7d6ba1bff8264236428fee48968505f0e
 
 git clone https://github.com/dorobot-org/dorobot-studio.git "$deps/studio"
 git -C "$deps/studio" checkout de6ba8d4807b021292d305e30f6a5d989fd130cc
-uv tool install dora-rs-cli==1.0.1
+uv tool install dora-rs-cli==1.2.0
 ```
 
 Use the Studio runtime from that revision with the `aisle-node` subcommand. If you need to build the simulator dependency, follow the [FFmpeg setup](https://github.com/dorobot-org/dorobot-studio/blob/de6ba8d4807b021292d305e30f6a5d989fd130cc/tools/release/README.md#build) followed by the [runtime build](https://github.com/dorobot-org/dorobot-studio/blob/de6ba8d4807b021292d305e30f6a5d989fd130cc/runtime/README.md#build). The checkout includes the URDF and its meshes.
