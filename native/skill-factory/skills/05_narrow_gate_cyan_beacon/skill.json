@@ -1,0 +1,58 @@
+{
+  "id": "05_narrow_gate_cyan_beacon",
+  "title": "S-Chicane Narrow-Gate A* Slalom & Cyan vs Purple Inspection",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "relax-jit+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 6065,
+  "sim_time_s": 60.64999864436686,
+  "wall_time_s": 258.25,
+  "video_frames": 306,
+  "checks": [
+    {
+      "detail": "robot->'Cyan Target Beacon' dist=0.503m (req [0.25,0.58]), bearing=5.4deg (req <= Some(25.0))",
+      "measured": {
+        "bearing_deg": 5.445432390952098,
+        "dist_m": 0.5029421482616867,
+        "object_xyz": [
+          2.42,
+          -0.32,
+          0.1
+        ],
+        "robot_xy": [
+          1.9215611219406128,
+          -0.3871527314186096
+        ]
+      },
+      "name": "inspect_cyan_beacon",
+      "passed": true,
+      "type": "robot_near_object"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_obstacle_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.03, peak_tilt_deg=0.12 @tick 3370 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 0.1239773658977122,
+        "peak_tilt_tick": 3370,
+        "supported_ticks": 800,
+        "tilt_deg": 0.033195099272332024
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}

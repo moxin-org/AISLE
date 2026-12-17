@@ -1,0 +1,16 @@
+/target/
+/runs/
+/rust_skill_runner/target/
+/rust_skill_runner/Cargo.lock
+/skills/*/skill_node
+/skills/*/*.mp4
+# Run evidence copied next to a frozen skill; it holds absolute local paths.
+/videos/
+/skills/*/camera/
+/skills/*/keyframes/
+/skills/*/dataflow.yml
+/skills/*/dora.log
+/skills/*/frame.png
+/skills/*/recording.json
+/skills/*/result.json
+/skills/*/verdict.json

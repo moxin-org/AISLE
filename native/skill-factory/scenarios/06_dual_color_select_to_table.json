@@ -1,0 +1,87 @@
+{
+  "id": "06_dual_color_select_to_table",
+  "title": "Multi-Color Selective Pick-and-Place: Green Cube to Table (Red & Blue Distractors)",
+  "max_rounds": 4,
+  "timeout_s": 360,
+  "robot_start": [0.0, 0.0, 0.0],
+  "dynamic_objects": ["Green Cube", "Red Cube", "Blue Cube"],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "wood_table",
+        "name": "Wood Table",
+        "position_m": [0.22, 0.98, 0.0],
+        "dimensions_m": [0.76, 0.50, 0.44],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#C89B6E"
+      },
+      {
+        "id": "green_cube",
+        "name": "Green Cube",
+        "position_m": [0.58, 0.14, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#1CC844"
+      },
+      {
+        "id": "red_cube",
+        "name": "Red Cube",
+        "position_m": [0.52, -0.26, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#EE221C"
+      },
+      {
+        "id": "blue_cube",
+        "name": "Blue Cube",
+        "position_m": [0.80, 0.28, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#1C56EE"
+      }
+    ]
+  },
+  "instruction": "Perform selective multi-color pick-and-place using ONLY onboard RGB perception and Dora motion primitives:\n- Three 4 cm cubes rest on the floor: Green Cube, Red Cube, and Blue Cube. ONLY pick up the Green Cube and place it onto the Wood Table (height ~0.44 m on the +Y side). Leave both the Red Cube and Blue Cube completely untouched on the floor.\n- Perceive green via skill.perceive(colors=['green'], cube_height_m=0.04, detect_table=False).\n- Align the Green Cube into Nano's left-arm sweet grasp zone (x in [0.325, 0.352], y in [0.105, 0.128]) and execute skill.grasp_floor_object([cx, cy], object_width_m=0.04, object_height_m=0.04).\n- Verify carry via left wrist RGB (held_in_left_wrist for green), turn toward +Y, detect Wood Table via head RGB table_edge, align perpendicular and dock at ~0.365 m standoff with ZERO table contacts, and place via skill.cradle_place_on_surface.",
+  "judge_predicates": [
+    {
+      "name": "green_cube_on_wood_table",
+      "type": "object_on_surface",
+      "object": "Green Cube",
+      "surface": "Wood Table",
+      "min_lift_m": 0.15
+    },
+    {
+      "name": "red_distractor_untouched",
+      "type": "object_in_zone",
+      "object": "Red Cube",
+      "x_range": [0.46, 0.58],
+      "y_range": [-0.32, -0.20]
+    },
+    {
+      "name": "blue_distractor_untouched",
+      "type": "object_in_zone",
+      "object": "Blue Cube",
+      "x_range": [0.74, 0.86],
+      "y_range": [0.22, 0.34]
+    },
+    {
+      "name": "zero_table_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}

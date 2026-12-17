@@ -1,0 +1,60 @@
+{
+  "id": "02_push_clear_crate",
+  "title": "Non-Graspable 12 cm Heavy Yellow Crate Pushing",
+  "max_rounds": 4,
+  "timeout_s": 180,
+  "robot_start": [0.0, 0.0, 0.0],
+  "dynamic_objects": ["Yellow Crate"],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "yellow_crate",
+        "name": "Yellow Crate",
+        "position_m": [0.64, 0.02, 0.0],
+        "dimensions_m": [0.12, 0.12, 0.10],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.75,
+        "color": "#F5D818"
+      },
+      {
+        "id": "north_guide_wall",
+        "name": "North Guide Wall",
+        "position_m": [0.95, 0.58, 0.0],
+        "dimensions_m": [0.95, 0.10, 0.45],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#526075"
+      }
+    ]
+  },
+  "instruction": "Clear the non-graspable Yellow Crate into the east target zone by pushing.\n- Visually perceive the yellow object using skill.perceive(colors=['yellow'], object_heights_m={'yellow': 0.10}, detect_table=False).\n- Inspect its estimated_width_m: Nano's gripper max jaw opening is 0.085 m, so this ~0.12 m wide crate CANNOT be grasped and MUST be pushed.\n- Stay clear of the North Guide Wall at y ≈ +0.58 m (keep robot y <= +0.25 m at all times).\n- Align yaw to 0 deg (skill.turn_to_yaw(0.0)), use skill.strafe_distance to center crate base_xy_m[1] in [-0.01, +0.06], and skill.drive_distance to place crate base_xy_m[0] in [0.40, 0.45] so your left arm push paddle (at base_link x ≈ 0.33 m, y ≈ 0.03 m, z ≈ 0.055 m) starts cleanly behind the crate's rear face without colliding with it while lowering the arm.\n- Call skill.push_sweep(approach_xyz=[0.33, 0.03, 0.055], push_distance_m=0.56, push_speed_m_s=0.09, retreat_m=0.14) to push the crate forward along +X.\n- After retreating and returning to observe posture, perceive the Yellow Crate again! Compute its approximate world X from your odometry + fused base_xy_m; if it hasn't moved at least 0.36 m forward into X in [1.00, 1.65], Y in [-0.35, 0.35], re-align behind it (using strafe_distance + drive_distance, keeping yaw=0) and push again until it is cleanly inside the target zone with ZERO wall contacts.",
+  "judge_predicates": [
+    {
+      "name": "crate_moved_forward",
+      "type": "object_moved_by",
+      "object": "Yellow Crate",
+      "min_distance_m": 0.32,
+      "min_dx_m": 0.30
+    },
+    {
+      "name": "crate_in_target_zone",
+      "type": "object_in_zone",
+      "object": "Yellow Crate",
+      "x_range": [0.98, 1.70],
+      "y_range": [-0.38, 0.38]
+    },
+    {
+      "name": "zero_wall_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}

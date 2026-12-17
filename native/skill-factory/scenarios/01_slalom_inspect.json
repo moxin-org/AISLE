@@ -1,0 +1,64 @@
+{
+  "id": "01_slalom_inspect",
+  "title": "Multi-Obstacle Slalom Navigation & Yellow Beacon Inspection",
+  "max_rounds": 4,
+  "timeout_s": 180,
+  "robot_start": [0.0, 0.0, 0.0],
+  "dynamic_objects": [],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "center_barrier",
+        "name": "Center Barrier Wall",
+        "position_m": [0.78, 0.20, 0.0],
+        "dimensions_m": [0.14, 0.86, 0.52],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#526075"
+      },
+      {
+        "id": "north_wing",
+        "name": "North Wing Wall",
+        "position_m": [0.78, 0.96, 0.0],
+        "dimensions_m": [0.14, 0.56, 0.52],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#526075"
+      },
+      {
+        "id": "yellow_beacon",
+        "name": "Yellow Beacon",
+        "position_m": [1.62, 0.25, 0.0],
+        "dimensions_m": [0.12, 0.12, 0.18],
+        "yaw_deg": 0.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#F5D818"
+      }
+    ]
+  },
+  "instruction": "Slalom around the static barrier walls and visually inspect the Yellow Beacon.\n- Static room walls (for A* planning via skill.nav_plan): Center Barrier Wall at center=[0.78, 0.20], half=[0.07, 0.43], yaw_deg=0.0; North Wing Wall at center=[0.78, 0.96], half=[0.07, 0.28], yaw_deg=0.0. Use clearance_m=0.28 so the robot base (~0.21m radius) never touches any wall.\n- Switch to skill.nav_posture() before driving so arms are tucked cleanly inside the base footprint.\n- Plan a collision-free A* path (via skill.nav_plan) from your starting pose [0.0, 0.0] through the open south corridor to an east vantage point (around [1.18, -0.30] or [1.22, -0.10]), and follow it via skill.follow_waypoints.\n- Once past the barrier, rotate toward +Y/+X and use onboard RGB perception (skill.perceive(colors=['yellow'], object_heights_m={'yellow': 0.18}, detect_table=False)) to find the Yellow Beacon.\n- Visually servo (using fused base_xy_m / distance_m / bearing_rad from onboard RGB!) until you are cleanly stopped 0.30-0.52 m in front of the Yellow Beacon facing it (|bearing| <= 18 deg), with ZERO wall contacts and wheel_guard ok.",
+  "judge_predicates": [
+    {
+      "name": "inspect_yellow_beacon",
+      "type": "robot_near_object",
+      "object": "Yellow Beacon",
+      "min_dist_m": 0.25,
+      "max_dist_m": 0.58,
+      "max_bearing_deg": 25.0
+    },
+    {
+      "name": "zero_wall_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}

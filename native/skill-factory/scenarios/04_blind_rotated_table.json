@@ -1,0 +1,63 @@
+{
+  "id": "04_blind_rotated_table",
+  "title": "Pure-RGB Blind Pick-and-Place onto a Rotated Wood Table (12 deg)",
+  "max_rounds": 4,
+  "timeout_s": 360,
+  "robot_start": [0.0, 0.0, 0.0],
+  "dynamic_objects": ["Red Cube", "Blue Cube"],
+  "scene": {
+    "gravity_z": -9.81,
+    "friction": 0.9,
+    "objects": [
+      {
+        "id": "wood_table",
+        "name": "Wood Table",
+        "position_m": [0.24, 0.98, 0.0],
+        "dimensions_m": [0.80, 0.54, 0.44],
+        "yaw_deg": 12.0,
+        "movable": false,
+        "friction": 0.9,
+        "color": "#C89B6E"
+      },
+      {
+        "id": "red_cube",
+        "name": "Red Cube",
+        "position_m": [0.60, 0.14, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#EE221C"
+      },
+      {
+        "id": "blue_cube",
+        "name": "Blue Cube",
+        "position_m": [0.74, -0.22, 0.0],
+        "dimensions_m": [0.04, 0.04, 0.04],
+        "yaw_deg": 0.0,
+        "movable": true,
+        "friction": 0.9,
+        "color": "#1C4CF0"
+      }
+    ]
+  },
+  "instruction": "Pure onboard-RGB blind pick-and-place onto an unknown rotated wooden table (ZERO object or table coordinates given!).\n- Step 1: Search & perceive ONLY via onboard RGB cameras (skill.perceive(colors=['red'], cube_height_m=0.04, detect_table=False)) to locate the Red Cube (ignore the Blue Cube distractor).\n- Step 2: Visually servo so the Red Cube sits in Nano's left-arm grasp zone in base_link: x in [0.33, 0.39], y in [0.06, 0.13].\n- Step 3: Open gripper, move left arm via mode='down' to [cx, cy, 0.08], descend via mode='nearby' to [cx, cy, -0.011], close_gripper(0.68), and lift into Nano's supported horizontal cradle via skill.cradle_carry_lift(0.04).\n- Step 4: Verify carry via skill.perceive(colors=['red'])['cubes']['red']['held_in_left_wrist']. If false, return to observe_posture, re-localize the Red Cube, and retry grasp.\n- Step 5: Rotate in place (e.g. in +30 deg increments) calling skill.perceive(colors=['red'], detect_table=True) until table_edge is reliably detected! Note the wooden table is rotated at an unknown angle — read table_edge (midpoint/normal/rim distance in base_link, plus height_m) and turn/strafe/drive smoothly so Nano faces perpendicular to the detected table rim at standoff ~0.355 m (NEVER closer than 0.33 m so ZERO table contacts occur!).\n- Step 6: Call skill.cradle_place_on_surface(surface_z_m=table_edge['height_m'], reach_x_m=0.445, reach_y_m=0.16, cube_width_m=0.04) to place the Red Cube cleanly onto the rotated tabletop and retract cleanly with ZERO table contacts.",
+  "judge_predicates": [
+    {
+      "name": "red_cube_on_rotated_table",
+      "type": "object_on_surface",
+      "object": "Red Cube",
+      "surface": "Wood Table",
+      "min_lift_m": 0.15
+    },
+    {
+      "name": "zero_table_contacts",
+      "type": "zero_contacts",
+      "allow": []
+    },
+    {
+      "name": "upright_supported",
+      "type": "wheel_guard_ok"
+    }
+  ]
+}

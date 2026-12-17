@@ -1,0 +1,58 @@
+{
+  "id": "01_slalom_inspect",
+  "title": "Multi-Obstacle Slalom Navigation & Yellow Beacon Inspection",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "relax-jit+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 5911,
+  "sim_time_s": 59.10999867878854,
+  "wall_time_s": 253.6,
+  "video_frames": 240,
+  "checks": [
+    {
+      "detail": "robot->'Yellow Beacon' dist=0.430m (req [0.25,0.58]), bearing=2.3deg (req <= Some(25.0))",
+      "measured": {
+        "bearing_deg": 2.3440320051413246,
+        "dist_m": 0.4304140258768203,
+        "object_xyz": [
+          1.62,
+          0.25,
+          0.09
+        ],
+        "robot_xy": [
+          1.4646248817443848,
+          -0.15139108896255493
+        ]
+      },
+      "name": "inspect_yellow_beacon",
+      "passed": true,
+      "type": "robot_near_object"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_wall_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.08, peak_tilt_deg=0.12 @tick 5131 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 0.11886628633829203,
+        "peak_tilt_tick": 5131,
+        "supported_ticks": 805,
+        "tilt_deg": 0.08219652237972416
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}

@@ -1,0 +1,55 @@
+{
+  "id": "04_blind_rotated_table",
+  "title": "Pure-RGB Blind Pick-and-Place onto a Rotated Wood Table (12 deg)",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "relax-jit+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 4855,
+  "sim_time_s": 48.549998914822936,
+  "wall_time_s": 268.96,
+  "video_frames": 242,
+  "checks": [
+    {
+      "detail": "'Red Cube' on 'Wood Table'=true (xyz=[0.030,0.843,0.459], top_z=0.440), peak_lift=0.680m (req>=0.15)",
+      "measured": {
+        "lift_m": 0.6795455776154995,
+        "on_surface": true,
+        "peak_z_m": 0.6991079449653625,
+        "xyz_m": [
+          0.030380235984921455,
+          0.8425146341323853,
+          0.4594920575618744
+        ]
+      },
+      "name": "red_cube_on_rotated_table",
+      "passed": true,
+      "type": "object_on_surface"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_table_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.12, peak_tilt_deg=0.18 @tick 2320 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 0.18406229918223407,
+        "peak_tilt_tick": 2320,
+        "supported_ticks": 660,
+        "tilt_deg": 0.11757968344754548
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}

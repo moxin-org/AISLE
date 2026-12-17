@@ -1,0 +1,89 @@
+{
+  "id": "03_sort_two_zones",
+  "title": "Hybrid Dual-Modality Sort: Grasp Red Cube to Table + Push Yellow Crate to East Zone",
+  "outer_agent": "rust-dora-factory",
+  "runtime": "relax-jit+dora0.4.1",
+  "language": "rust",
+  "passed": true,
+  "solved_on_round": 1,
+  "ticks": 14604,
+  "sim_time_s": 146.03999673575163,
+  "wall_time_s": 704.18,
+  "video_frames": 536,
+  "checks": [
+    {
+      "detail": "'Red Cube' on 'Wood Table'=true (xyz=[0.068,0.824,0.459], top_z=0.440), peak_lift=0.668m (req>=0.15)",
+      "measured": {
+        "lift_m": 0.6677142754197121,
+        "on_surface": true,
+        "peak_z_m": 0.6872829794883728,
+        "xyz_m": [
+          0.06768079102039337,
+          0.82386314868927,
+          0.45949438214302063
+        ]
+      },
+      "name": "red_cube_on_wood_table",
+      "passed": true,
+      "type": "object_on_surface"
+    },
+    {
+      "detail": "'Yellow Crate' moved dist=0.475m (dx=+0.458, dy=-0.126; req dist>=0.28)",
+      "measured": {
+        "distance_m": 0.4750105845828023,
+        "dx_m": 0.4578627347946167,
+        "dy_m": -0.12647834420204165,
+        "final_xyz": [
+          1.1778675317764282,
+          -0.46647870540618896,
+          0.04949177801609039
+        ],
+        "initial_xyz": [
+          0.7200047969818115,
+          -0.34000036120414734,
+          0.04962865635752678
+        ]
+      },
+      "name": "yellow_crate_moved",
+      "passed": true,
+      "type": "object_moved_by"
+    },
+    {
+      "detail": "'Yellow Crate' xyz=[1.178,-0.466,0.049] in x=[0.92,1.80], y=[-0.75,0.20]",
+      "measured": {
+        "xyz_m": [
+          1.1778675317764282,
+          -0.46647870540618896,
+          0.04949177801609039
+        ]
+      },
+      "name": "yellow_crate_in_east_zone",
+      "passed": true,
+      "type": "object_in_zone"
+    },
+    {
+      "detail": "0 forbidden static obstacle contacts",
+      "measured": {
+        "all_contacts": {},
+        "forbidden_contacts": {}
+      },
+      "name": "zero_table_contacts",
+      "passed": true,
+      "type": "zero_contacts"
+    },
+    {
+      "detail": "wheel_guard ok=true, tilt_deg=0.00, peak_tilt_deg=0.17 @tick 13270 (req < 5.0)",
+      "measured": {
+        "ok": true,
+        "peak_tilt_deg": 0.17040547732716868,
+        "peak_tilt_tick": 13270,
+        "supported_ticks": 2009,
+        "tilt_deg": 0.004237023310463283
+      },
+      "name": "upright_supported",
+      "passed": true,
+      "type": "wheel_guard_ok"
+    }
+  ],
+  "dora_version": "1.0.1"
+}
