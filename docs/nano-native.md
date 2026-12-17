@@ -2,7 +2,7 @@
 
 This experimental profile connects AISLE's Rust policy, RGB/depth perception,
 URDF FK/IK, motion guard and independent judge to DoRobot's Rust Nexus simulator
-through Dora 1.0.1. No Python process participates in a rollout. The existing
+through Dora 1.2.0. No Python process participates in a rollout. The existing
 pharmacy benchmark, registered skills and hardware drivers are unchanged.
 
 Use a macOS Apple Silicon machine and this AISLE checkout. The simulator side
@@ -70,8 +70,17 @@ Nexus simulator ── RGB + depth + camera pose + robot state ──▶ policy
 ```
 
 The judge pairs each oracle row with the simulator's `state` of the same
-observation and uses only its base heading: arrival requires the base to be
-neither translating nor turning. It never reads policy or guard output.
+observation and uses only its base attitude: arrival requires the base to be
+neither translating nor turning, and every task, household sorting included,
+fails if the base tilts 5° or more from vertical on any judged observation.
+`peak_tilt_deg` and `peak_tilt_stamp` record the worst sample; traces recorded
+before tilt was judged carry no tilt and are not failed for it. The judge never
+reads policy or guard output.
+
+The bundled `assets/robots/adora_nano/model.urdf` merges a 5.0 kg chassis
+ballast plate into `base_link` (`chassis_ballast_override` in its
+`provenance.json`). Results recorded before this change, including those in
+ADR-74 and the PEAR guide, used the unballasted model with SHA-256 `a03319b7…`.
 
 Hot topics use Arrow arrays: `state` Float32[24] is world XYZ + quaternion XYZW +
 17 URDF-ordered joints; RGB is UInt8[640×480×3], depth Float32[640×480], camera
@@ -97,7 +106,9 @@ Controller completion cannot set success. Furniture contact fails the
 overall task. Contact auditing reads only the active GPU contact range, requires contact separation ≤1.5 mm, and checks both fingers in the same physics step. Missing judge observations fail evaluation. Robot self-collision remains disabled in this inherited simulation model. There is no weld, object attachment or root teleport during rollout.
 The guard enforces velocity/position limits, coarse reach/floor sanity bounds and
 base/arm mutual exclusion. These bounds do not prevent arm–furniture collisions.
-IK plans reject branch jumps over 1.5 rad between waypoints. Loaded arm motion is
+IK plans reject branch jumps over 1.5 rad between waypoints. Pickup descent
+and lift are split into five straight-line Cartesian steps, so the jaws do not
+sweep sideways into the object; the unloaded descent is limited to 0.25 rad/s. Loaded arm motion is
 limited to 0.20 rad/s; this remains a waypoint controller, not a collision planner.
 
 The experimental bridge applies URDF effort limits (the underlying URDF importer

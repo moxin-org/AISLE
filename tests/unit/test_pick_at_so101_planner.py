@@ -196,3 +196,31 @@ def test_a_failed_enable_aborts_the_plan():
     line = respond(planner, sent, ok=False, code="HARDWARE_ERROR", msg="servo 3")
     assert "plan aborted at enable: HARDWARE_ERROR" in line
     assert not planner.busy and not planner.enabled
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+def test_release_must_open_before_clear_even_when_the_controller_answers_ok(blocked):
+    """M0-5, TC-5: contact during grasp and carry is normal, a stuck release is not."""
+    sent: list = []
+    planner = make_planner(sent)
+    planner.on_grasp_pose(np.asarray(SEED0_POSE, dtype=np.float32), SEED0_META)
+    for stage in ("close", "lift", "release"):
+        move = next(s for s in planner.queue if s.stage == stage and s.verb == pap.MOVE_VERB)
+        _answer_ok_until(planner, sent, move)
+        line = respond(
+            planner,
+            sent,
+            ok=True,
+            code="0",
+            data={"gripper_blocked": stage != "release" or blocked},
+        )
+    before = len(sent)
+    planner.on_turn()
+    if blocked:
+        assert "plan aborted at release" in line
+        assert planner.log[-1]["gripper_blocked"] is True
+        assert not planner.busy
+        assert len(sent) == before
+    else:
+        assert planner.queue[0].stage == "clear"
+        assert len(sent) == before + 1 and sent[-1]["verb"] == pap.PLAN_VERB

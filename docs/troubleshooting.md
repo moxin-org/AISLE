@@ -49,10 +49,10 @@ The campaign runners sweep their own worktrees between sessions; manual
 
 ## Dora version, receipt or runtime mismatch
 
-The Python API is pinned to 1.0.1, but the CLI uses the corrected source commit
-in `dora-runtime.json`. Both the affected release and corrected source build
-report CLI version 1.0.1, so `dora --version` alone cannot distinguish them.
-Check the actual receipt against the current pin:
+The Python API is pinned to 1.2.0 and the CLI is built from the v1.2.0 release
+commit in `dora-runtime.json`. `dora --version` must report 1.2.0; a 1.0.1 CLI
+is the previous runtime, and its release build loses lockstep events (#516).
+Check the receipt against the current pin:
 
 ```bash
 uv run --extra sim --locked python tools/dora_runtime.py verify --prefix "$AISLE_DORA_PREFIX"
@@ -61,7 +61,7 @@ uv run --extra sim --locked python tools/dora_runtime.py verify --prefix "$AISLE
 `AISLE_DORA_PREFIX` is the installation directory chosen in
 [getting started](getting-started.md). If the receipt, binary or source pin
 has changed, install into a new prefix using those instructions. Do not
-reinstall the affected release CLI as a remedy for lockstep stalls, and do not
+reinstall the 1.0.1 release CLI as a remedy for lockstep stalls, and do not
 rewrite a receipt. A failed installation keeps partial output for diagnosis;
 choose a fresh prefix for the retry.
 
@@ -73,7 +73,7 @@ in verification commands if that is your selected environment.
 
 Stop and restart any older daemon/coordinator you started before switching
 runtime builds. Historical pre-1.0 recordings and stores may need migration;
-consult the [upstream 1.0 release notes](https://github.com/dora-rs/dora/blob/v1.0.1/Changelog.md#v100-2026-09-02)
+consult the [upstream changelog](https://github.com/dora-rs/dora/blob/v1.2.0/Changelog.md)
 before reusing them.
 
 ## Rollout refuses to start

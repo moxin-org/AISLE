@@ -254,8 +254,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dimforge-nexus3d", marker = "(platform_machine == 'arm64' and sys_platform == 'darwin' and extra == 'sim') or (platform_machine == 'aarch64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'sim') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra == 'sim')", specifier = "==0.2.1" },
-    { name = "dora-rs", marker = "extra == 'cuda'", specifier = "==1.0.1" },
-    { name = "dora-rs", marker = "extra == 'sim'", specifier = "==1.0.1" },
+    { name = "dora-rs", marker = "extra == 'cuda'", specifier = "==1.2.0" },
+    { name = "dora-rs", marker = "extra == 'sim'", specifier = "==1.2.0" },
     { name = "genesis-world", marker = "extra == 'cuda'", specifier = ">=1.2.3" },
     { name = "genesis-world", marker = "extra == 'sim'", specifier = ">=1.2.3" },
     { name = "grpcio", specifier = ">=1.83.1" },
@@ -980,25 +980,25 @@ sdist = { url = "https://files.pythonhosted.org/packages/a2/55/8f8cab2afd404cf57
 
 [[package]]
 name = "dora-rs"
-version = "1.0.1"
+version = "1.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "pyarrow" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/dd/fc/9dd2e1cc4da1caf46496353da6c12f7b7c90512186d828f1d587dc6deddc/dora_rs-1.0.1.tar.gz", hash = "sha256:8cef7fa133d93e7ca46581a9efef6b45b5768cecef5ee6b9e22632978b8fe8a2", size = 1690155, upload-time = "2026-09-03T12:21:54.217Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/69/9a05405d18d0bb346c26b8fdec6047fe81527d3c44530107d7709358a288/dora_rs-1.2.0.tar.gz", hash = "sha256:069d9c509dcb72bd236aee3c9c9331c379a96b9441108a57baa7ce160131b11c", size = 2380214, upload-time = "2026-12-04T10:39:02.276Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/8b/2040480f8393da850f544347a389dab6bf99c84131da9cb5a2273829a76f/dora_rs-1.0.1-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:56fb3daf26a978e6f535b0d6b04ac3abd362aff62de6771cd74c2dee06207cb8", size = 24759810, upload-time = "2026-09-03T12:21:42.346Z" },
-    { url = "https://files.pythonhosted.org/packages/b9/4c/c563464b74cd31d801fe37c693751005717c80834210c1fa61cb44d7bd34/dora_rs-1.0.1-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:61fd33ba5a5cfa01ba4aed4c75bda490b5ad0e5d7180bde7b075d17e0c782486", size = 24061908, upload-time = "2026-09-03T12:21:29.714Z" },
-    { url = "https://files.pythonhosted.org/packages/da/20/125f14f222c2eab928b23d310eeed61c93e9805d30575d21f05df285fb84/dora_rs-1.0.1-cp311-abi3-manylinux_2_28_armv7l.whl", hash = "sha256:6b0075de47b8310bf3801f2ce70b13b6925ebe1c8a7b04c9084bcd11688506ea", size = 22804362, upload-time = "2026-09-03T12:21:32.351Z" },
-    { url = "https://files.pythonhosted.org/packages/cb/1b/98e0ce52006fbd6d91f33037c5a76ab12edf8c74a01062af39c4dab4c403/dora_rs-1.0.1-cp311-abi3-manylinux_2_28_i686.whl", hash = "sha256:7f1377dda91435ca9d69ecce88a621052c172c2eb07f9c0aa0c1634d6bbfc057", size = 25245130, upload-time = "2026-09-03T12:21:37.702Z" },
-    { url = "https://files.pythonhosted.org/packages/b8/80/f931008dec0806d3446de9d762cb2f16883530857e0941d36449b554b84b/dora_rs-1.0.1-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:a28d634659a23dc8df9fbd40ad093f712e202821060f949f3dba5af8f7f36377", size = 24887127, upload-time = "2026-09-03T12:21:39.886Z" },
-    { url = "https://files.pythonhosted.org/packages/cf/43/01a610cb1f696410698ffb9a6e6d5f2dd3c6ae22ad63aed366c00136b3ae/dora_rs-1.0.1-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:3255d040778b44542f3d03288268a22f85253db45099d60d33776b7ef92ac1c6", size = 29797596, upload-time = "2026-09-03T12:21:44.594Z" },
-    { url = "https://files.pythonhosted.org/packages/b5/f5/6668702f8a107c2a701bc8368d14c18d1d36b620c8c7cbc5ac2d83c58cf7/dora_rs-1.0.1-cp311-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:0febdd43c0c0b511c60def3691d83d69a54ed8543207af3bb238989f7a1f5c0b", size = 28151873, upload-time = "2026-09-03T12:21:46.781Z" },
-    { url = "https://files.pythonhosted.org/packages/06/51/0141e6fe69a7444115d0e9e56bbed234cd86035d3d5588f61d56e0778a61/dora_rs-1.0.1-cp311-abi3-musllinux_1_2_i686.whl", hash = "sha256:f774a046e6d869b4e40b9c9fea5d1a46175c3d83179b44d1f3310c788562b72e", size = 29301986, upload-time = "2026-09-03T12:21:49.576Z" },
-    { url = "https://files.pythonhosted.org/packages/04/b2/5032b628e1e46ef76180860a6f14e32b940d2979971e931630c6e10e3316/dora_rs-1.0.1-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:d8c8affc29e401558ac83136055750b9de10ac3d3a98855b59866b0c08260dfa", size = 29999168, upload-time = "2026-09-03T12:21:51.803Z" },
-    { url = "https://files.pythonhosted.org/packages/e9/3b/bb7c131dd2778909f4ec4d3e0151a7fa342a38ea8fa3ca64d2ef87d93f2f/dora_rs-1.0.1-cp311-abi3-win_amd64.whl", hash = "sha256:fbca33bf87e77fb9532e3bbeff023adb0e9b8e713d6f9106f114e0b0408666f5", size = 22396575, upload-time = "2026-09-03T12:21:55.601Z" },
+    { url = "https://files.pythonhosted.org/packages/eb/9c/21c316ba891ab88ffddf957878ac5cc19cc8a1d2e372a205cf12615c4b4d/dora_rs-1.2.0-cp311-abi3-macosx_11_0_arm64.whl", hash = "sha256:668c337d00e0c2cc5f8c91b310267d32dd4f7fb51b50188ccaf5a4216001f497", size = 26079369, upload-time = "2026-12-04T10:38:47.821Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/48/82001f7def9ab197537418c60330d5c8c2f452190d0e46474483d50c2e2c/dora_rs-1.2.0-cp311-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:3b9c4540878f37775f29c0066d42d2c17c3386310073b8b5d44f587fe7fef987", size = 25267634, upload-time = "2026-12-04T10:38:37.404Z" },
+    { url = "https://files.pythonhosted.org/packages/88/37/d2c435fd235d81b71ec06f788767fe32a27ee8df47b9f8fc99bc6d39a18e/dora_rs-1.2.0-cp311-abi3-manylinux_2_28_armv7l.whl", hash = "sha256:b0adfeea930af470ba880820022898e3aec04002c83345697b02cce87070d880", size = 24024373, upload-time = "2026-12-04T10:38:40.134Z" },
+    { url = "https://files.pythonhosted.org/packages/15/5b/82f939b88cdc39d21b75d6143dff9af04fab8bc9d5fbd8dcc5331d0ded96/dora_rs-1.2.0-cp311-abi3-manylinux_2_28_i686.whl", hash = "sha256:593f972c2f5e7e90aaab7f0b8e590609e56b7c7750c311243eff32c9c5b56ead", size = 26633148, upload-time = "2026-12-04T10:38:42.652Z" },
+    { url = "https://files.pythonhosted.org/packages/7e/f3/27949494c7eb4d3da5c1fbe04c1dc2a2e455d1ac17ae568dd2d693dbf3ad/dora_rs-1.2.0-cp311-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:51f728bee8dbf3a870e6d0d902f829f13c14f868426ad3daf04715cbd159122d", size = 26111409, upload-time = "2026-12-04T10:38:45.191Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/9e/37754c50ef80bab1db9cb7cb46f619515b78872819db6d0631af0c620525/dora_rs-1.2.0-cp311-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:2ca2a2f21ebca15a01aaef9482bfa64962aa25ce678af3a1d1b629ca45b61a91", size = 31331076, upload-time = "2026-12-04T10:38:51.272Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/19/4447a609a01e877a1210ced7d43141ba8073312e804b1d2d9ee2fae63287/dora_rs-1.2.0-cp311-abi3-musllinux_1_2_armv7l.whl", hash = "sha256:118c79740d4c4eece81f08138f15c92f2d1b58a3929b9499d4c5a2aee1013105", size = 29565632, upload-time = "2026-12-04T10:38:54.089Z" },
+    { url = "https://files.pythonhosted.org/packages/13/f8/7b40a0167a41426f1c20b4546f100a2dac02ba305f30221a8244a9411d3c/dora_rs-1.2.0-cp311-abi3-musllinux_1_2_i686.whl", hash = "sha256:838da93557262ad2c4276c9f0bd7aa76d6d8357050615defeb32848c63e1b17d", size = 30811912, upload-time = "2026-12-04T10:38:57.108Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/df/20d8f748ee8014027d9293b4a219e9d762e75d6d337edb47288646362b63/dora_rs-1.2.0-cp311-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:bb476b26aebe0fb7a2580d9500cd3a25be15c5b20e2687a3576f1963a0e294e5", size = 31657322, upload-time = "2026-12-04T10:39:00.111Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/99/8fc637ee647bffc352803fe7c0b7f3e3eac472b16b34a654263c7899b5b7/dora_rs-1.2.0-cp311-abi3-win_amd64.whl", hash = "sha256:48a41cd0522ad14e57781821a670190f4574004bc334865e2566b18101253ec0", size = 23902017, upload-time = "2026-12-04T10:39:04.002Z" },
 ]
 
 [[package]]

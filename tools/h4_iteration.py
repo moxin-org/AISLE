@@ -275,7 +275,7 @@ def batch_manifest(out_dir: Path, graph: Path, seed: int, order: list[str]) -> d
         "order": order,
         "phase_model": "idea arrival delayed uniform(0, 25.0)s after stream health check",
         "dora_cli": (dora_version.stdout or "").strip(),
-        "dora_api_version": "1.0.1",
+        "dora_api_version": "1.2.0",
         "coordinator_port": os.environ.get("DORA_COORDINATOR_PORT", "6013 (default)"),
     }
     (out_dir / f"manifest-seed{seed}.json").write_text(json.dumps(manifest, indent=1) + "\n")

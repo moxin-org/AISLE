@@ -133,6 +133,7 @@ nodes:
   env:
     AISLE_LOCKSTEP: '1'
     AISLE_TURN_NODE: spec-so101-planner
+    AISLE_PLANNER_WAYPOINTS: staged_plan
     AISLE_TURN_OUTPUTS: cmd_request,turn_done
     AISLE_EMBODIMENT: so101
   inputs:

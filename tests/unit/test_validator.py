@@ -157,6 +157,17 @@ def test_every_shipped_graph_validates(graph):
     assert report["ok"] is True and report["errors"] == [], report["errors"]
 
 
+@pytest.mark.parametrize(
+    ("graph", "source"),
+    [("spec_so101_pick", "staged_plan"), ("pick_at_so101_pick", "so101_pick")],
+)
+def test_so101_pick_graphs_pin_the_waypoint_source(graph, source):
+    """CON-5, HAR-2: both graphs must override the shell's waypoint selection."""
+    nodes = yaml.safe_load((REPO_ROOT / "graphs" / f"{graph}.yaml").read_text())["nodes"]
+    planner = next(node for node in nodes if node["id"] == "spec-so101-planner")
+    assert planner["env"].get("AISLE_PLANNER_WAYPOINTS") == source
+
+
 def test_a_graph_that_cannot_deliver_a_refusal_is_rejected(tmp_path):
     """TC-6/ADR-34: dora DROPS `send_output` to an undeclared output — one
     stderr warning, `Ok(())` to the caller — so a graph whose reset node

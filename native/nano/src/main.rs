@@ -135,8 +135,8 @@ fn run() -> Result<serde_json::Value> {
             let version = Command::new(&dora).arg("--version").output()?;
             ensure!(
                 version.status.success()
-                    && String::from_utf8_lossy(&version.stdout).trim() == "dora-cli 1.0.1",
-                "Dora CLI 1.0.1 required"
+                    && String::from_utf8_lossy(&version.stdout).trim() == "dora-cli 1.2.0",
+                "Dora CLI 1.2.0 required"
             );
             let goal = [goal_x, goal_y];
             let station = if task == "navigate" {

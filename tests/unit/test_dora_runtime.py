@@ -42,7 +42,7 @@ def test_identity_verifies_without_claiming_acceptance(tmp_path, status):
     from dora_runtime import verify
 
     pin, prefix, _ = fixture(tmp_path, status=status)
-    report = verify(pin, prefix, api_version="1.0.1")
+    report = verify(pin, prefix, api_version="1.2.0")
     assert report["ok"] is True
     assert report["acceptance_ready"] is (status == "validated")
     assert report["upstream_status"] == status
@@ -66,7 +66,7 @@ def test_drift_refuses_before_launch(tmp_path, field):
         receipt["commit"] = "0" * 40
         (prefix / RECEIPT).write_text(json.dumps(receipt))
     with pytest.raises(ValueError):
-        verify(pin, prefix, api_version="9.9.9" if field == "api" else "1.0.1")
+        verify(pin, prefix, api_version="9.9.9" if field == "api" else "1.2.0")
 
 
 @pytest.mark.parametrize(

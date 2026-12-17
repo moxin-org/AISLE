@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.75.0"
 name = "zenoh"
-version = "1.9.0"
+version = "1.10.2"
 authors = [
     "Julien Enoch <julien@enoch.fr>",
     "Luca Cominardi <luca.cominardi@zettascale.tech>",
@@ -42,7 +42,7 @@ features = [
 
 [package.metadata.deb]
 copyright = "2024 ZettaScale Technology"
-depends = "zenohd (=1.9.0), zenoh-plugin-rest (=1.9.0), zenoh-plugin-storage-manager (=1.9.0)"
+depends = "zenohd (=1.10.2), zenoh-plugin-rest (=1.10.2), zenoh-plugin-storage-manager (=1.10.2)"
 license-file = [
     "../LICENSE",
     "0",
@@ -120,6 +120,7 @@ unstable = [
     "zenoh-protocol/unstable",
     "zenoh-transport/unstable",
 ]
+uring = ["zenoh-transport/uring"]
 
 [lib]
 name = "zenoh"
@@ -182,6 +183,10 @@ name = "interceptors"
 path = "tests/interceptors.rs"
 
 [[test]]
+name = "interest_undeclare"
+path = "tests/interest_undeclare.rs"
+
+[[test]]
 name = "keyexpr"
 path = "tests/keyexpr.rs"
 
@@ -226,6 +231,10 @@ name = "routing"
 path = "tests/routing.rs"
 
 [[test]]
+name = "scouting"
+path = "tests/scouting.rs"
+
+[[test]]
 name = "session"
 path = "tests/session.rs"
 
@@ -240,6 +249,10 @@ path = "tests/source_info.rs"
 [[test]]
 name = "tcp_buffers"
 path = "tests/tcp_buffers.rs"
+
+[[test]]
+name = "timestamp_instrumentation"
+path = "tests/timestamp_instrumentation.rs"
 
 [[test]]
 name = "unicity"
@@ -340,74 +353,74 @@ default-features = false
 version = "0.8.2"
 
 [dependencies.zenoh-buffers]
-version = "=1.9.0"
+version = "=1.10.2"
 features = ["std"]
 default-features = false
 
 [dependencies.zenoh-codec]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-collections]
-version = "=1.9.0"
+version = "=1.10.2"
 features = ["std"]
 default-features = false
 
 [dependencies.zenoh-config]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-core]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-keyexpr]
-version = "=1.9.0"
+version = "=1.10.2"
 features = ["internal"]
 default-features = false
 
 [dependencies.zenoh-link]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-link-commons]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-macros]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-plugin-trait]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dependencies.zenoh-protocol]
-version = "=1.9.0"
+version = "=1.10.2"
 features = ["std"]
 default-features = false
 
 [dependencies.zenoh-result]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dependencies.zenoh-runtime]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-shm]
-version = "=1.9.0"
+version = "=1.10.2"
 optional = true
 
 [dependencies.zenoh-stats]
-version = "=1.9.0"
+version = "=1.10.2"
 optional = true
 
 [dependencies.zenoh-sync]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-task]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dependencies.zenoh-transport]
-version = "=1.9.0"
+version = "=1.10.2"
 default-features = false
 
 [dependencies.zenoh-util]
-version = "=1.9.0"
+version = "=1.10.2"
 
 [dev-dependencies.libc]
 version = "0.2.175"
@@ -439,7 +452,7 @@ features = [
 version = "0.1.0"
 
 [dev-dependencies.zenoh-protocol]
-version = "=1.9.0"
+version = "=1.10.2"
 features = ["test"]
 default-features = false
 

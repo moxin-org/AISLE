@@ -26,20 +26,24 @@ that the upstream implementation is correct. Build output need not be
 bit-identical across machines. Keep the receipt and binary together; moving
 the prefix is permitted because executable identity is checked by content.
 
-The current pin is corrected commit `48e96b5b43af7c4d9fae3c964faef88e30d9ae06`,
-marked `validated` for AISLE runtime adoption. This does not declare an upstream
-release or benchmark release readiness. The Python API remains 1.0.1.
+The current pin is the v1.2.0 release commit
+`d0fd5696a40366cd2ae015b46a4400ac4836b2ea`, marked `validated` for AISLE runtime
+adoption. The Python API is also 1.2.0. This does not declare benchmark release
+readiness.
 
-The [focused upstream review](https://github.com/dora-rs/dora/pull/3429#issuecomment-5564787674)
-verified all seven metadata/frame-budget tests, including delivery of all 80
-metadata-heavy events across bounded frames. A local installation through this
-tool passed receipt verification and the real-process
-`slow_consumer_keeps_backpressure_commit` regression (one test, 12.26 seconds).
-The [corrected-revision Linux diagnostics](https://github.com/heyong4725/aisle/actions/runs/34081090523)
+v1.2.0 contains the merged fix for lost lockstep commits under timer pressure
+([dora#3429](https://github.com/dora-rs/dora/pull/3429)). The previous pin,
+`48e96b5b43af7c4d9fae3c964faef88e30d9ae06`, was a pre-merge commit of that fix
+with CLI and API 1.0.1. The local acceptance runs behind this pin are recorded in
+[the 1.2.0 validation](../../dora-1.2.0-validation.md).
+
+Evidence for that previous pin, kept as its record: the
+[focused upstream review](https://github.com/dora-rs/dora/pull/3429#issuecomment-5564787674)
+verified all seven metadata/frame-budget tests, the real-process
+`slow_consumer_keeps_backpressure_commit` regression passed locally, and the
+[corrected-revision Linux diagnostics](https://github.com/heyong4725/aisle/actions/runs/34081090523)
 passed all seven quickstart stages from clone (339.0 seconds) and archive
-(318.4 seconds). Those diagnostic records retain `release_acceptance=false`;
-the normal Linux workflow must separately exercise the supported installer and
-verified prefix. No release tag is required for this adoption.
+(318.4 seconds) with `release_acceptance=false`.
 
 The supported quickstart then uses the verified prefix explicitly:
 

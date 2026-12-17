@@ -11,9 +11,8 @@ Waypoints are thinned to one per ``AISLE_PLANNER_STRIDE_DEG`` of joint travel (e
 stage's last waypoint always kept). ``AISLE_PLANNER_WAYPOINTS=so101_pick`` takes the
 waypoints from the vendor package's own pick planner instead of ``StagedPlan``, with a
 ``plan_joint_state`` dry run before each move (see pick_at_so101_planner.py); the
-default is ``staged_plan``. ``NOT_REACHED`` answers are logged and the plan
-continues, as the expert's stage bail does; ``TRACKING_ERROR`` and any refusal abort
-the plan.
+default ``staged_plan`` logs ``NOT_REACHED`` and continues, as the expert's stage bail
+does. The vendor planner stops on every failed move and on a blocked release.
 
     in   grasp_pose    pose7d_f32 (+ approach_m, place_tcp_z, place_xy metadata)
     in   cmd_response  json_utf8, episodic back-edge from the vendor node

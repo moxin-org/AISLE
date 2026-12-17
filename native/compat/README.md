@@ -39,9 +39,9 @@ the upstream external helper. No process-wide library preload is needed.
 
 ## Zenoh routing coercion
 
-`zenoh/` contains upstream 1.9.0 (EPL-2.0 OR Apache-2.0), commit
-`81c6c933b6e41d72a05f04c4442ef57717ddc72b`, crate SHA-256
-`85e22d7002ac149ef17fe400bb40a267ebbba40a83413bab03da7762256fa94e`.
+`zenoh/` contains upstream 1.10.2 (EPL-2.0 OR Apache-2.0), commit
+`cc839802639e3b7ebea50990f7a819fe8990b0fe`, crate SHA-256
+`946b0c49f30d9d5a29c13d9fe258ca2f14e9457018d145b9392df3bc49f84baa`.
 `build.rs`, `src/lib.rs` and `src/net/routing/dispatcher/resource.rs` differ. Relax
 does not perform the `&Child` to `&Arc<Resource>` dereference coercion inside
 a tuple assignment. Its branch names that same Arc field explicitly and then
@@ -52,8 +52,8 @@ The upstream `git_version!` macro embeds the enclosing checkout's mutable
 Git index; lazy compilation could otherwise fail when a developer stages
 files during a session. Native version-label generation is unchanged.
 
-`zenoh-protocol/` is the same upstream 1.9.0 commit and license, crate SHA-256
-`eeab45020bbecc077f14f06ee8f5aee65ce760af72481e663cac58b5dbfa66dd`.
+`zenoh-protocol/` is the same upstream 1.10.2 commit and license, crate SHA-256
+`7cf662208de87be401d57cbc778da68f2d2fede3530978192d477ad87551b1c5`.
 Its manifest declares `cfg(relax)`; `src/core/wire_expr.rs` uses
 `Cow::to_mut().push_str()` instead of the missing `Cow<str>::AddAssign<&str>`
 under Relax. Empty suffixes retain their original ownership state. The wire
@@ -71,8 +71,10 @@ process. It never edits the installed runner/std or changes another session.
 The upstream regression is retained as
 `../jit-fixtures/src/slice_as_mut_ptr_range.rs`.
 
-These compatibility changes are validated on macOS Apple Silicon with the
-runner pinned in `../../jit-runtime.json`; they do not establish support for
+These compatibility changes were validated on macOS Apple Silicon with the
+runner pinned in `../../jit-runtime.json` against Zenoh 1.9.0. The same Zenoh
+patches were carried to 1.10.2 for Dora 1.2.0 and pass the native tests; the
+Relax JIT itself has not been rerun on 1.10.2. They do not establish support for
 every platform or arbitrary destructor/linker sections. Exit cleanup covers
 normal return, explicit exit and the tested panic path. OS `_exit`, abort and
 SIGKILL do not run Rust/C exit cleanup.

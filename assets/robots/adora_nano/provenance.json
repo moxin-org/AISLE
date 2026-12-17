@@ -43,7 +43,7 @@
   },
   "source_repository": "https://github.com/DoraCN/AdoraNano",
   "source_urdf_sha256": "a4189fc9c7a25ac568dff76ff6714c7af1576d8262e846ecb936cafdc042ba3f",
-  "studio_urdf_sha256": "a03319b78dcf338cbd64bed7bdc2062066af6f8a189cdb2cb67f9ba1e9b6b627",
+  "studio_urdf_sha256": "007e0e46fe026c8bd4b489ca6b0ef360757ce6aae7b8ab4cbe32917f93390824",
   "adaptation": "Relative mesh paths; Studio colours and split base surfaces; local symmetric simulation assembly: left chain reflected from right across base_link Y=0. Source CAD has same-handed arms. Joint names and limits retained; left frames, axes, meshes and inertia mirrored. Not hardware calibration.",
   "arm_symmetry_override": {
     "plane": "base_link Y=0 (XZ plane)",
@@ -65,5 +65,26 @@
     "generator": "dorobot-org/dorobot-studio:tools/mirror_nano_arm.py",
     "floating_xml_updated": true,
     "mirrored_meshes": 53
+  },
+  "chassis_ballast_override": {
+    "ballast_mass_kg": 5.0,
+    "ballast_center_m": [
+      0.0,
+      0.0,
+      0.02
+    ],
+    "ballast_box_m": [
+      0.22,
+      0.22,
+      0.03
+    ],
+    "base_link_cad_mass_kg": 5.987692,
+    "base_link_total_mass_kg": 10.987692,
+    "base_link_com_m": [
+      -0.002627,
+      -0.002378,
+      0.077022
+    ],
+    "method": "Steiner parallel-axis theorem merged into base_link inertial (URDF + MuJoCo floating XML)"
   }
 }

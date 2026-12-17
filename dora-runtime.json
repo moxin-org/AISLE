@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
   "repository": "https://github.com/dora-rs/dora.git",
-  "commit": "48e96b5b43af7c4d9fae3c964faef88e30d9ae06",
-  "cargo_lock_sha256": "0fb1205f2f78f492400e5a1b36658be57c109094342d8c01eb0badba15feeb53",
+  "commit": "d0fd5696a40366cd2ae015b46a4400ac4836b2ea",
+  "cargo_lock_sha256": "9b9598e32cfec3f564fd26f1cb175a67cb07caf4cc36d261a0a12fbef0231ab1",
   "rust_toolchain": "1.97.1",
   "build_profile": "dev",
-  "cli_version": "1.0.1",
-  "python_api_version": "1.0.1",
+  "cli_version": "1.2.0",
+  "python_api_version": "1.2.0",
   "upstream_status": "validated",
   "validation_evidence": [
-    "https://github.com/dora-rs/dora/pull/3429#issuecomment-5564787674",
-    "https://github.com/heyong4725/aisle/actions/runs/34081090523"
+    "https://github.com/dora-rs/dora/pull/3429",
+    "docs/dora-1.2.0-validation.md"
   ]
 }

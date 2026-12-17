@@ -35,6 +35,24 @@ jobs:
       - run: cargo clippy --locked --manifest-path native/octos/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path native/octos/Cargo.toml
 
+  skill-factory-rust:
+    name: ci/skill-factory-rust
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Same pinned release as ci/nano-rust.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.0"
+          components: rustfmt, clippy
+      - run: cargo fmt --check --manifest-path native/skill-factory/Cargo.toml
+      - run: cargo clippy --locked --manifest-path native/skill-factory/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path native/skill-factory/Cargo.toml
+      # The skill SDK is its own dependency-free workspace, so it has no lock file.
+      - run: cargo fmt --check --manifest-path native/skill-factory/rust_skill_runner/Cargo.toml
+      - run: cargo clippy --manifest-path native/skill-factory/rust_skill_runner/Cargo.toml --all-targets -- -D warnings
+      - run: cargo test --manifest-path native/skill-factory/rust_skill_runner/Cargo.toml
+
   unit:
     name: ci/unit
     runs-on: macos-latest

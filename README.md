@@ -276,6 +276,18 @@ table. What moved:
 | SO-101 | An adapter node that runs the vendor's shipping SO-101 controller inside AISLE's simulation loop, with a planner and two graphs (`spec_so101_pick`, `spec_so101_smoke`), merged from an outside contributor (#655). Hardware execution still pending |
 | Open owner-side gates | External reviews: statistical (#483), terminology (#484), independent reproduction (now tracked in #355), external benchmark user (now tracked in #357); #485 and #486 were consolidated into those. Also owner-started: the P3 protocol freeze and first measured session (#646, #647), GPU host access (#652, #653), and the THR-13 threat-model review |
 
+### Since 2026-12-10: direction re-centred (ADR-75)
+
+Added 2026-12-14. **No new measured hypothesis or ablation result.** By owner
+direction, [ADR-75](docs/decisions/ADR-75.md) (tracking issue #682) moves the
+working centre to the safety and evidence runtime under an agent that writes
+its own dora nodes: the SPEC 460 `actuation-gateway`, the verifier, the audit
+record and private held-out evaluation. First work is to run the gateway in a
+live simulated dataflow; today it is a fixture result only. Paused, not
+deleted: new #347 registrations, stages P4 to P6 of #642, the SPEC 510 sealed
+bank apparatus, and reuse of dora hub nodes as a claim. Stop condition: no
+measured session by 2027-01-08.
+
 ## Quickstart
 
 Use macOS arm64 or Linux CPU, Python >= 3.11, Git, rustup and
@@ -319,10 +331,10 @@ support, backend overrides, direct graph declarations, and current
 limitations. Nexus and rapier are development backends; do not compare
 their results with the Genesis measured record.
 
-The Python API remains pinned to 1.0.1; the CLI is built from the corrected,
-immutable source revision in `dora-runtime.json`. CLI version output alone does
-not identify that correction: the installer and quickstart verify its receipt.
-The release CLI 1.0.1 has a reproduced timer-pressure event-loss defect (#516).
+The Python API is pinned to 1.2.0; the CLI is built from the v1.2.0 release
+commit in `dora-runtime.json`, and the installer and quickstart verify its
+receipt. Do not use the 1.0.1 release CLI: it loses required events under timer
+pressure (#516), which v1.2.0 fixes.
 See [runtime installation](docs/benchmark/v1/dora-runtime.md) for identity checks
 and [getting started](docs/getting-started.md) for manual rollouts and NVIDIA
 setup. Never install with bare pip/conda.

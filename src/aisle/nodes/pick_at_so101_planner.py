@@ -14,7 +14,8 @@ TCP floor) before its ``move_to_joint_state``; a refused dry run, or one with bl
 aborts the plan. So does any move (or the enable) that does not answer ok, whatever its
 code: unlike spec-so101-planner, which continues past NOT_REACHED, the next step here
 may close the gripper on an object the arm never reached, and its dry run checks limits
-and the floor, not that the previous move arrived.
+and the floor, not that the previous move arrived. A blocked gripper is expected
+when holding an object, but a blocked release must stop the arm before it lifts away.
 
 The vendor package must be importable: install it, or point ``AISLE_SO101_NODE_SRC`` at
 a so-arm101-dora-node checkout (as for spec-so101).
@@ -159,20 +160,25 @@ class PickAtPlanner(Planner):
         if self.pending is None or response.get("request_id") != self.pending:
             return None
         step = self.queue[0]
-        if step.verb != PLAN_VERB and not response.get("ok"):
-            self.pending, self.queue = None, []
-            code = str(response.get("code"))
-            self.log.append({"stage": step.stage, "code": code, "sim_s": round(sim_s, 2)})
-            return f"plan aborted at {step.stage}: {code} {(response.get('msg') or '')[:120]}"
+        data = response.get("data") or {}
+        code = str(response.get("code"))
+        if not response.get("ok"):
+            reason = code
+        elif step.verb == PLAN_VERB and data.get("blockers"):
+            reason = f"blockers {data['blockers']}"
+        elif step.verb == MOVE_VERB and step.stage == "release" and data.get("gripper_blocked"):
+            # The controller can report ok after the arm settles but the jaw times out.
+            reason = "gripper blocked"
+        else:
+            return super().on_response(response, sim_s)
+
+        self.pending, self.queue = None, []
+        entry = {"stage": step.stage, "code": code, "sim_s": round(sim_s, 2)}
         if step.verb == PLAN_VERB:
-            blockers = (response.get("data") or {}).get("blockers")
-            if not response.get("ok") or blockers:
-                self.pending, self.queue = None, []
-                code = str(response.get("code"))
-                self.log.append(
-                    {"stage": step.stage, "code": code, "dry_run": True, "sim_s": round(sim_s, 2)}
-                )
-                why = f"blockers {blockers}" if response.get("ok") else code
-                msg = (response.get("msg") or "")[:120]
-                return f"plan aborted at {step.stage}: the dry run was refused: {why} {msg}"
-        return super().on_response(response, sim_s)
+            entry["dry_run"] = True
+            reason = f"the dry run was refused: {reason}"
+        elif data.get("gripper_blocked"):
+            entry["gripper_blocked"] = True
+        self.log.append(entry)
+        msg = (response.get("msg") or "")[:120]
+        return f"plan aborted at {step.stage}: {reason} {msg}".rstrip()

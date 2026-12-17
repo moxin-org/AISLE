@@ -28,10 +28,9 @@ Things to know before anything else:
   mutually exclusive. Pass `--sim-extra cuda` to `harness rollout`; the
   request fails closed if CUDA is unavailable and is recorded in the run
   manifest. The default `--sim-extra sim` never auto-upgrades to CUDA.
-- **The Python API remains pinned to 1.0.1; the CLI uses the declared source
-  revision.** The release CLI 1.0.1 loses required events under timer pressure
-  (#516). Install the corrected source pin rather than relying on version
-  output, which is also 1.0.1 for the corrected binary.
+- **The Python API and the CLI are both 1.2.0.** The declared source revision is
+  the v1.2.0 release commit. Do not use the 1.0.1 release CLI: it loses required
+  events under timer pressure (#516), which v1.2.0 fixes.
 
 Genesis is the default simulation engine. Nexus and rapier come with the same
 locked `sim` extra (on macOS arm64, Linux x86_64 and aarch64, and Windows

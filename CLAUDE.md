@@ -20,8 +20,8 @@ proceed (CON-15). If spec and test conflict: STOP, open `spec-conflict` issue (C
 ## Environment
 macOS arm64, Python via uv only. Setup: `uv sync` (dev) / `uv sync --extra sim`
 (anything that runs the sim — plain sync REMOVES the sim extras). dora uses
-the Python API pinned in pyproject. The CLI may use the matching 1.0.1 release
-(`uv tool install dora-rs-cli==1.0.1`) or the explicit source pin in
+the Python API pinned in pyproject. The CLI may use the matching 1.2.0 release
+(`uv tool install dora-rs-cli==1.2.0`) or the explicit source pin in
 `dora-runtime.json`, installed/verified by `tools/dora_runtime.py`. See
 `docs/benchmark/v1/dora-runtime.md`; candidate source pins do not authorize
 benchmark acceptance. Run things:
