@@ -49,7 +49,7 @@ an environment used by another experiment:
 
 ```sh
 UV_PROJECT_ENVIRONMENT=runs/pear-runtime/.venv uv sync --frozen --extra sim
-uv tool run --from dora-rs-cli==1.0.1 dora --version
+uv tool run --from dora-rs-cli==1.2.0 dora --version
 ```
 
 This installs the existing AISLE sim extra, including Nexus and the Genesis
@@ -121,7 +121,7 @@ UV_PROJECT_ENVIRONMENT=runs/nano-pear-local/.venv uv run --no-sync \
   --no-thinking --max-tokens 512 --duration-s 6 --mode lockstep-eval \
   --instruction 'Inspect the RGB images, name the cube colors, and select an arm for a non-contact probe toward the red cube. Move at most 0.3 cm per action, keep the other arm and grippers still, and reobserve before choosing the next move.'
 
-uv tool run --from dora-rs-cli==1.0.1 dora run runs/nano-local-001/dataflow.yaml
+uv tool run --from dora-rs-cli==1.2.0 dora run runs/nano-local-001/dataflow.yaml
 ```
 
 `--no-thinking` and `--max-tokens` are explicit HTTP inference conditions,
@@ -132,11 +132,11 @@ Incomplete/truncated answers cannot actuate. Physics pauses during inference
 in `lockstep-eval`; this does not demonstrate real-time control.
 
 The opt-in local integration check requires a running server with verified
-PEAR provenance, the real Nano URDF, Nexus, and Dora 1.0.1:
+PEAR provenance, the real Nano URDF, Nexus, and Dora 1.2.0:
 
 ```sh
 AISLE_PEAR_TEST_OMINIX=http://127.0.0.1:8087/v1 \
-AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.0.1 \
+AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.2.0 \
 AISLE_PEAR_TEST_PYTHON="$PWD/runs/nano-pear-local/.venv/bin/python" \
 AISLE_PEAR_TEST_NANO_URDF="$PWD/../dorobot/data/adora_nano/adora_nano.urdf" \
 UV_PROJECT_ENVIRONMENT=runs/nano-pear-local/.venv \
@@ -202,7 +202,7 @@ runs/pear-runtime/.venv/bin/python -m aisle.harness.pear prepare \
   --python "$PWD/runs/pear-runtime/.venv/bin/python" \
   --instruction 'Inspect the RGB views and identify the cube colors. Choose the arm best placed to approach the red cube. Make non-contact probes of at most 0.3 cm, compare fresh images and measured tool state after each move, and refine the next move. Keep the other arm and both grippers still.'
 
-uv tool run --from dora-rs-cli==1.0.1 dora run runs/nano-codex-001/dataflow.yaml
+uv tool run --from dora-rs-cli==1.2.0 dora run runs/nano-codex-001/dataflow.yaml
 ```
 
 `--codex-executable` selects a specific installed CLI. `--endpoint` is not
@@ -238,7 +238,7 @@ Reproduce the opt-in live check (uses authenticated model requests):
 
 ```sh
 AISLE_PEAR_TEST_CODEX=1 \
-AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.0.1 \
+AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.2.0 \
 AISLE_PEAR_TEST_PYTHON="$PWD/runs/pear-runtime/.venv/bin/python" \
 AISLE_PEAR_TEST_NANO_URDF=/absolute/path/to/adora_nano/adora_nano.urdf \
 UV_PROJECT_ENVIRONMENT=runs/pear-runtime/.venv \
@@ -264,7 +264,7 @@ runs/pear-runtime/.venv/bin/python -m aisle.harness.pear prepare \
   --mode lockstep-eval \
   --python "$PWD/runs/pear-runtime/.venv/bin/python"
 
-uv tool run --from dora-rs-cli==1.0.1 dora run runs/pear-franka-001/dataflow.yaml
+uv tool run --from dora-rs-cli==1.2.0 dora run runs/pear-franka-001/dataflow.yaml
 ```
 
 `prepare` performs configuration validation only; it does not contact the
@@ -352,7 +352,7 @@ provided by the operator, not a cryptographic checkpoint attestation.
 UV_PROJECT_ENVIRONMENT=runs/pear-runtime/.venv \
 uv run --no-sync python -m pytest -q tests/unit/test_pear_*.py
 
-AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.0.1 \
+AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.2.0 \
 AISLE_PEAR_TEST_PYTHON="$PWD/runs/pear-runtime/.venv/bin/python" \
 UV_PROJECT_ENVIRONMENT=runs/pear-runtime/.venv \
 uv run --no-sync python -m pytest -q tests/accept/test_pear_runtime.py
@@ -397,7 +397,7 @@ For a minimal Nano environment (no Franka/Genesis assets are needed):
 ```sh
 uv venv --python 3.13 runs/pear-nano-runtime/.venv
 uv pip install --python runs/pear-nano-runtime/.venv/bin/python \
-  -e . dora-rs==1.0.1 dimforge-nexus3d==0.2.1 'pytest>=8'
+  -e . dora-rs==1.2.0 dimforge-nexus3d==0.2.1 'pytest>=8'
 
 runs/pear-nano-runtime/.venv/bin/python -m aisle.harness.pear prepare \
   --embodiment nano \
@@ -411,7 +411,7 @@ runs/pear-nano-runtime/.venv/bin/python -m aisle.harness.pear prepare \
   --duration-s 30 \
   --python "$PWD/runs/pear-nano-runtime/.venv/bin/python"
 
-uv tool run --from dora-rs-cli==1.0.1 dora run runs/pear-nano-001/dataflow.yaml
+uv tool run --from dora-rs-cli==1.2.0 dora run runs/pear-nano-001/dataflow.yaml
 ```
 
 This graph contains `nano-sim → pear-policy → nano-guard → nano-sim` and the
@@ -461,7 +461,7 @@ URDF-based IK, the independent guard and a local HTTP stand-in that requests
 motion, while wheel/head state remains bounded:
 
 ```sh
-AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.0.1 \
+AISLE_PEAR_TEST_DORA=/absolute/path/to/dora-1.2.0 \
 AISLE_PEAR_TEST_PYTHON="$PWD/runs/pear-nano-runtime/.venv/bin/python" \
 AISLE_PEAR_TEST_NANO_URDF=/absolute/path/to/adora_nano/adora_nano.urdf \
 UV_PROJECT_ENVIRONMENT=runs/pear-nano-runtime/.venv \

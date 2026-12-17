@@ -13,7 +13,7 @@
 //
 use std::{
     collections::{HashMap, HashSet},
-    net::{IpAddr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     ops::DerefMut,
     str::FromStr,
     time::Duration,
@@ -23,7 +23,7 @@ use futures::{prelude::*, stream::FuturesUnordered};
 use socket2::{Domain, Socket, Type};
 use tokio::{
     net::UdpSocket,
-    sync::{futures::Notified, Mutex, Notify},
+    sync::{futures::Notified, Notify},
 };
 use tokio_util::sync::CancellationToken;
 use zenoh_buffers::{
@@ -37,7 +37,10 @@ use zenoh_config::{
 };
 use zenoh_link::{Locator, LocatorInspector};
 use zenoh_protocol::{
-    core::{whatami::WhatAmIMatcher, EndPoint, Metadata, PriorityRange, WhatAmI, ZenohIdProto},
+    core::{
+        whatami::WhatAmIMatcher, EndPoint, EndPoints, LocatorsStrategy, Metadata, PriorityRange,
+        WhatAmI, ZenohIdProto,
+    },
     scouting::{HelloProto, Scout, ScoutingBody, ScoutingMessage},
 };
 use zenoh_result::{bail, zerror, ZResult};
@@ -50,6 +53,30 @@ const SCOUT_INITIAL_PERIOD: Duration = Duration::from_millis(1_000);
 const SCOUT_MAX_PERIOD: Duration = Duration::from_millis(8_000);
 const SCOUT_PERIOD_INCREASE_FACTOR: u32 = 2;
 
+// TODO(fuzzypixelz): collapse per-interface scout sockets into one wildcard socket
+// per address family. Select egress with `set_multicast_if_*` before send;
+// serialize set+send because the socket option is mutable.
+/// UDP scout socket for one multicast egress interface.
+///
+/// The socket is wildcard-bound; `iface` pins multicast egress via socket
+/// options.[^mcast-if]
+///
+/// [^mcast-if]: [`Socket::set_multicast_if_v4`], [`Socket::set_multicast_if_v6`].
+pub(crate) struct ScoutSocket {
+    /// Wildcard-bound UDP socket used for Scout/Hello traffic.
+    socket: UdpSocket,
+    /// Interface address used for multicast egress and responder matching.
+    iface: IpAddr,
+}
+
+impl ScoutSocket {
+    /// Sends a multicast datagram through this socket's egress interface.
+    async fn send_multicast(&self, buffer: &[u8], dst: SocketAddr) -> std::io::Result<usize> {
+        self.socket.send_to(buffer, dst).await
+    }
+}
+
+#[derive(Debug)]
 pub enum Loop {
     Continue,
     Break,
@@ -64,7 +91,12 @@ pub(crate) struct PeerConnector {
 #[derive(Default, Debug)]
 pub(crate) struct StartConditions {
     notify: Notify,
-    peer_connectors: Mutex<Vec<PeerConnector>>,
+    // NOTE: this is a sync mutex on purpose: its critical sections never await
+    // and it is locked from RX/routing contexts that hold the router
+    // ctrl_lock. An async (fair) mutex here can hand ownership to a connector
+    // task parked on a starved runtime and deadlock the whole session (see
+    // gossip.rs link_states / hat/peer/interests.rs route_declare_final).
+    peer_connectors: std::sync::Mutex<Vec<PeerConnector>>,
 }
 
 impl StartConditions {
@@ -72,14 +104,14 @@ impl StartConditions {
         self.notify.notified()
     }
 
-    pub(crate) async fn add_peer_connector(&self) -> usize {
-        let mut peer_connectors = self.peer_connectors.lock().await;
+    pub(crate) fn add_peer_connector(&self) -> usize {
+        let mut peer_connectors = zlock!(self.peer_connectors);
         peer_connectors.push(PeerConnector::default());
         peer_connectors.len() - 1
     }
 
-    pub(crate) async fn add_peer_connector_zid(&self, zid: ZenohIdProto) {
-        let mut peer_connectors = self.peer_connectors.lock().await;
+    pub(crate) fn add_peer_connector_zid(&self, zid: ZenohIdProto) {
+        let mut peer_connectors = zlock!(self.peer_connectors);
         if !peer_connectors.iter().any(|pc| pc.zid == Some(zid)) {
             peer_connectors.push(PeerConnector {
                 zid: Some(zid),
@@ -88,15 +120,15 @@ impl StartConditions {
         }
     }
 
-    pub(crate) async fn set_peer_connector_zid(&self, idx: usize, zid: ZenohIdProto) {
-        let mut peer_connectors = self.peer_connectors.lock().await;
+    pub(crate) fn set_peer_connector_zid(&self, idx: usize, zid: ZenohIdProto) {
+        let mut peer_connectors = zlock!(self.peer_connectors);
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.zid = Some(zid);
         }
     }
 
-    pub(crate) async fn terminate_peer_connector(&self, idx: usize) {
-        let mut peer_connectors = self.peer_connectors.lock().await;
+    pub(crate) fn terminate_peer_connector(&self, idx: usize) {
+        let mut peer_connectors = zlock!(self.peer_connectors);
         if let Some(peer_connector) = peer_connectors.get_mut(idx) {
             peer_connector.terminated = true;
         }
@@ -105,8 +137,8 @@ impl StartConditions {
         }
     }
 
-    pub(crate) async fn terminate_peer_connector_zid(&self, zid: ZenohIdProto) {
-        let mut peer_connectors = self.peer_connectors.lock().await;
+    pub(crate) fn terminate_peer_connector_zid(&self, zid: ZenohIdProto) {
+        let mut peer_connectors = zlock!(self.peer_connectors);
         if let Some(peer_connector) = peer_connectors.iter_mut().find(|pc| pc.zid == Some(zid)) {
             peer_connector.terminated = true;
         } else {
@@ -122,6 +154,17 @@ impl StartConditions {
 }
 
 impl Runtime {
+    fn warn_if_oneof(peer_group: &EndPoints) {
+        if let EndPoints::Locators(group) = peer_group {
+            if matches!(group.strategy, LocatorsStrategy::OneOf) {
+                tracing::warn!(
+                    "connect.endpoints locator groups with strategy=oneOf are not implemented yet; \
+                     falling back to current allOf behavior"
+                );
+            }
+        }
+    }
+
     pub async fn start(&mut self) -> ZResult<()> {
         match self.whatami() {
             WhatAmI::Client => self.start_client().await,
@@ -169,7 +212,7 @@ impl Runtime {
                 if ifaces.is_empty() {
                     bail!("Unable to find multicast interface!")
                 } else {
-                    let sockets: Vec<UdpSocket> = ifaces
+                    let sockets: Vec<ScoutSocket> = ifaces
                         .into_iter()
                         .filter_map(|iface| Runtime::bind_ucast_port(iface, multicast_ttl).ok())
                         .collect();
@@ -294,7 +337,7 @@ impl Runtime {
         let ifaces = Runtime::get_interfaces(&ifaces);
         let mcast_socket = Runtime::bind_mcast_port(&addr, &ifaces, multicast_ttl).await?;
         if !ifaces.is_empty() {
-            let sockets: Vec<UdpSocket> = ifaces
+            let sockets: Vec<ScoutSocket> = ifaces
                 .into_iter()
                 .filter_map(|iface| Runtime::bind_ucast_port(iface, multicast_ttl).ok())
                 .collect();
@@ -330,7 +373,7 @@ impl Runtime {
         Ok(())
     }
 
-    async fn connect_peers(&self, peers: &[EndPoint], single_link: bool) -> ZResult<()> {
+    async fn connect_peers(&self, peers: &[EndPoints], single_link: bool) -> ZResult<()> {
         let timeout = self.get_global_connect_timeout();
         if timeout.is_zero() {
             self.connect_peers_impl(peers, single_link).await
@@ -350,7 +393,7 @@ impl Runtime {
         }
     }
 
-    async fn connect_peers_impl(&self, peers: &[EndPoint], single_link: bool) -> ZResult<()> {
+    async fn connect_peers_impl(&self, peers: &[EndPoints], single_link: bool) -> ZResult<()> {
         if single_link {
             self.connect_peers_single_link(peers).await
         } else {
@@ -358,63 +401,83 @@ impl Runtime {
         }
     }
 
-    async fn connect_peers_single_link(&self, peers: &[EndPoint]) -> ZResult<()> {
-        let mut peers_to_retry = Vec::new();
-        for peer in peers {
-            let endpoint = peer.clone();
-            let retry_config = self.get_connect_retry_config(&endpoint);
-            if retry_config.timeout().is_zero() || self.get_global_connect_timeout().is_zero() {
+    async fn connect_peers_single_link(&self, peers: &[EndPoints]) -> ZResult<()> {
+        let mut success_flag = false;
+        for peer_group in peers {
+            Self::warn_if_oneof(peer_group);
+            // try to connect to each peer in the group
+            let mut peers_to_retry = Vec::new();
+            for peer in peer_group.as_vec() {
+                let endpoint = peer.clone();
+                let retry_config = self.get_connect_retry_config(&endpoint);
+                if retry_config.timeout().is_zero() || self.get_global_connect_timeout().is_zero() {
+                    tracing::debug!(
+                        "Try to connect: {:?}: global timeout: {:?}, retry: {:?}",
+                        endpoint,
+                        self.get_global_connect_timeout(),
+                        retry_config
+                    );
+                    // try to connect directly when there is no timeout configuration
+                    if self.peer_connector(endpoint).await.is_ok() {
+                        success_flag = true;
+                    }
+                } else {
+                    peers_to_retry.push(endpoint);
+                }
+            }
+            // sequentially try to connect to one of the remaining peers
+            // respecting connection retry delays
+            if self
+                .peers_connector_retry(peers_to_retry, false)
+                .await
+                .is_ok()
+            {
+                success_flag = true;
+            }
+            // any endpoint in the group is available, it's marked as success and break
+            if success_flag {
+                break;
+            }
+        }
+
+        // return error if none of them succeeded
+        if success_flag {
+            Ok(())
+        } else {
+            let e = zerror!("Unable to connect to any of {:?}! ", peers);
+            tracing::warn!("{}", &e);
+            Err(e.into())
+        }
+    }
+
+    async fn connect_peers_multiply_links(&self, peers: &[EndPoints]) -> ZResult<()> {
+        for peer_group in peers {
+            Self::warn_if_oneof(peer_group);
+            for peer in peer_group.as_vec() {
+                let endpoint = peer.clone();
+                let retry_config = self.get_connect_retry_config(&endpoint);
                 tracing::debug!(
                     "Try to connect: {:?}: global timeout: {:?}, retry: {:?}",
                     endpoint,
                     self.get_global_connect_timeout(),
                     retry_config
                 );
-                // try to connect and exit immediately without retry
-                if self.peer_connector(endpoint).await.is_ok() {
-                    return Ok(());
-                }
-            } else {
-                peers_to_retry.push(endpoint);
-            }
-        }
-        // sequentially try to connect to one of the remaining peers
-        // respecting connection retry delays
-        match self.peers_connector_retry(peers_to_retry, true).await {
-            Ok(_) => Ok(()),
-            Err(_) => {
-                let e = zerror!("Unable to connect to any of {:?}! ", peers);
-                tracing::warn!("{}", &e);
-                Err(e.into())
-            }
-        }
-    }
-
-    async fn connect_peers_multiply_links(&self, peers: &[EndPoint]) -> ZResult<()> {
-        for peer in peers {
-            let endpoint = peer.clone();
-            let retry_config = self.get_connect_retry_config(&endpoint);
-            tracing::debug!(
-                "Try to connect: {:?}: global timeout: {:?}, retry: {:?}",
-                endpoint,
-                self.get_global_connect_timeout(),
-                retry_config
-            );
-            if retry_config.timeout().is_zero() || self.get_global_connect_timeout().is_zero() {
-                // try to connect and exit immediately without retry
-                if let Err(e) = self.peer_connector(endpoint).await {
-                    if retry_config.exit_on_failure {
+                if retry_config.timeout().is_zero() || self.get_global_connect_timeout().is_zero() {
+                    // try to connect and exit immediately without retry
+                    if let Err(e) = self.peer_connector(endpoint).await {
+                        if retry_config.exit_on_failure {
+                            return Err(e);
+                        }
+                    }
+                } else if retry_config.exit_on_failure {
+                    // try to connect with retry waiting
+                    let _ = self.peer_connector_retry(endpoint).await;
+                } else {
+                    // try to connect in background
+                    if let Err(e) = self.spawn_peer_connector(endpoint.clone()).await {
+                        tracing::warn!("Error connecting to {}: {}", endpoint, e);
                         return Err(e);
                     }
-                }
-            } else if retry_config.exit_on_failure {
-                // try to connect with retry waiting
-                let _ = self.peer_connector_retry(endpoint).await;
-            } else {
-                // try to connect in background
-                if let Err(e) = self.spawn_peer_connector(endpoint.clone()).await {
-                    tracing::warn!("Error connecting to {}: {}", endpoint, e);
-                    return Err(e);
                 }
             }
         }
@@ -422,23 +485,26 @@ impl Runtime {
     }
 
     async fn peer_connector(&self, peer: EndPoint) -> ZResult<()> {
-        match self.manager().open_transport_unicast(peer.clone()).await {
-            Ok(transport) => {
-                if let Ok(Some(orch_transport)) = transport.get_callback() {
-                    if let Some(orch_transport) = orch_transport
-                        .as_any()
-                        .downcast_ref::<super::RuntimeSession>()
-                    {
-                        zwrite!(orch_transport.endpoints).insert(peer);
-                    }
-                }
+        let result = self
+            .manager()
+            .open_transport_unicast(peer.clone())
+            .await
+            .and_then(|transport| -> ZResult<_> {
+                let cb = transport
+                    .get_callback()?
+                    .ok_or_else(|| zerror!("Transport closed immediately"))?;
+                let session = cb
+                    .as_any()
+                    .downcast_ref::<super::RuntimeSession>()
+                    .ok_or_else(|| zerror!("Unexpected callback type"))?;
+                zwrite!(session.endpoints).insert(peer.clone());
                 Ok(())
-            }
-            Err(e) => {
-                tracing::warn!("Unable to connect to {}! {}", peer, e);
-                Err(e)
-            }
+            });
+
+        if let Err(e) = &result {
+            tracing::warn!("Unable to connect to {}! {}", peer, e);
         }
+        result
     }
 
     fn get_listen_retry_config(&self, endpoint: &EndPoint) -> zenoh_config::ConnectionRetryConf {
@@ -547,9 +613,11 @@ impl Runtime {
     }
 
     fn print_locators(&self) {
-        let mut locators = self.state.locators.write().unwrap();
-        *locators = self.manager().get_locators();
-        for locator in &*locators {
+        let locators = self.manager().get_locators();
+        let locators_noloopback = self.manager().get_locators_noloopback();
+        *self.state.locators.write().unwrap() = locators;
+        *self.state.locators_noloopback.write().unwrap() = locators_noloopback.clone();
+        for locator in &locators_noloopback {
             tracing::info!("Zenoh can be reached at: {}", locator);
         }
     }
@@ -682,40 +750,120 @@ impl Runtime {
         Ok(udp_socket)
     }
 
-    pub fn bind_ucast_port(addr: IpAddr, multicast_ttl: u32) -> ZResult<UdpSocket> {
-        let sockaddr = || SocketAddr::new(addr, 0);
-        let socket = match Socket::new(Domain::for_address(sockaddr()), Type::DGRAM, None) {
+    /// Binds a scout socket for `iface`.
+    ///
+    /// The socket is bound to the address-family wildcard; `iface` is selected
+    /// with multicast egress socket options.[^mcast-if]
+    ///
+    /// [^mcast-if]: [`Socket::set_multicast_if_v4`], [`Socket::set_multicast_if_v6`].
+    pub(crate) fn bind_ucast_port(iface: IpAddr, multicast_ttl: u32) -> ZResult<ScoutSocket> {
+        let bind_addr = match iface {
+            IpAddr::V4(_) => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
+            IpAddr::V6(_) => SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0),
+        };
+        let socket = match Socket::new(Domain::for_address(bind_addr), Type::DGRAM, None) {
             Ok(socket) => socket,
             Err(err) => {
-                tracing::warn!("Unable to create datagram socket: {}", err);
-                bail!(err=> "Unable to create datagram socket");
+                tracing::warn!(
+                    "Unable to create UDP scout socket for multicast interface {}: {}",
+                    iface,
+                    err
+                );
+                bail!(err => "Unable to create UDP scout socket for multicast interface {}", iface);
             }
         };
-        match socket.bind(&sockaddr().into()) {
+
+        match iface {
+            IpAddr::V4(addr) => {
+                if !addr.is_unspecified() {
+                    socket.set_multicast_if_v4(&addr).map_err(|err| {
+                        zerror!(
+                            "Unable to select multicast interface {} on UDP scout socket: {}",
+                            iface,
+                            err
+                        )
+                    })?;
+                }
+                socket.set_multicast_ttl_v4(multicast_ttl).map_err(|err| {
+                    zerror!(
+                        "Unable to set multicast TTL {} on UDP scout socket for multicast interface {}: {}",
+                        multicast_ttl,
+                        iface,
+                        err
+                    )
+                })?;
+            }
+            IpAddr::V6(addr) => {
+                if !addr.is_unspecified() {
+                    let idx = zenoh_util::net::get_index_of_interface(IpAddr::V6(addr))?;
+                    socket.set_multicast_if_v6(idx).map_err(|err| {
+                        zerror!(
+                            "Unable to select multicast interface {} on UDP scout socket: {}",
+                            iface,
+                            err
+                        )
+                    })?;
+                }
+                socket.set_multicast_hops_v6(multicast_ttl).map_err(|err| {
+                    zerror!(
+                        "Unable to set multicast hop limit {} on UDP scout socket for multicast interface {}: {}",
+                        multicast_ttl,
+                        iface,
+                        err
+                    )
+                })?;
+            }
+        }
+
+        match socket.bind(&bind_addr.into()) {
             Ok(()) => {
                 #[allow(clippy::or_fun_call)]
                 let local_addr = socket
                     .local_addr()
-                    .unwrap_or(sockaddr().into())
+                    .unwrap_or(bind_addr.into())
                     .as_socket()
-                    .unwrap_or(sockaddr());
-                tracing::debug!("UDP port bound to {}", local_addr);
+                    .unwrap_or(bind_addr);
+                tracing::debug!(
+                    "UDP scout socket bound to {} for multicast interface {}",
+                    local_addr,
+                    iface
+                );
             }
             Err(err) => {
-                tracing::warn!("Unable to bind udp port {}:0: {}", addr, err);
-                bail!(err => "Unable to bind udp port {}:0", addr);
+                tracing::warn!(
+                    "Unable to bind UDP scout socket to {} for multicast interface {}: {}",
+                    bind_addr,
+                    iface,
+                    err
+                );
+                bail!(err => "Unable to bind UDP scout socket to {} for multicast interface {}", bind_addr, iface);
             }
         }
 
         // Must set to nonblocking according to the doc of tokio
         // https://docs.rs/tokio/latest/tokio/net/struct.UdpSocket.html#notes
-        socket.set_nonblocking(true)?;
-        socket.set_multicast_ttl_v4(multicast_ttl)?;
+        socket.set_nonblocking(true).map_err(|err| {
+            zerror!(
+                "Unable to make UDP scout socket non-blocking for multicast interface {}: {}",
+                iface,
+                err
+            )
+        })?;
 
         // UdpSocket::from_std requires a runtime even though it's a sync function
         let udp_socket = zenoh_runtime::ZRuntime::Net
-            .block_in_place(async { UdpSocket::from_std(socket.into()) })?;
-        Ok(udp_socket)
+            .block_in_place(async { UdpSocket::from_std(socket.into()) })
+            .map_err(|err| {
+                zerror!(
+                    "Unable to create async UDP scout socket for multicast interface {}: {}",
+                    iface,
+                    err
+                )
+            })?;
+        Ok(ScoutSocket {
+            socket: udp_socket,
+            iface,
+        })
     }
 
     async fn spawn_peer_connector(&self, peer: EndPoint) -> ZResult<()> {
@@ -724,7 +872,7 @@ impl Runtime {
             .await?
         {
             let this = self.clone();
-            let idx = self.state.start_conditions.add_peer_connector().await;
+            let idx = self.state.start_conditions.add_peer_connector();
             let config_guard = this.config().lock();
             let config = &config_guard;
             let gossip = unwrap_or_default!(config.scouting().gossip().enabled());
@@ -732,16 +880,10 @@ impl Runtime {
             drop(config_guard);
             self.spawn(async move {
                 if let Ok(zid) = this.peer_connector_retry(peer).await {
-                    this.state
-                        .start_conditions
-                        .set_peer_connector_zid(idx, zid)
-                        .await;
+                    this.state.start_conditions.set_peer_connector_zid(idx, zid);
                 }
                 if !gossip && (!wait_declares || this.whatami() != WhatAmI::Peer) {
-                    this.state
-                        .start_conditions
-                        .terminate_peer_connector(idx)
-                        .await;
+                    this.state.start_conditions.terminate_peer_connector(idx);
                 }
             });
             Ok(())
@@ -795,20 +937,27 @@ impl Runtime {
                     self.get_global_connect_timeout(),
                     self.get_connect_retry_config(&peer)
                 );
-                match self.manager().open_transport_unicast(peer.clone()).await {
-                    Ok(transport) => {
+                let result = self
+                    .manager()
+                    .open_transport_unicast(peer.clone())
+                    .await
+                    .and_then(|transport| -> ZResult<_> {
+                        let zid = transport.get_zid()?;
+                        let cb = transport
+                            .get_callback()?
+                            .ok_or_else(|| zerror!("Transport closed immediately"))?;
+                        let session = cb
+                            .as_any()
+                            .downcast_ref::<super::RuntimeSession>()
+                            .ok_or_else(|| zerror!("Unexpected callback type"))?;
+                        zwrite!(session.endpoints).insert(peer.clone());
+                        Ok(zid)
+                    });
+
+                match result {
+                    Ok(zid) => {
                         tracing::debug!("Successfully connected to configured peer {}", peer);
-                        if let Ok(Some(orch_transport)) = transport.get_callback() {
-                            if let Some(orch_transport) = orch_transport
-                                .as_any()
-                                .downcast_ref::<super::RuntimeSession>()
-                            {
-                                zwrite!(orch_transport.endpoints).insert(peer);
-                            }
-                        }
-                        if let Ok(zid) = transport.get_zid() {
-                            connected_peers.push(zid);
-                        }
+                        connected_peers.push(zid);
                         if stop_after_first_connection {
                             break;
                         }
@@ -844,8 +993,8 @@ impl Runtime {
             .map(|peers| peers[0])
     }
 
-    pub async fn scout<Fut, F>(
-        sockets: &[UdpSocket],
+    pub(crate) async fn scout<Fut, F>(
+        sockets: &[ScoutSocket],
         matcher: WhatAmIMatcher,
         mcast_addr: &SocketAddr,
         f: F,
@@ -874,21 +1023,14 @@ impl Runtime {
                         "Send {:?} to {} on interface {}",
                         scout.body,
                         mcast_addr,
-                        socket
-                            .local_addr()
-                            .map_or("unknown".to_string(), |addr| addr.ip().to_string())
+                        socket.iface
                     );
-                    if let Err(err) = socket
-                        .send_to(wbuf.as_slice(), mcast_addr.to_string())
-                        .await
-                    {
+                    if let Err(err) = socket.send_multicast(wbuf.as_slice(), *mcast_addr).await {
                         tracing::debug!(
                             "Unable to send {:?} to {} on interface {}: {}",
                             scout.body,
                             mcast_addr,
-                            socket
-                                .local_addr()
-                                .map_or("unknown".to_string(), |addr| addr.ip().to_string()),
+                            socket.iface,
                             err
                         );
                     }
@@ -904,7 +1046,7 @@ impl Runtime {
             async move {
                 let mut buf = vec![0; RCV_BUF_SIZE];
                 loop {
-                    match socket.recv_from(&mut buf).await {
+                    match socket.socket.recv_from(&mut buf).await {
                         Ok((n, peer)) => {
                             let mut reader = buf.as_slice()[..n].reader();
                             let codec = Zenoh080::new();
@@ -943,6 +1085,10 @@ impl Runtime {
     /// Returns `true` if a new Transport instance is established with `zid` or had already been established.
     #[must_use]
     async fn connect(&self, zid: &ZenohIdProto, scouted_locators: &[Locator]) -> bool {
+        if scouted_locators.is_empty() {
+            return false;
+        }
+
         if !self.insert_pending_connection(*zid).await {
             tracing::debug!("Already connecting to {}. Ignore.", zid);
             return false;
@@ -957,8 +1103,10 @@ impl Runtime {
             .connect()
             .endpoints()
             .get(self.whatami())
+            .unwrap_or(&vec![])
             .iter()
-            .flat_map(|e| e.iter().map(EndPoint::to_locator))
+            .flat_map(|e| e.as_vec())
+            .map(|e| e.to_locator())
             .collect::<HashSet<_>>();
 
         let locators = scouted_locators
@@ -971,6 +1119,7 @@ impl Runtime {
                 "Already connecting to locators of {} (connect configuration). Ignore.",
                 zid
             );
+            self.remove_pending_connection(zid).await;
             return false;
         }
 
@@ -1016,7 +1165,7 @@ impl Runtime {
                         Err(e) => tracing::trace!("{} {} on {}: {}", ERR, zid, locator, e),
                     }
                 } else {
-                    match manager.open_transport_unicast(endpoint).await {
+                    match manager.open_transport_unicast_with_zid(endpoint, zid).await {
                         Ok(transport) => {
                             tracing::debug!(
                                 "Successfully connected to newly scouted peer: {:?}",
@@ -1079,7 +1228,7 @@ impl Runtime {
 
     async fn connect_first(
         &self,
-        sockets: &[UdpSocket],
+        sockets: &[ScoutSocket],
         what: WhatAmIMatcher,
         addr: &SocketAddr,
         timeout: std::time::Duration,
@@ -1111,7 +1260,7 @@ impl Runtime {
 
     async fn autoconnect_all(
         &self,
-        ucast_sockets: &[UdpSocket],
+        ucast_sockets: &[ScoutSocket],
         autoconnect: AutoConnect,
         addr: &SocketAddr,
     ) {
@@ -1131,34 +1280,52 @@ impl Runtime {
         .await
     }
 
-    async fn responder(&self, mcast_socket: &UdpSocket, ucast_sockets: &[UdpSocket]) {
-        fn get_best_match<'a>(addr: &IpAddr, sockets: &'a [UdpSocket]) -> Option<&'a UdpSocket> {
+    /// Locators advertised in a scouting [`HelloProto`] to `peer`.
+    ///
+    /// Loopback peers get loopback locators; public locators intentionally
+    /// exclude loopback.
+    fn get_hello_locators(&self, peer: &SocketAddr) -> Vec<Locator> {
+        if peer.ip().is_loopback() {
+            self.get_locators()
+        } else {
+            self.get_locators_noloopback()
+        }
+    }
+
+    async fn responder(&self, mcast_socket: &UdpSocket, ucast_sockets: &[ScoutSocket]) {
+        fn get_best_match<'a>(
+            addr: &IpAddr,
+            sockets: &'a [ScoutSocket],
+        ) -> Option<&'a ScoutSocket> {
             fn octets(addr: &IpAddr) -> Vec<u8> {
                 match addr {
                     IpAddr::V4(addr) => addr.octets().to_vec(),
                     IpAddr::V6(addr) => addr.octets().to_vec(),
                 }
             }
-            fn matching_octets(addr: &IpAddr, sock: &UdpSocket) -> usize {
+            fn matching_octets(addr: &IpAddr, sock: &ScoutSocket) -> usize {
                 octets(addr)
                     .iter()
-                    .zip(octets(&sock.local_addr().unwrap().ip()))
+                    .zip(octets(&sock.iface))
                     .map(|(x, y)| x.cmp(&y))
                     .position(|ord| ord != std::cmp::Ordering::Equal)
                     .unwrap_or_else(|| octets(addr).len())
             }
-            sockets
-                .iter()
-                .filter(|sock| sock.local_addr().is_ok())
-                .max_by(|sock1, sock2| {
-                    matching_octets(addr, sock1).cmp(&matching_octets(addr, sock2))
-                })
+            sockets.iter().max_by(|sock1, sock2| {
+                matching_octets(addr, sock1).cmp(&matching_octets(addr, sock2))
+            })
         }
 
         let mut buf = vec![0; RCV_BUF_SIZE];
         let local_addrs: Vec<SocketAddr> = ucast_sockets
             .iter()
-            .filter_map(|sock| sock.local_addr().ok())
+            .filter_map(|sock| {
+                sock.socket
+                    .local_addr()
+                    .ok()
+                    .map(|addr| (sock.iface, addr.port()))
+            })
+            .map(|(iface, port)| SocketAddr::new(iface, port))
             .collect();
         tracing::debug!("Waiting for UDP datagram...");
         loop {
@@ -1184,7 +1351,7 @@ impl Runtime {
                             version: zenoh_protocol::VERSION,
                             whatami: self.whatami(),
                             zid,
-                            locators: self.get_locators(),
+                            locators: self.get_hello_locators(&peer),
                         }
                         .into();
                         let socket = get_best_match(&peer.ip(), ucast_sockets).unwrap();
@@ -1192,13 +1359,11 @@ impl Runtime {
                             "Send {:?} to {} on interface {}",
                             hello.body,
                             peer,
-                            socket
-                                .local_addr()
-                                .map_or("unknown".to_string(), |addr| addr.ip().to_string())
+                            socket.iface
                         );
                         codec.write(&mut writer, &hello).unwrap();
 
-                        if let Err(err) = socket.send_to(wbuf.as_slice(), peer).await {
+                        if let Err(err) = socket.socket.send_to(wbuf.as_slice(), peer).await {
                             tracing::error!("Unable to send {:?} to {}: {}", hello.body, peer, err);
                         }
                     }
@@ -1221,7 +1386,7 @@ impl Runtime {
         if zread!(session.endpoints).is_empty() {
             return;
         }
-        let mut peers = session
+        let endpoints = session
             .runtime
             .state
             .config
@@ -1231,6 +1396,10 @@ impl Runtime {
             .get(session.runtime.state.whatami)
             .unwrap_or(&vec![])
             .clone();
+        let mut peers = vec![];
+        for peer in endpoints {
+            peers.extend(peer.flatten());
+        }
 
         if session.runtime.whatami() != WhatAmI::Client {
             let endpoints = std::mem::take(zwrite!(session.endpoints).deref_mut());
@@ -1256,7 +1425,7 @@ impl Runtime {
         if session.runtime.is_closed() {
             return;
         }
-        let peers = session
+        let endpoints = session
             .runtime
             .state
             .config
@@ -1266,6 +1435,10 @@ impl Runtime {
             .get(session.runtime.state.whatami)
             .unwrap_or(&vec![])
             .clone();
+        let mut peers = vec![];
+        for peer in endpoints {
+            peers.extend(peer.flatten());
+        }
 
         if peers.contains(&endpoint) && zwrite!(session.endpoints).remove(&endpoint) {
             let runtime = session.runtime.clone();
@@ -1295,5 +1468,61 @@ impl Runtime {
             .values()
             .flat_map(|hat| hat.links_info().into_iter())
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::time::{timeout, Duration};
+
+    use super::*;
+    use crate::{net::runtime::RuntimeBuilder, Config};
+
+    #[tokio::test]
+    async fn empty_scouted_locators_do_not_leave_connection_pending() {
+        let runtime = RuntimeBuilder::new(Config::default())
+            .build()
+            .await
+            .unwrap();
+        let zid = ZenohIdProto::rand();
+
+        assert!(!runtime.connect(&zid, &[]).await);
+        assert!(!runtime.remove_pending_connection(&zid).await);
+    }
+
+    #[tokio::test]
+    async fn configured_scouted_locator_does_not_leave_connection_pending() {
+        let mut config = Config::default();
+        config
+            .insert_json5("connect/endpoints", r#"["tcp/localhost:12345"]"#)
+            .unwrap();
+        let runtime = RuntimeBuilder::new(config).build().await.unwrap();
+        let zid = ZenohIdProto::rand();
+        let locator = "tcp/localhost:12345".parse().unwrap();
+
+        assert!(!runtime.connect(&zid, &[locator]).await);
+        assert!(!runtime.remove_pending_connection(&zid).await);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn scout_sender_can_multicast_on_loopback() {
+        let iface = IpAddr::V4(Ipv4Addr::LOCALHOST);
+        let group = IpAddr::V4(Ipv4Addr::new(224, 0, 0, 224));
+        let rx = Runtime::bind_mcast_port(&SocketAddr::new(group, 0), &[iface], 1)
+            .await
+            .unwrap();
+        let dst = SocketAddr::new(group, rx.local_addr().unwrap().port());
+        let tx = Runtime::bind_ucast_port(iface, 1).unwrap();
+        let payload = b"zenoh loopback multicast regression";
+
+        let sent = tx.send_multicast(payload, dst).await.unwrap();
+        assert_eq!(sent, payload.len());
+
+        let mut buf = [0; 256];
+        let (n, _) = timeout(Duration::from_secs(2), rx.recv_from(&mut buf))
+            .await
+            .expect("timed out waiting for loopback multicast packet")
+            .unwrap();
+        assert_eq!(&buf[..n], payload);
     }
 }

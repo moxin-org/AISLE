@@ -25,7 +25,7 @@ def test_real_nano_nexus_observe_act_observe(tmp_path):
         for name in ("AISLE_PEAR_TEST_DORA", "AISLE_PEAR_TEST_PYTHON", "AISLE_PEAR_TEST_NANO_URDF")
     ]
     if not all(values):
-        pytest.skip("set Dora 1.0.1, Nexus Python, and the Nano URDF with meshes for this test")
+        pytest.skip("set Dora 1.2.0, Nexus Python, and the Nano URDF with meshes for this test")
     dora, python, urdf = values
     requests = []
 

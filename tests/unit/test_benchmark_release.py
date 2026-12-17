@@ -253,7 +253,7 @@ def test_quickstart_refuses_nonzero_exit_even_with_ok_json(
                 "deliberate failure",
             )
         if cmd == ["dora", "--version"]:
-            return 0, "dora-cli 1.0.1", ""
+            return 0, "dora-cli 1.2.0", ""
         if "tools/env_hash.py" in cmd:
             return 0, json.dumps({"ok": True, "env_hash": "a" * 64}), ""
         return 0, "3.13.15", ""
@@ -478,7 +478,7 @@ def test_quickstart_uses_verified_source_binary_for_child_commands(
         if "validate" in cmd:
             return 1, '{"ok": false}', ""
         if cmd == ["dora", "--version"]:
-            return 0, "dora-cli 1.0.1", ""
+            return 0, "dora-cli 1.2.0", ""
         if "tools/env_hash.py" in cmd:
             return 0, '{"env_hash": "abc"}', ""
         return 0, "3.13.15", ""

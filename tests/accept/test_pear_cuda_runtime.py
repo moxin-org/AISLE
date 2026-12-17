@@ -37,7 +37,7 @@ def test_cuda_pear_closes_nano_rgb_feedback_loop(tmp_path):
         os.environ.get(name)
         for name in ("AISLE_PEAR_TEST_DORA", "AISLE_PEAR_TEST_PYTHON", "AISLE_PEAR_TEST_NANO_URDF")
     ]
-    assert all(values), "Requires explicit Dora 1.0.1, Nexus Python and Nano URDF"
+    assert all(values), "Requires explicit Dora 1.2.0, Nexus Python and Nano URDF"
     dora, python, urdf = values
     robot = NanoAdapter(Path(urdf))
     manifest_path = os.environ.get("AISLE_PEAR_TEST_CUDA_MANIFEST")

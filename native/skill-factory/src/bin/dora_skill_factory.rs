@@ -1,6 +1,6 @@
-//! 100% Pure-Rust Dora 1.0.1 Atomic Skill Factory Orchestrator (0 Python).
+//! 100% Pure-Rust Dora 1.2.0 Atomic Skill Factory Orchestrator (0 Python).
 //!
-//! Runs outer-loop Codex <-> Relax JIT / rustc <-> 4-node native Rust Dora 1.0.1 <-> Metal Arena,
+//! Runs outer-loop Codex <-> Relax JIT / rustc <-> 4-node native Rust Dora 1.2.0 <-> Metal Arena,
 //! freezes passing skills into standalone native ARM64/x86-64 binaries (`skills/<id>/skill_node`),
 //! replays frozen skills offline (0 LLM calls), and optionally encodes 2x H.264 MP4 videos.
 //!
@@ -18,7 +18,7 @@ use aisle_skill_factory::http::{http_bytes, http_json};
 use aisle_skill_factory::process::run_logged;
 use serde_json::{Value, json};
 
-const RUST_SDK_REFERENCE: &str = r#"### Pure-Rust Dora 1.0.1 Skill SDK (`crate::sdk::NanoSkill`)
+const RUST_SDK_REFERENCE: &str = r#"### Pure-Rust Dora 1.2.0 Skill SDK (`crate::sdk::NanoSkill`)
 Write ONLY `skill_node.rs` (zero external crates, pure `std` + `crate::sdk`) exporting:
 ```rust
 use crate::sdk::{clamp, obj_world_xy, CubeDetection, NanoSkill, Obstacle, Perception, TableEdge};
@@ -28,7 +28,7 @@ pub fn run(skill: &NanoSkill) -> Result<(), String> {
     Ok(())
 }
 ```
-Every method below travels over real 4-node Dora 1.0.1 Arrow IPC (`skill_node` -> `perception_node` / `motion_node` -> `arena_node`):
+Every method below travels over real 4-node Dora 1.2.0 Arrow IPC (`skill_node` -> `perception_node` / `motion_node` -> `arena_node`):
 
 1. **Perception (`perception_node`)**:
    - `skill.sense() -> Result<SenseState, String>` (`odometry { x_m, y_m, yaw_rad, yaw_deg }`, `wheel_guard_ok`, `tilt_deg`, `peak_tilt_deg`)
@@ -524,7 +524,7 @@ fn prompt_codex_rust(
     out_rs_path: &Path,
 ) -> Result<String, String> {
     let mut prompt = format!(
-        "You are authoring a pure-Rust inner-loop Dora 1.0.1 skill (`skill_node.rs`) for Adora Nano.\n\n\
+        "You are authoring a pure-Rust inner-loop Dora 1.2.0 skill (`skill_node.rs`) for Adora Nano.\n\n\
          ### Scenario: {} — {}\n\
          ### Task Instruction:\n{}\n\n\
          ### Physical Judge Criteria (for awareness; NEVER access /debug/*):\n{}\n\n\

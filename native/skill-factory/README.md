@@ -1,6 +1,6 @@
 # Native Rust Dora skill factory (experimental)
 
-Authors and replays Adora Nano skills in Rust over a Dora 1.0.1 dataflow, with
+Authors and replays Adora Nano skills in Rust over a Dora 1.2.0 dataflow, with
 no Python process. It is separate from the AISLE benchmark: nothing here is
 registered, measured or accepted evidence. [ADR-76](../../docs/decisions/ADR-76.md)
 records its boundaries.
@@ -54,8 +54,8 @@ runs the audited source and leaves `skills/` unchanged. Run evidence, including
 Each `skills/*/skill.json` is the author's record of one passing run and has not
 been reproduced in this repository. The records disagree about the runtime:
 `runtime` names Dora 0.4.1 and a separate `dora_version` field says 1.0.1, so treat
-the version as unconfirmed. They also predate the stricter checks above and need
-to be recorded again. New records take the version from the Dora CLI.
+the version as unconfirmed. They predate both the move to Dora 1.2.0 and the
+stricter checks above, and need to be recorded again. New records take the version from the Dora CLI.
 
 ## Check
 

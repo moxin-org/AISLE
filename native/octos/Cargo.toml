@@ -32,7 +32,7 @@ anyhow = "1"
 axum = "0.8"
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }
-dora-node-api = { version = "=1.0.1", default-features = false, optional = true }
+dora-node-api = { version = "=1.2.0", default-features = false, optional = true }
 octos-core = { git = "https://github.com/octos-org/octos.git", rev = "5fb009a7d6ba1bff8264236428fee48968505f0e" }
 octos-llm = { git = "https://github.com/octos-org/octos.git", rev = "5fb009a7d6ba1bff8264236428fee48968505f0e" }
 png = "0.17"

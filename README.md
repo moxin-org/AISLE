@@ -331,10 +331,10 @@ support, backend overrides, direct graph declarations, and current
 limitations. Nexus and rapier are development backends; do not compare
 their results with the Genesis measured record.
 
-The Python API remains pinned to 1.0.1; the CLI is built from the corrected,
-immutable source revision in `dora-runtime.json`. CLI version output alone does
-not identify that correction: the installer and quickstart verify its receipt.
-The release CLI 1.0.1 has a reproduced timer-pressure event-loss defect (#516).
+The Python API is pinned to 1.2.0; the CLI is built from the v1.2.0 release
+commit in `dora-runtime.json`, and the installer and quickstart verify its
+receipt. Do not use the 1.0.1 release CLI: it loses required events under timer
+pressure (#516), which v1.2.0 fixes.
 See [runtime installation](docs/benchmark/v1/dora-runtime.md) for identity checks
 and [getting started](docs/getting-started.md) for manual rollouts and NVIDIA
 setup. Never install with bare pip/conda.

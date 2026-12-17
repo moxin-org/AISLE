@@ -346,3 +346,9 @@ unused `validate_common_evidence` helper from the hash-pinned
 source binding move. Every pending gate is unchanged, including the
 MON-8/MON-12 matched-session acceptance gate, and the records authorize no
 collection.
+
+BND v22, CSE v38 and pilot v24 supersede v21, v37 and pilot v23 after the Dora
+CLI and Python API moved together from 1.0.1 to 1.2.0. `uv.lock` changed for all
+three; the CSE pair also binds `pyproject.toml` and `dora-runtime.json`. Only
+identity, predecessor lineage and those bytes move. Every pending gate is
+unchanged and the records authorize no collection.

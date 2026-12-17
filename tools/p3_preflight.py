@@ -27,14 +27,14 @@ def git_state(root):
 
 
 def check_runtime():
-    """The repo permits the paired Dora 1.0.1 release for development runs."""
+    """The repo permits the paired Dora 1.2.0 release for development runs."""
     binary = shutil.which("dora")
     if binary is None:
         raise ValueError("Dora CLI is missing")
     version = subprocess.check_output([binary, "--version"], text=True, timeout=10).strip()
     api = importlib.metadata.version("dora-rs")
-    if api != "1.0.1" or re.search(r"\b1\.0\.1\b", version) is None:
-        raise ValueError("Dora CLI/Python API do not match the permitted 1.0.1 release")
+    if api != "1.2.0" or re.search(r"\b1\.2\.0\b", version) is None:
+        raise ValueError("Dora CLI/Python API do not match the permitted 1.2.0 release")
     return {
         "ok": True,
         "cli": version,
