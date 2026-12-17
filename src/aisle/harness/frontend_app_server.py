@@ -9,6 +9,7 @@ attest external confinement; unsupported server requests fail the session.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import inspect
 import json
@@ -18,6 +19,18 @@ import time
 from pathlib import Path
 
 MAX_MESSAGE_BYTES = 65536
+
+
+def kill_process_group(process):
+    """Kill an owned asyncio child and its group; the caller still waits for the child."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # macOS refuses the group signal once the child has exited but is not reaped yet.
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
 
 
 def _object(pairs):
@@ -522,10 +535,7 @@ async def run_app_server_async(
                             await asyncio.wait_for(process.wait(), timeout=1)
                         except TimeoutError:
                             pass
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    kill_process_group(process)
                     await process.wait()
 
                 cleanup = asyncio.create_task(reap())

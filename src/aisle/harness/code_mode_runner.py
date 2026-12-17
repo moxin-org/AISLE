@@ -5,13 +5,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
-import signal
 import stat
 from pathlib import Path
 
 from aisle.harness.code_mode_authority import CodeModeAuthority, _require
 from aisle.harness.code_mode_proxy import CodeModeProxy
-from aisle.harness.frontend_app_server import run_app_server_async
+from aisle.harness.frontend_app_server import kill_process_group, run_app_server_async
 
 
 def verify_host(host):
@@ -131,10 +130,7 @@ async def run_code_mode_app_server(
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             if process is not None:
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
+                kill_process_group(process)
                 await process.wait()
 
         cleanup = asyncio.create_task(reap())

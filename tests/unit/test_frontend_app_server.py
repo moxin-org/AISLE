@@ -355,6 +355,38 @@ def test_cancellation_during_reaping_cannot_publish_reference_early(tmp_path, mo
     asyncio.run(exercise())
 
 
+def test_refused_group_signal_still_reaps_the_frontend(tmp_path, monkeypatch):
+    """MON-12/MON-13: when the group signal is refused, the owned frontend is killed
+    directly and the protocol failure is the error that is reported."""
+    import os
+    import sys
+
+    from aisle.harness.frontend_app_server import run_app_server
+
+    def refuse(*_):
+        raise PermissionError(1, "Operation not permitted")
+
+    pidfile = tmp_path / "pid"
+    script = (
+        "import os,pathlib,sys,time; pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));"
+        "print('invalid', flush=True); time.sleep(30)"
+    )
+    monkeypatch.setattr(os, "killpg", refuse)
+    with pytest.raises(ValueError):
+        run_app_server(
+            [sys.executable, "-I", "-c", script, str(pidfile)],
+            cwd=tmp_path,
+            env={"PATH": os.defpath},
+            output=tmp_path / "protocol",
+            thread_params={},
+            input_items=[],
+            handle_call=lambda *_: pytest.fail("unexpected tool"),
+            timeout_s=5,
+        )
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pidfile.read_text()), 0)
+
+
 def test_controller_environment_reaches_the_child_but_not_the_declared_hash(tmp_path):
     """TRT-7/MON-13 (ADR-69 §6): a controller-only secret is delivered to the
     frontend process, while the retained invocation hashes only the declared
