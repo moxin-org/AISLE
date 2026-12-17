@@ -352,3 +352,9 @@ CLI and Python API moved together from 1.0.1 to 1.2.0. `uv.lock` changed for all
 three; the CSE pair also binds `pyproject.toml` and `dora-runtime.json`. Only
 identity, predecessor lineage and those bytes move. Every pending gate is
 unchanged and the records authorize no collection.
+
+CSE v39 and pilot v25 supersede v38 and pilot v24 after a process-cleanup fix in
+`src/aisle/harness/frontend_app_server.py` and `code_mode_runner.py`: on macOS a
+refused group signal no longer replaces the recorded session failure. Only
+identity, predecessor lineage and those two source bindings move. Every pending
+gate is unchanged and the records authorize no collection.

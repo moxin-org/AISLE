@@ -80,6 +80,13 @@ DORA_1_2_SUCCESSORS = {
 }
 
 
+# A process-cleanup fix moved the two frontend runner sources
+PROCESS_CLEANUP_SUCCESSORS = {
+    "cse-causal-study-v38": "cse-causal-study-v39",
+    "cse-causal-study-pilot-v24": "cse-causal-study-pilot-v25",
+}
+
+
 def _load_registration(campaign_id):
     path = REPO_ROOT / "analysis/freeze" / campaign_id / "freeze-manifest.json"
     return json.loads(path.read_text())
@@ -89,6 +96,17 @@ def _dora_1_2_successor(campaign_id):
     """The registration that binds the Dora 1.2.0 pins in place of `campaign_id`."""
     successor = _load_registration(DORA_1_2_SUCCESSORS[campaign_id])
     assert successor["declaration"]["superseded"].startswith(f"{campaign_id} (")
+    return successor
+
+
+def _current_after_dora_1_2(campaign_id):
+    """The registration that binds today's bytes for a series the Dora upgrade moved."""
+    registration = _dora_1_2_successor(campaign_id)
+    successor_id = PROCESS_CLEANUP_SUCCESSORS.get(registration["campaign_id"])
+    if successor_id is None:
+        return registration
+    successor = _load_registration(successor_id)
+    assert successor["declaration"]["superseded"].startswith(f"{registration['campaign_id']} (")
     return successor
 
 
@@ -117,7 +135,7 @@ def _assert_g1_successor_current(previous_id):
             assert final["declaration"]["superseded"].startswith(f"{latest_id} (")
             successor = final
     if successor["campaign_id"] in DORA_1_2_SUCCESSORS:
-        successor = _dora_1_2_successor(successor["campaign_id"])
+        successor = _current_after_dora_1_2(successor["campaign_id"])
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -508,7 +526,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 106
+    assert len(manifests) == 108
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -858,7 +876,7 @@ def test_gated_bridge_registry_successor_preserves_protocol_and_gates():
     }
     assert moved == {"registry", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    latest = _dora_1_2_successor(current_id)
+    latest = _current_after_dora_1_2(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
@@ -936,6 +954,9 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.dependency_declaration",
         "artifact_hashes.dependency_lock",
         "artifact_hashes.dora_runtime_selection",
+        # moved by the process-cleanup fix; bound again by v39 and pilot v25
+        "artifact_hashes.matched_source:src/aisle/harness/code_mode_runner.py",
+        "artifact_hashes.matched_source:src/aisle/harness/frontend_app_server.py",
     }
 
 
@@ -1193,7 +1214,7 @@ def test_unused_helper_removal_successors_move_only_the_monolithic_source(previo
         "monolithic_validators",
     }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    latest = _dora_1_2_successor(current_id)
+    latest = _current_after_dora_1_2(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
@@ -1228,6 +1249,42 @@ def test_dora_1_2_successors_move_only_the_dependency_pins(previous_id, current_
         else {"dependency_declaration", "dependency_lock", "dora_runtime_selection"}
     )
     assert moved == pins | {"seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _current_after_dora_1_2(previous_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(PROCESS_CLEANUP_SUCCESSORS.items()))
+def test_process_cleanup_successors_move_only_the_frontend_runners(previous_id, current_id):
+    """CSE-15, MON-13, CON-7: the process-cleanup fix changes two hash-pinned sources, so
+    each causal-study registration has a successor. It changes identity and lineage only,
+    binds the new source bytes, keeps the seed commitment and every pending gate, and
+    stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {
+        "matched_source:src/aisle/harness/code_mode_runner.py",
+        "matched_source:src/aisle/harness/frontend_app_server.py",
+        "seed_commitment_predecessor",
+    }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
 

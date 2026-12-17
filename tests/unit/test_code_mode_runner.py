@@ -44,6 +44,39 @@ def test_host_failure_never_launches_frontend(tmp_path, failure):
     assert not (tmp_path / "frontend").exists()
 
 
+def test_exited_host_cleanup_keeps_the_startup_failure(tmp_path, monkeypatch):
+    """MON-13: macOS refuses to signal the group of a host that exited but is not reaped
+    yet. That refusal must not replace the recorded reason the session failed."""
+    from aisle.harness import code_mode_runner
+
+    def refuse(*_):
+        raise PermissionError(1, "Operation not permitted")
+
+    host = tmp_path / "host"
+    host.write_text(f"#!{sys.executable}\n")
+    host.chmod(0o700)
+    binding = {"path": str(host), "sha256": hashlib.sha256(host.read_bytes()).hexdigest()}
+    references = {}
+    monkeypatch.setattr("os.killpg", refuse)
+    with DispatchBudget(tmp_path / "dispatch", session_id="matched", ceiling=1) as budget:
+        with pytest.raises(ValueError, match="host did not publish an endpoint"):
+            asyncio.run(
+                code_mode_runner.run_code_mode_app_server(
+                    host=binding,
+                    dispatch=budget,
+                    delegated_tools=set(),
+                    output=tmp_path / "code-mode",
+                    references=references,
+                    argv=["must-not-launch"],
+                    cwd=tmp_path,
+                    env={},
+                    protocol_output=tmp_path / "frontend",
+                    timeout_s=2,
+                )
+            )
+    assert references["code_mode"]["failure"] == "ValueError: host did not publish an endpoint"
+
+
 @pytest.mark.parametrize("frontend_fails", [False, True])
 def test_closed_reference_retains_owned_nested_endpoints(tmp_path, monkeypatch, frontend_fails):
     """MON-12/MON-13: success and failure retain the host-to-proxy launch binding after closure."""
