@@ -87,6 +87,14 @@ PROCESS_CLEANUP_SUCCESSORS = {
 }
 
 
+# The Nexus 0.3.0 wheel moved the dependency pins of the sim extra
+NEXUS_0_3_SUCCESSORS = {
+    "bnd-task-band-calibration-v22": "bnd-task-band-calibration-v23",
+    "cse-causal-study-v39": "cse-causal-study-v40",
+    "cse-causal-study-pilot-v25": "cse-causal-study-pilot-v26",
+}
+
+
 def _load_registration(campaign_id):
     path = REPO_ROOT / "analysis/freeze" / campaign_id / "freeze-manifest.json"
     return json.loads(path.read_text())
@@ -102,12 +110,15 @@ def _dora_1_2_successor(campaign_id):
 def _current_after_dora_1_2(campaign_id):
     """The registration that binds today's bytes for a series the Dora upgrade moved."""
     registration = _dora_1_2_successor(campaign_id)
-    successor_id = PROCESS_CLEANUP_SUCCESSORS.get(registration["campaign_id"])
-    if successor_id is None:
-        return registration
-    successor = _load_registration(successor_id)
-    assert successor["declaration"]["superseded"].startswith(f"{registration['campaign_id']} (")
-    return successor
+    for successors in (PROCESS_CLEANUP_SUCCESSORS, NEXUS_0_3_SUCCESSORS):
+        successor_id = successors.get(registration["campaign_id"])
+        if successor_id is None:
+            continue
+        successor = _load_registration(successor_id)
+        superseded = successor["declaration"]["superseded"]
+        assert superseded.startswith(f"{registration['campaign_id']} (")
+        registration = successor
+    return registration
 
 
 def _assert_g1_successor_current(previous_id):
@@ -526,7 +537,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 108
+    assert len(manifests) == 111
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -642,7 +653,10 @@ def test_engine_lock_successors_preserve_protocol_and_gates(previous_id, current
     (last_id,) = (key for key in DORA_1_2_SUCCESSORS if key.rsplit("-v", 1)[0] == series)
     last = _load_registration(last_id)
     assert current["artifact_hashes"][lock] == last["artifact_hashes"][lock]
-    latest = _dora_1_2_successor(last_id)
+    dora = _dora_1_2_successor(last_id)
+    assert dora["artifact_hashes"][lock] != last["artifact_hashes"][lock]
+    # the Nexus 0.3.0 wheel moved it again
+    latest = _current_after_dora_1_2(last_id)
     assert latest["artifact_hashes"][lock] == hash_path(REPO_ROOT, "uv.lock")
 
 
@@ -1285,6 +1299,41 @@ def test_process_cleanup_successors_move_only_the_frontend_runners(previous_id, 
         "matched_source:src/aisle/harness/frontend_app_server.py",
         "seed_commitment_predecessor",
     }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _load_registration(NEXUS_0_3_SUCCESSORS[current_id])
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(NEXUS_0_3_SUCCESSORS.items()))
+def test_nexus_0_3_successors_move_only_the_dependency_pins(previous_id, current_id):
+    """BND-12/BND-13/CSE-15, CON-7, ADR-70: the Nexus 0.3.0 wheel changes the dependency
+    pins, so each registration that bound them has a successor. It changes identity and
+    lineage only, binds the new pins, keeps the seed commitment and every pending gate,
+    and stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    pins = (
+        {"lock"} if current_id.startswith("bnd-") else {"dependency_declaration", "dependency_lock"}
+    )
+    assert moved == pins | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
 

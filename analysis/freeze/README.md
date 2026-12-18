@@ -358,3 +358,10 @@ CSE v39 and pilot v25 supersede v38 and pilot v24 after a process-cleanup fix in
 refused group signal no longer replaces the recorded session failure. Only
 identity, predecessor lineage and those two source bindings move. Every pending
 gate is unchanged and the records authorize no collection.
+
+BND v23, CSE v40 and pilot v26 supersede v22, v39 and pilot v25 after the
+optional Nexus engine wheel moved from `dimforge-nexus3d` 0.2.1 to 0.3.0 in the
+`sim` extra (`pyproject.toml` and `uv.lock`; BND binds the lock only). Genesis
+remains the default and the only engine behind these campaigns. Only identity,
+predecessor lineage and those bytes move. Every pending gate is unchanged and
+the records authorize no collection.

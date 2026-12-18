@@ -70,3 +70,31 @@ published wheel has CUDA.
   gate. The CUDA extra does not include the engines either.
 - Editing `tools/env_hash.py` makes trusted runs refuse on this branch until it
   merges, so this lands as an env-change PR, not mid-campaign (ADR-67).
+
+## Amendment 2026-12-18: `dimforge-nexus3d` 0.3.0
+
+The Nexus pin moves from 0.2.1 to 0.3.0 (Nexus v0.7.0), the newest wheel on
+PyPI. `rapier3d` stays at 0.36.1, its newest release. Nothing else in this
+decision changes, and Genesis remains the default engine.
+
+Checked on the simulation Mac at `633bfb2` plus the pin, native Metal unless
+noted, `--env-baseline local`:
+
+| Check | Result on 0.3.0 |
+|---|---|
+| `tests/sim/test_nexus_scene.py`, `test_rapier_scene.py`, Metal and `AISLE_SIM_BACKEND=cpu` | 54 passed, 1 xfailed, on each |
+| M0-1 command on Nexus, T0 expert, seeds 0..49 (`20261218-180201-ce23b0`) | pass1 0.96 (48/50): seed 33 `collision` at 12.2 s, seed 36 `dropped` at 17.83 s |
+| Same seeds again (`20261218-182022-16cd96`) | pass1 0.96; no per-seed flips, identical `t_end` |
+| Seeds 33 and 36 run alone, 0.3.0 | 33 success, 36 `dropped` at 17.83 s |
+| Seeds 33 and 36 run alone, 0.2.1 at `633bfb2` | both success |
+
+- Seed 36 is a difference between the wheels: it succeeds on 0.2.1 and is
+  dropped on 0.3.0, every time. Not traced to a Nexus change.
+- Seed 33 succeeds alone on both wheels and collides in the 50-seed sequence,
+  as PR #613 recorded for 0.2.1, so it depends on the episodes before it.
+- No 50-seed run on 0.2.1 was repeated at this commit, and the T1 rungs were
+  not run.
+- The Metal shader error after Genesis has been initialized in the same
+  process (#614) still reproduces on 0.3.0. Upstream `main` still pins khal
+  0.4.0, which lacks the fix; a release with it is requested in
+  dimforge/nexus#54.
