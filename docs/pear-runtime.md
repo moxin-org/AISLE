@@ -397,7 +397,7 @@ For a minimal Nano environment (no Franka/Genesis assets are needed):
 ```sh
 uv venv --python 3.13 runs/pear-nano-runtime/.venv
 uv pip install --python runs/pear-nano-runtime/.venv/bin/python \
-  -e . dora-rs==1.2.0 dimforge-nexus3d==0.2.1 'pytest>=8'
+  -e . dora-rs==1.2.0 dimforge-nexus3d==0.3.0 'pytest>=8'
 
 runs/pear-nano-runtime/.venv/bin/python -m aisle.harness.pear prepare \
   --embodiment nano \
