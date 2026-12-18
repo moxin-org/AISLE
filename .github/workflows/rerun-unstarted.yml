@@ -1,0 +1,38 @@
+name: rerun-unstarted
+# Hosted macOS arm64 runners are short: a queued job that no runner picks up is
+# cancelled after 15 minutes with no step started ("The job was not acquired by
+# Runner of type hosted even after multiple attempts"), and the run turns red
+# although nothing was tested. This reruns such a run, up to five attempts in
+# all. A run with any job that started and then failed or was cancelled is left
+# alone: that result is a measurement, and a rerun would hide it.
+on:
+  workflow_run:
+    workflows: [sim-nexus]
+    types: [completed]
+permissions:
+  actions: write
+jobs:
+  rerun:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # one line per job that did not pass: "<conclusion> <steps started>"
+          unfinished=$(gh api --paginate \
+            "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+                  | "\(.conclusion) \(.steps | length)"')
+          echo "$unfinished"
+          if [ -n "$unfinished" ] && ! echo "$unfinished" | grep -qvx "cancelled 0"; then
+            gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          else
+            echo "not rerun: a job started and did not pass, or nothing is unfinished"
+          fi
