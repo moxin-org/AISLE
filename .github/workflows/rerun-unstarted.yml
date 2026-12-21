@@ -2,15 +2,18 @@ name: rerun-unstarted
 # Hosted macOS arm64 runners are short: a queued job that no runner picks up is
 # cancelled after 15 minutes with no step started ("The job was not acquired by
 # Runner of type hosted even after multiple attempts"), and the run turns red
-# although nothing was tested. This reruns such a run, up to five attempts in
-# all. A run with any job that started and then failed or was cancelled is left
-# alone: that result is a measurement, and a rerun would hide it.
+# although nothing was tested. This reruns such a run of the workflows listed
+# below, up to five attempts in all. A run is left alone if any job started and
+# then failed or was cancelled (that result is a measurement, and a rerun would
+# hide it), or if a job was cancelled before starting for any other reason,
+# such as a person cancelling the run.
 on:
   workflow_run:
-    workflows: [sim-nexus]
+    workflows: [sim-nexus, ci]
     types: [completed]
 permissions:
   actions: write
+  checks: read
 jobs:
   rerun:
     if: >-
@@ -25,14 +28,26 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: |
-          # one line per job that did not pass: "<conclusion> <steps started>"
+          # one line per job that did not pass: "<conclusion> <steps started> <job id>"
           unfinished=$(gh api --paginate \
             "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
             --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
-                  | "\(.conclusion) \(.steps | length)"')
+                  | "\(.conclusion) \(.steps | length) \(.id)"')
           echo "$unfinished"
-          if [ -n "$unfinished" ] && ! echo "$unfinished" | grep -qvx "cancelled 0"; then
-            gh run rerun "$RUN_ID" --repo "$REPO" --failed
-          else
-            echo "not rerun: a job started and did not pass, or nothing is unfinished"
+          if [ -z "$unfinished" ]; then
+            echo "not rerun: no job is unfinished"
+            exit 0
           fi
+          while read -r conclusion steps job; do
+            if [ "$conclusion" != cancelled ] || [ "$steps" != 0 ]; then
+              echo "not rerun: job $job started and did not pass"
+              exit 0
+            fi
+            # a job's id is also its check run's id
+            if ! gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' \
+              | grep -q "not acquired by Runner"; then
+              echo "not rerun: job $job was cancelled for another reason"
+              exit 0
+            fi
+          done <<< "$unfinished"
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
