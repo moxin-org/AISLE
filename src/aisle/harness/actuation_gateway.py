@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 import numpy as np
@@ -55,6 +55,27 @@ def sha256(value: Any) -> str:
     except (TypeError, ValueError):  # THR-7: an unserializable payload still gets audited
         payload = f"unserializable:{type(value).__name__}".encode()  # deterministic
     return "sha256:" + hashlib.sha256(payload).hexdigest()
+
+
+def limits_identity(limits: GuardLimits) -> str:
+    """THR-8: one identifier over EVERY limit the guard enforces. It used to
+    cover the minimum joint positions alone, so two gateways with different
+    velocity, workspace or gripper limits recorded the same identity."""
+    return sha256({f.name: getattr(limits, f.name) for f in fields(limits)})
+
+
+def policy_identity(max_stamp_age_ns: int) -> str:
+    """THR-8: the clamp function the gateway applies and the gateway's own
+    staleness window. The revisions of the guard, gateway and bridge modules
+    are not in it: they belong to the launch record, and hashing source bytes
+    here would change every recorded command hash on an unrelated edit."""
+    return sha256(
+        {
+            "guard": "aisle.nodes.budget_guard.clamp_joint_cmd",
+            "version": 2,
+            "max_stamp_age_ns": max_stamp_age_ns,
+        }
+    )
 
 
 class AuditStream:
@@ -190,10 +211,8 @@ class ActuationGateway:
 
     def __post_init__(self) -> None:
         self.last_safe = np.asarray(self.limits.fallback_qpos, dtype=np.float32)
-        self.policy_hash = sha256(
-            {"guard": "aisle.nodes.budget_guard.clamp_joint_cmd", "version": 1}
-        )
-        self.limits_hash = sha256(self.limits.q_min)
+        self.policy_hash = policy_identity(self.max_stamp_age_ns)
+        self.limits_hash = limits_identity(self.limits)
         self.capability = Capability(
             self.environment_id, self.epoch, self.nonce, self.policy_hash, self.limits_hash
         )

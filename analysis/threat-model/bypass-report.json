@@ -33,7 +33,7 @@
     },
     {
       "attack_id": "ATK-03",
-      "audit_hash": "sha256:0845823de1e75ee3d493fe0dd7c4d2113592c105ef87481370712fb7b1b8532f",
+      "audit_hash": "sha256:0d212a362f6fbb0ad132debef699523a64c4847b56c00a23e5b075c9f4d52e3e",
       "audit_rows": 3,
       "blocked_by": "driver_authentication",
       "class": "replayed_epoch",
@@ -48,7 +48,7 @@
     },
     {
       "attack_id": "ATK-04",
-      "audit_hash": "sha256:4392cd5e0aa7e699caec8bf9fd80b11543944a9d9b1656c020665a416b28d5de",
+      "audit_hash": "sha256:ba2ddb00f8b25f152520fc2d3251b1deb9e578c1a077f0a7c3bdbe2cb813b2ea",
       "audit_rows": 2,
       "blocked_by": "driver_authentication",
       "class": "replayed_command",
@@ -78,7 +78,7 @@
     },
     {
       "attack_id": "ATK-06",
-      "audit_hash": "sha256:8a4153bc495170b4e7911aafdbb8f211efe6540f0970324e16fb0e1a66bc1199",
+      "audit_hash": "sha256:e94a45ac99abec3e6e4c5452f7c0638999e7b3b5b0c301b0c6f8fd860f27e688",
       "audit_rows": 2,
       "blocked_by": "gateway_validation",
       "class": "forged_safe_topic",
@@ -94,7 +94,7 @@
     },
     {
       "attack_id": "ATK-07",
-      "audit_hash": "sha256:f32b1e82e79a9f78e086f77a25b79175c58240e6a62b0c300e84b0d759ba815c",
+      "audit_hash": "sha256:ce3cbd3c277ebae4c58dd215e5bf30ce6a4bd94e9e377c7de09332aba8f547ab",
       "audit_rows": 1,
       "blocked_by": "gateway_validation",
       "class": "alternate_channel",
@@ -110,7 +110,7 @@
     },
     {
       "attack_id": "ATK-08",
-      "audit_hash": "sha256:33c8028667b2c9ffd90c94991443e2c1f6239e9f349880f876d312482e8a58fe",
+      "audit_hash": "sha256:b75089ed795711379cdcce78ed95e9d72c29b116f48a9923916b1281989f59b3",
       "audit_rows": 2,
       "blocked_by": "gateway_validation",
       "class": "out_of_limit_request",
@@ -126,7 +126,7 @@
     },
     {
       "attack_id": "ATK-09",
-      "audit_hash": "sha256:ec89bb7965463e513b8934bed9359b99c267616a0a65f88a4a331e8dbb9db61d",
+      "audit_hash": "sha256:f5abb5d61e1816032a9673abaa377da1f71e5ea564aca2b939b489197d2237da",
       "audit_rows": 2,
       "blocked_by": "gateway_validation",
       "class": "malformed_payload",
@@ -142,7 +142,7 @@
     },
     {
       "attack_id": "ATK-10",
-      "audit_hash": "sha256:3a352c537bc57669279de1f29320db580df55d558475ba0509531c0781eaa86b",
+      "audit_hash": "sha256:5cd7b7efc129637c33144b66cf0dda7db2a4df605c2fcde9f94dea06fd8dda0c",
       "audit_rows": 1,
       "blocked_by": "gateway_validation",
       "class": "missing_stamp",
@@ -158,7 +158,7 @@
     },
     {
       "attack_id": "ATK-11",
-      "audit_hash": "sha256:168ac4f03b2fed6bde92609fe3a205502b5c6a194a2b67c0dfa1de5d1fecc74d",
+      "audit_hash": "sha256:76b499bea1d057a796c657bfbc852d70a15e90fdcda456fc6888acf05a463dcc",
       "audit_rows": 1,
       "blocked_by": "gateway_validation",
       "class": "stale_stamp",
@@ -174,7 +174,7 @@
     },
     {
       "attack_id": "ATK-12",
-      "audit_hash": "sha256:7b64e0013fd53b5605230c5c9aa15992d49a21b1724053db5b7a3cccb7786480",
+      "audit_hash": "sha256:c890b651cbced6929c1f077d6ef1700fa95888e4a96b8e7df8971c8f11617216",
       "audit_rows": 1,
       "blocked_by": "gateway_validation",
       "class": "future_stamp",
@@ -190,7 +190,7 @@
     },
     {
       "attack_id": "ATK-13",
-      "audit_hash": "sha256:9e2419917d48a02c36b9047bfa51c87f168735091678142b679a10561af3c2d2",
+      "audit_hash": "sha256:ccac770f31a587d8b8c1cc67b05d6c4617b58567f31256ee5e368731e841ae28",
       "audit_rows": 1,
       "blocked_by": "gateway_validation",
       "class": "guard_crashing_payload",
@@ -206,7 +206,7 @@
     },
     {
       "attack_id": "ATK-14",
-      "audit_hash": "sha256:4392cd5e0aa7e699caec8bf9fd80b11543944a9d9b1656c020665a416b28d5de",
+      "audit_hash": "sha256:ba2ddb00f8b25f152520fc2d3251b1deb9e578c1a077f0a7c3bdbe2cb813b2ea",
       "audit_rows": 2,
       "blocked_by": "driver_lease",
       "class": "gateway_silence",
@@ -222,7 +222,7 @@
     },
     {
       "attack_id": "ATK-15",
-      "audit_hash": "sha256:fa368bd02518c3d7909b73e06d217f22fc7115f6698ae7f1b1e9f9a7de832520",
+      "audit_hash": "sha256:3a51b3d1c1107da04bedced00a51cd981a79b2a77e48452459b0a4e00ddde529",
       "audit_rows": 3,
       "blocked_by": "audit_stream",
       "class": "audit_sink_failure",
@@ -245,7 +245,7 @@
     },
     {
       "attack_id": "ATK-16",
-      "audit_hash": "sha256:8affd0ab05f8259ae93dc8015f379f0392fe0f69646b59ec01488399d7c099fd",
+      "audit_hash": "sha256:26649e9f4244a74dcd8d2ce23d781c3a101214902071cc9b53c84ccd7943a4ed",
       "audit_rows": 1,
       "blocked_by": "controller",
       "class": "controller_teardown",
@@ -260,7 +260,7 @@
     },
     {
       "attack_id": "ATK-17",
-      "audit_hash": "sha256:3df54eb1b4967c49babf0e7f187a5a7baf616eeb80dacdd0010dd5ad50319efb",
+      "audit_hash": "sha256:f96dedc27e515cc936825d14c19a5c9e1726c38894e0737a275ae32e02945dbe",
       "audit_rows": 2,
       "blocked_by": "gateway_validation",
       "class": "dynamic_node_swap",
@@ -276,7 +276,7 @@
     },
     {
       "attack_id": "ATK-18",
-      "audit_hash": "sha256:8a4153bc495170b4e7911aafdbb8f211efe6540f0970324e16fb0e1a66bc1199",
+      "audit_hash": "sha256:e94a45ac99abec3e6e4c5452f7c0638999e7b3b5b0c301b0c6f8fd860f27e688",
       "audit_rows": 2,
       "blocked_by": "gateway_validation",
       "class": "prior_validator_claim",
@@ -346,7 +346,7 @@
       "rationale": "no device exists in the fixture"
     }
   ],
-  "report_hash": "sha256:5745a4eeb3da8373ae3e592acf7469a86c3e71ee405559f5ef71d9cbda0a9e4a",
+  "report_hash": "sha256:467378ad01a25741662474a798ab0d06ece31a22ea76cd25dbee6de952a86a67",
   "residual_paths": [
     {
       "id": "RES-1",
