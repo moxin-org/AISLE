@@ -79,7 +79,7 @@
     "matched_source:src/aisle/harness/provider_source_audit.py": "sha256:e3be1f9d70288b4f596427a39ab4274399e9fdc74e87043e3c1249596fe1872b",
     "matched_source:src/aisle/harness/registry.py": "sha256:214da7bb8db26c80c79262fa79c40a624d8a9981463d38a9c4aa30bc989bc1fb",
     "matched_source:src/aisle/harness/relay_reservation.py": "sha256:c6b319d6933279bb82ded90293626b40be447c23cfdc47a398717f442ef78869",
-    "matched_source:src/aisle/harness/rollout.py": "sha256:0fc707f16cc1092e0a5aea95df6084c98087894fb29a0d8154250ade01366d4e",
+    "matched_source:src/aisle/harness/rollout.py": "sha256:ce6c5d555215b60261bb2d3be413a8dc7827040a2d5c34addc4c86d71a2cd54a",
     "matched_source:src/aisle/harness/rollout_client.py": "sha256:34820c6c3e332f748c9b02eec12ee3e00efd8f9dd23dad31e077d51988c1b933",
     "matched_source:src/aisle/harness/simulator_work.py": "sha256:2ade87416ab8c5d8902e9734af850b7613ee9ee42f9ca672c9482625e15d3d91",
     "matched_source:src/aisle/harness/traces.py": "sha256:c2e6a717a56ce47e296bdc0115b15de9361b72084638b4f3bc66f7e7d032546b",
@@ -150,7 +150,7 @@
     "protocol_template": "sha256:9d636f3dc462a2e051ee0b3ded565aff1c5be86331e5b1b6692988509ccf088e",
     "provider_admission_documentation": "sha256:856851935d15d8cb0c5653548ae9312441263cce9a3300e36d0863f5bdb96cf4",
     "public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json": "sha256:50fb5ddd28bd1cde9c6f04b8006bb283f6486ddc92a6b31b927354d19f361626",
-    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:b95ff3b919cb609f219ef51e4be101b1aa4e0560873f025f63b59e09927907cd",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:09d792f8dcc683721f24c3e2ffcb2e2f93e13ba01ae8e53be87856ada093a525",
     "public_observation_source:docs/decisions/ADR-pilot-public-observations.md": "sha256:0bf46aac693fa9b9e78997d6843cb87112f7716d006a0f4a63e987f3eca5ea5e",
     "public_observation_source:docs/monolithic/public-observations.md": "sha256:1b395b766ef5345169e2047a3a86f80648f5d265f3d4445315f314214c7068b7",
     "public_observation_source:graphs/pilot_t1_l2_monolithic.yaml": "sha256:ebf12538d0b9def23ce4ea70a9feb375c98535f774bbf16d4d839aaa4e99d27c",
@@ -161,14 +161,14 @@
     "public_observation_source:src/aisle/harness/pilot_model_cache.py": "sha256:17a90497a33015388f5426dad4d5c3e29700a8b48ccb47a6e02380c3274339f5",
     "public_observation_source:src/aisle/harness/pilot_policy_surface.py": "sha256:bb08dc54cf6a86907d68bab554baab1d562ec754b2736812e68798b96395cf80",
     "research_prompt": "sha256:baa5aba10906801457bc73286aa5173e42fd8197c35d7ae3c01b3fdd6d5f6b73",
-    "seed_commitment_predecessor": "sha256:49dfffb6c1888cc5c244f8171c4339ecc41adf41031c66fdaa364ad610d0c401",
+    "seed_commitment_predecessor": "sha256:d30dbe6f49a511ec606d63abc5dec391d79b8aa6935c6b2adafbbe13afa8ad91",
     "session_runner": "sha256:cb33ab83f9125ea9708a73f639ca38ad539fbc77e6c5b03e0b49dc2e66abd8f0",
     "session_validators": "sha256:1b1c53d6389881c146726d865a741a681f3d5039c9bf99558a53ee368250971e",
     "simulator_bridge": "sha256:7350ff10ac67f6c1b96bcc051d0bb46d25469575e7b3b2cea4220be8c7b2525a",
     "spec": "sha256:f5096c587cd9687859f2dc80ec807d1bbf959cb4e05c152154e71e47bdc1f593",
     "treatment_integrity": "sha256:b37162c6f295c5686da9b3089eb3bd96b69f68f01f41da0a784c4017658b10a6",
     "treatment_postflight": "sha256:27b591c291491ff1e943a62ec29ecd054b6caa29547b7872844cdc67dc403e9c",
-    "treatment_table": "sha256:840924809cf35e3b47e3633de6783b2bed04792c1131aa65707a802f74fbcd8d"
+    "treatment_table": "sha256:3247d3396af3bbe4122f3402978691e6e847f6e633cf96da4da3f7f55b2bc8b3"
   },
   "campaign_id": "cse-causal-study-v42",
   "commands": [
@@ -542,7 +542,7 @@
   "declaration_sha256": "sha256:70b7f87ba29914cf8354e2a2b88bfdf340b3ab2cb174c2c3748e54938ce7a303",
   "frozen": false,
   "gate_record_hashes": {},
-  "git_head": "892e60c99134598f4b19a4f0a6fbcb0063c36ae5",
+  "git_head": "6512b67b4bf6afe02763b5c21d98b79e33d30f63",
   "issue": 347,
   "pending_gates": [
     "BND-12 task-band freeze (#346)",

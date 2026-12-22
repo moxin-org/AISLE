@@ -370,8 +370,9 @@ CSE v41 and pilot v27 supersede v40 and pilot v26 after the run-identity fix
 that followed the 2026-12-21 repository audit: the rollout client stores a
 verdict only for its outstanding goal, and the runner reconciles the stored
 records with its plan (`src/aisle/harness/rollout_client.py`,
-`src/aisle/harness/rollout.py`). Only identity, predecessor lineage and those
-two source hashes move. Every pending gate is unchanged and the records
+`src/aisle/harness/rollout.py`). Only identity, predecessor lineage, those
+two source hashes and the MON-1 treatment tables (regenerated, since they pin
+the runner's hash) move. Every pending gate is unchanged and the records
 authorize no collection.
 
 BND v24, CSE v42 and pilot v28 supersede v23, v41 and pilot v27 after the

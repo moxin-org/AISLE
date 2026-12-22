@@ -145,7 +145,7 @@
     "protocol_template": "sha256:9d636f3dc462a2e051ee0b3ded565aff1c5be86331e5b1b6692988509ccf088e",
     "provider_admission_documentation": "sha256:856851935d15d8cb0c5653548ae9312441263cce9a3300e36d0863f5bdb96cf4",
     "public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json": "sha256:50fb5ddd28bd1cde9c6f04b8006bb283f6486ddc92a6b31b927354d19f361626",
-    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:b95ff3b919cb609f219ef51e4be101b1aa4e0560873f025f63b59e09927907cd",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:1cb933281da50e3abd3af4c8ae0eb6a8025f23a345c17e013f7fd441af8915ac",
     "public_observation_source:docs/decisions/ADR-pilot-public-observations.md": "sha256:0bf46aac693fa9b9e78997d6843cb87112f7716d006a0f4a63e987f3eca5ea5e",
     "public_observation_source:docs/monolithic/public-observations.md": "sha256:1b395b766ef5345169e2047a3a86f80648f5d265f3d4445315f314214c7068b7",
     "public_observation_source:graphs/pilot_t1_l2_monolithic.yaml": "sha256:ebf12538d0b9def23ce4ea70a9feb375c98535f774bbf16d4d839aaa4e99d27c",
@@ -163,7 +163,7 @@
     "spec": "sha256:f5096c587cd9687859f2dc80ec807d1bbf959cb4e05c152154e71e47bdc1f593",
     "treatment_integrity": "sha256:b37162c6f295c5686da9b3089eb3bd96b69f68f01f41da0a784c4017658b10a6",
     "treatment_postflight": "sha256:27b591c291491ff1e943a62ec29ecd054b6caa29547b7872844cdc67dc403e9c",
-    "treatment_table": "sha256:840924809cf35e3b47e3633de6783b2bed04792c1131aa65707a802f74fbcd8d"
+    "treatment_table": "sha256:c7f11e4bc2d88a63e0e8e56cf3ac67fc94db9afced57a61fecfe2b3dd1d0a0bc"
   },
   "campaign_id": "cse-causal-study-pilot-v27",
   "commands": [
@@ -571,7 +571,7 @@
   "declaration_sha256": "sha256:f747166bd1e1671faa34612cbbd8f77462c53beb2a31599973e1f3de4ff7ec35",
   "frozen": false,
   "gate_record_hashes": {},
-  "git_head": "c5aedaba4ae297e3fe12762f7499768847dac096",
+  "git_head": "e6fe66eb7c0544c1cfe9eb329bb1ce2e0fba0e94",
   "issue": 347,
   "pending_gates": [
     "BND-12 task-band freeze (#346)",

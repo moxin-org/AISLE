@@ -115,6 +115,12 @@ RECORDER_DELIVERY_SUCCESSORS = {
     "cse-causal-study-pilot-v28": "cse-causal-study-pilot-v29",
 }
 
+# The MON-1 treatment tables pin the runner's hash, so they move with it
+TREATMENT_TABLE_KEYS = (
+    "treatment_table",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+)
+
 POST_DORA_1_2_STEPS = (
     PROCESS_CLEANUP_SUCCESSORS,
     NEXUS_0_3_SUCCESSORS,
@@ -1407,6 +1413,7 @@ def test_run_identity_successors_move_only_the_rollout_sources(previous_id, curr
         "matched_source:src/aisle/harness/rollout.py",
         "matched_source:src/aisle/harness/rollout_client.py",
         "seed_commitment_predecessor",
+        *TREATMENT_TABLE_KEYS,
     }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
@@ -1445,6 +1452,7 @@ def test_budget_lifecycle_successors_move_only_the_runner_and_the_cli(previous_i
         else {
             "matched_source:src/aisle/harness/cli.py",
             "matched_source:src/aisle/harness/rollout.py",
+            *TREATMENT_TABLE_KEYS,
         }
     )
     assert moved == sources | {"seed_commitment_predecessor"}
@@ -1481,7 +1489,7 @@ def test_recorder_delivery_successors_move_only_the_runner(previous_id, current_
         for name, value in current["artifact_hashes"].items()
         if previous["artifact_hashes"].get(name) != value
     }
-    sources = {"matched_source:src/aisle/harness/rollout.py"}
+    sources = {"matched_source:src/aisle/harness/rollout.py", *TREATMENT_TABLE_KEYS}
     assert moved == sources | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)

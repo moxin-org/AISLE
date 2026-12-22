@@ -229,7 +229,7 @@
   "gate_record_hashes": {
     "CON-7 frozen set": "sha256:7acb6c645805482fa8824ca25091e93dea79021c034767bd370cf136242cd14e"
   },
-  "git_head": "892e60c99134598f4b19a4f0a6fbcb0063c36ae5",
+  "git_head": "6512b67b4bf6afe02763b5c21d98b79e33d30f63",
   "issue": 346,
   "pending_gates": [
     "BND-1 human-reviewed candidate amendment",
