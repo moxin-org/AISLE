@@ -8,3 +8,23 @@
 /graphs/expert_*        @teleworksai
 /registry/schema/       @teleworksai
 /.github/               @teleworksai
+
+# The rest of the frozen set behind tools/env_hash.py (CON-7): every path in
+# FROZEN_DIRS, FROZEN_GLOBS and FROZEN_FILES, the hash file and the tool.
+# tests/unit/test_codeowners_frozen_coverage.py fails when one has no rule.
+/src/aisle/mobility/                @teleworksai
+/assets/so101/                      @teleworksai
+/assets/g1/                         @teleworksai
+/env/                               @teleworksai
+/graphs/eval_*                      @teleworksai
+/graphs/turn_plans/expert_*         @teleworksai
+/graphs/turn_plans/eval_*           @teleworksai
+/src/aisle/nodes/budget_guard.py    @teleworksai
+/src/aisle/topics.py                @teleworksai
+/src/aisle/turn_node.py             @teleworksai
+/src/aisle/turns.py                 @teleworksai
+/src/aisle/kinematics.py            @teleworksai
+/src/aisle/embodiment.py            @teleworksai
+/harness/budget.toml                @teleworksai
+/tools/env_hash.py                  @teleworksai
+/tools/env_hash.json                @teleworksai
