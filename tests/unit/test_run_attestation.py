@@ -81,7 +81,15 @@ def test_manifest_attests_authored_and_executed_hashes_end_to_end(tmp_path, monk
         with open(results, "w") as f:
             for i, seed in enumerate(seeds):
                 f.write(
-                    json.dumps({"episode": i, "seed": seed, "status": "success", "failure": None})
+                    json.dumps(
+                        {
+                            "episode": i,
+                            "seed": seed,
+                            "goal_id": f"ep-{i:04d}",
+                            "status": "success",
+                            "failure": None,
+                        }
+                    )
                     + "\n"
                 )
 
@@ -217,7 +225,15 @@ def test_settle_records_actual_episode_count(tmp_path, monkeypatch):
         with open(results, "w") as f:
             for i, seed in enumerate(int(s) for s in env["AISLE_SEEDS"].split(",")):
                 f.write(
-                    json.dumps({"episode": i, "seed": seed, "status": "success", "failure": None})
+                    json.dumps(
+                        {
+                            "episode": i,
+                            "seed": seed,
+                            "goal_id": f"ep-{i:04d}",
+                            "status": "success",
+                            "failure": None,
+                        }
+                    )
                     + "\n"
                 )
 

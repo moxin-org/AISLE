@@ -37,7 +37,7 @@ def test_typed_postflight_uses_remaining_run_budget(
 
     def spawn(graph, run_dir, environment, **kwargs):
         Path(environment["AISLE_RESULTS"]).write_text(
-            '{"episode":0,"seed":7,"status":"success","t_end":1.0,"retries":0}\n'
+            '{"episode":0,"seed":7,"goal_id":"ep-0000","status":"success","t_end":1.0,"retries":0}\n'
         )
         return process
 

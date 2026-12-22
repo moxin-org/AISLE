@@ -93,7 +93,14 @@ def test_a_completed_reset_starts_the_episode_on_the_reset_stamp(monkeypatch, tm
     assert goals(stranded) == [], "the client sent a goal without any reply to its reset"
 
     done = run_client(
-        [tick(), _inp("reset_done", pa.array(np.array([1], dtype=np.uint32)), {"sim_time_ns": 7})],
+        [
+            tick(),
+            _inp(
+                "reset_done",
+                pa.array(np.array([1], dtype=np.uint32)),
+                {"sim_time_ns": 7, "request_id": "reset-0000-0"},
+            ),
+        ],
         monkeypatch,
         tmp_path,
     )
@@ -122,7 +129,11 @@ def test_a_refused_reset_ends_the_run_instead_of_advancing(monkeypatch, tmp_path
             _inp(
                 "reset_refused",
                 pa.array(np.array([0], dtype=np.uint32)),
-                {"request_id": "r", "error": "reset mode must be 0 or 1, got 9", "t_reset_ms": 0},
+                {
+                    "request_id": "reset-0000-0",
+                    "error": "reset mode must be 0 or 1, got 9",
+                    "t_reset_ms": 0,
+                },
             ),
             # would be consumed if the client kept running
             _inp("reset_done", pa.array(np.array([1], dtype=np.uint32)), {"sim_time_ns": 9}),
@@ -161,7 +172,10 @@ def test_a_refusal_ends_the_run_without_stranding_the_turn_barrier(monkeypatch, 
             _inp(
                 "reset_refused",
                 pa.array(np.array([0], dtype=np.uint32)),
-                {"request_id": "r", "error": "behavioral runtime unavailable: no model cache"},
+                {
+                    "request_id": "reset-0000-0",
+                    "error": "behavioral runtime unavailable: no model cache",
+                },
             ),
         ],
         monkeypatch,

@@ -365,3 +365,12 @@ optional Nexus engine wheel moved from `dimforge-nexus3d` 0.2.1 to 0.3.0 in the
 remains the default and the only engine behind these campaigns. Only identity,
 predecessor lineage and those bytes move. Every pending gate is unchanged and
 the records authorize no collection.
+
+CSE v41 and pilot v27 supersede v40 and pilot v26 after the run-identity fix
+that followed the 2026-12-21 repository audit: the rollout client stores a
+verdict only for its outstanding goal, and the runner reconciles the stored
+records with its plan (`src/aisle/harness/rollout_client.py`,
+`src/aisle/harness/rollout.py`). Only identity, predecessor lineage, those
+two source hashes and the MON-1 treatment tables (regenerated, since they pin
+the runner's hash) move. Every pending gate is unchanged and the records
+authorize no collection.

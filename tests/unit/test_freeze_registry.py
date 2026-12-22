@@ -95,6 +95,26 @@ NEXUS_0_3_SUCCESSORS = {
 }
 
 
+# The run-identity fix moved the rollout runner and its client
+RUN_IDENTITY_SUCCESSORS = {
+    "cse-causal-study-v40": "cse-causal-study-v41",
+    "cse-causal-study-pilot-v26": "cse-causal-study-pilot-v27",
+}
+
+# successor steps after the Dora 1.2.0 upgrade, oldest first; a new step is appended here
+# The MON-1 treatment tables pin the runner's hash, so they move with it
+TREATMENT_TABLE_KEYS = (
+    "treatment_table",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+)
+
+POST_DORA_1_2_STEPS = (
+    PROCESS_CLEANUP_SUCCESSORS,
+    NEXUS_0_3_SUCCESSORS,
+    RUN_IDENTITY_SUCCESSORS,
+)
+
+
 def _load_registration(campaign_id):
     path = REPO_ROOT / "analysis/freeze" / campaign_id / "freeze-manifest.json"
     return json.loads(path.read_text())
@@ -109,8 +129,14 @@ def _dora_1_2_successor(campaign_id):
 
 def _current_after_dora_1_2(campaign_id):
     """The registration that binds today's bytes for a series the Dora upgrade moved."""
-    registration = _dora_1_2_successor(campaign_id)
-    for successors in (PROCESS_CLEANUP_SUCCESSORS, NEXUS_0_3_SUCCESSORS):
+    return _latest(_dora_1_2_successor(campaign_id)["campaign_id"])
+
+
+def _latest(campaign_id):
+    """The registration that binds today's bytes, reached from `campaign_id` by the later
+    successor steps."""
+    registration = _load_registration(campaign_id)
+    for successors in POST_DORA_1_2_STEPS:
         successor_id = successors.get(registration["campaign_id"])
         if successor_id is None:
             continue
@@ -537,7 +563,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 111
+    assert len(manifests) == 113
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -971,6 +997,8 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         # moved by the process-cleanup fix; bound again by v39 and pilot v25
         "artifact_hashes.matched_source:src/aisle/harness/code_mode_runner.py",
         "artifact_hashes.matched_source:src/aisle/harness/frontend_app_server.py",
+        # moved by the run-identity fix; bound again by v41 and pilot v27
+        "artifact_hashes.matched_source:src/aisle/harness/rollout_client.py",
     }
 
 
@@ -1300,7 +1328,7 @@ def test_process_cleanup_successors_move_only_the_frontend_runners(previous_id, 
         "seed_commitment_predecessor",
     }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    latest = _load_registration(NEXUS_0_3_SUCCESSORS[current_id])
+    latest = _latest(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
@@ -1335,7 +1363,45 @@ def test_nexus_0_3_successors_move_only_the_dependency_pins(previous_id, current
     )
     assert moved == pins | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(RUN_IDENTITY_SUCCESSORS.items()))
+def test_run_identity_successors_move_only_the_rollout_sources(previous_id, current_id):
+    """CSE-15, CON-7, HAR-1: the run-identity fix changes two hash-pinned sources, so each
+    causal-study registration has a successor. It changes identity and lineage only,
+    binds the new source bytes, keeps the seed commitment and every pending gate, and
+    stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {
+        "matched_source:src/aisle/harness/rollout.py",
+        "matched_source:src/aisle/harness/rollout_client.py",
+        "seed_commitment_predecessor",
+        *TREATMENT_TABLE_KEYS,
+    }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
 def test_spec_450_approval_successor_corrects_three_gate_entries_only():

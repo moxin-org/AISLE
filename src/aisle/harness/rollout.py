@@ -159,6 +159,38 @@ def parse_seed_range(spec: str) -> list[int]:
     return [int(s) for s in spec.split(",")]
 
 
+def episode_identity(records: list, seeds: list[int]) -> dict:
+    """Do the stored records match the run plan? (HAR-1, TC-7.)
+
+    The plan is one goal `ep-NNNN` per seed, in order. Each must have exactly
+    one record carrying that episode number and seed; the runner's own
+    synthetic wall-clamp row counts as that record. T4 recovery rows are
+    extra rows of their episode and are left to `t4_chain_completion`. A
+    count of rows cannot show this: a repeated or unplanned row fills the
+    count while a planned goal has no outcome.
+    """
+    expected = {f"ep-{episode:04d}": (episode, seed) for episode, seed in enumerate(seeds)}
+    seen, invalid = set(), []
+    for index, record in enumerate(records):
+        if type(record) is dict and record.get("recovery") is True:
+            continue
+        goal_id = record.get("goal_id") if type(record) is dict else None
+        if (
+            type(goal_id) is not str
+            or goal_id in seen
+            or expected.get(goal_id) != (record.get("episode"), record.get("seed"))
+        ):
+            invalid.append(index)
+        else:
+            seen.add(goal_id)
+    missing = [goal_id for goal_id in expected if goal_id not in seen]
+    return dict(
+        ok=not missing and not invalid,
+        missing_goal_ids=missing,
+        invalid_record_indices=invalid,
+    )
+
+
 def t4_chain_completion(records: list[dict], seeds: list[int]) -> dict:
     """Structural completion for ADR-32 increment two, never a success metric."""
     from aisle.nodes.human_sim import is_corrected
@@ -2035,6 +2067,7 @@ def rollout(
             json.loads(line) for line in results_path.read_text().splitlines() if line.strip()
         ]
     chain_completion = t4_chain_completion(episode_records, seeds) if increment_two else None
+    identity = episode_identity(episode_records, seeds)
     infrastructure_invalid = typed_stage_error is not None or (
         chain_completion is not None and not chain_completion["ok"]
     )
@@ -2140,7 +2173,8 @@ def rollout(
         manifest["typed_artifacts"] = typed_artifacts
     (run_dir / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return {
-        "ok": len(episode_records) >= episodes and not infrastructure_invalid,
+        "ok": len(episode_records) >= episodes and identity["ok"] and not infrastructure_invalid,
+        **({} if identity["ok"] else {"episode_identity": identity}),
         **({"chain_completion": chain_completion} if increment_two else {}),
         **({"campaign_purpose": "expert_parity"} if typed_stage_factory is not None else {}),
         **({"infrastructure_invalid": True} if infrastructure_invalid else {}),

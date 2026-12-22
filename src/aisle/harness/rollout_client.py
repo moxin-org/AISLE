@@ -32,6 +32,28 @@ import sys
 
 import numpy as np
 
+# fields of a stored record that the runner sets; a verdict cannot supply them
+RUNNER_FIELDS = ("episode", "seed", "recovery", "retries", "dialogue_corrections")
+
+
+def verdict_for(event, goal_id: str, seed: int) -> dict | None:
+    """The verdict an `episode_result` event carries for the outstanding goal,
+    else None (TC-7). The body and the metadata must both name that goal, and
+    a seed the body carries must be the episode's. A verdict for another goal,
+    a repeated or late one, or one that cannot be read is not this episode's
+    outcome: storing it would score an episode on evidence that is not its own.
+    """
+    try:
+        result = json.loads(event["value"][0].as_py())
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return None
+    if not isinstance(result, dict):
+        return None
+    named = (result.get("goal_id"), (event.get("metadata") or {}).get("goal_id"))
+    if named != (goal_id, goal_id) or result.get("seed", seed) != seed:
+        return None
+    return result
+
 
 def parse_episode_base(environ) -> int:
     """The ADR-23 run-global numbering offset, validated like every other
@@ -141,6 +163,8 @@ def main() -> None:
     # the count of episodes already recorded; goal_ids/request_ids/records
     # continue the run-global sequence
     phase = "reset_pending"  # -> awaiting_reset -> running -> (next)
+    open_request = None  # the reset request awaiting its reply (TC-6)
+    open_goal = None  # the goal awaiting its verdict (TC-7)
     retries_seen: dict[str, int] = {}  # goal_id -> latest feedback retries (HAR-3)
     corrections_seen: dict[str, int] = {}  # goal_id -> dialogue_corrections (ADR-32)
     recovery_active = False  # T4 inc-2: one recovery goal per episode
@@ -167,19 +191,28 @@ def main() -> None:
             if (event["id"] == "tick" and lockstep) or (event["id"] == "turn" and not lockstep):
                 continue
             if phase == "reset_pending" and episode < len(seeds):
+                open_request = f"reset-{episode_base + episode:04d}-{seeds[episode]}"
                 send(
                     "reset",
                     pa.array(np.array([seeds[episode], reset_mode], dtype=np.uint32)),
-                    {
-                        "request_id": f"reset-{episode_base + episode:04d}-{seeds[episode]}",
-                        "sim_time_ns": last_result_sim_ns,
-                    },
+                    {"request_id": open_request, "sim_time_ns": last_result_sim_ns},
                 )
                 phase = "awaiting_reset"
                 print(
                     f"reset sent: episode {episode_base + episode} seed {seeds[episode]}",
                     file=sys.stderr,
                 )
+        elif (
+            event["id"] in ("reset_refused", "reset_done")
+            and phase == "awaiting_reset"
+            and (event.get("metadata") or {}).get("request_id") != open_request
+        ):
+            # TC-6: only the reply that echoes the outstanding request counts
+            print(
+                f"{event['id']} for request {(event.get('metadata') or {}).get('request_id')!r} "
+                f"ignored: awaiting {open_request!r}",
+                file=sys.stderr,
+            )
         elif event["id"] == "reset_refused" and phase == "awaiting_reset":
             # ADR-34 (issue #195, issue #209): a refused reset ENDS the run.
             #
@@ -239,6 +272,7 @@ def main() -> None:
                 "reset_sim_ns": int(reset_meta.get("sim_time_ns", 0)),
             }
             goal_id = f"ep-{episode_base + episode:04d}"
+            open_goal = goal_id
             send("episode_goal", pa.array([json.dumps(goal)]), {"goal_id": goal_id})
             if tier == "T4":
                 # ADR-32 §2: the human-sim's script context — goal_id and
@@ -276,14 +310,25 @@ def main() -> None:
                 # HAR-3 retries — the record carries both
                 corrections_seen[goal_id] = int(feedback["dialogue_corrections"])
         elif event["id"] == "episode_result" and phase == "running":
-            result = json.loads(event["value"][0].as_py())
+            result = verdict_for(event, open_goal, seeds[episode])
+            if result is None:
+                print(
+                    f"episode_result ignored: not the verdict for {open_goal} "
+                    f"(metadata {event.get('metadata')!r})",
+                    file=sys.stderr,
+                )
+                continue
             try:
                 last_result_sim_ns = int((event.get("metadata") or {}).get("sim_time_ns", 0))
             except (TypeError, ValueError):
                 # a malformed stamp degrades the reset bound, it must not
                 # kill the client mid-campaign (PR #168 review)
                 last_result_sim_ns = 0
-            record = {"episode": episode_base + episode, "seed": seeds[episode], **result}
+            record = {
+                "episode": episode_base + episode,
+                "seed": seeds[episode],
+                **{key: value for key, value in result.items() if key not in RUNNER_FIELDS},
+            }
             if str(record.get("goal_id", "")).endswith("r"):
                 record["recovery"] = True  # excluded from the runner's episode count
             record["retries"] = retries_seen.pop(record.get("goal_id", ""), 0)
@@ -301,6 +346,7 @@ def main() -> None:
 
                 recovery_active = True
                 goal_id = f"ep-{episode_base + episode:04d}r"
+                open_goal = goal_id
                 goal = {
                     "target_med": corrected_med(seeds[episode]),
                     "tier": tier,
