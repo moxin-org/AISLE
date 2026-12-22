@@ -305,18 +305,27 @@ def _frozen_prefixes() -> list[str]:
     return sorted({*FROZEN_DIRS, *FROZEN_FILES, *FROZEN_GLOBS})
 
 
-def _layout_inventory(root: Path) -> list[dict]:
+def _layout_inventory(root: Path, tracked: set[str] | None = None) -> list[dict]:
     """Top-level directories, their role, and which frozen paths each holds.
 
     The design doc's §8.0 tree is superseded: it put the bridge, scenes,
     verifier and reset under `env/` and made "frozen" a directory property.
     Both moved. This map is generated so it cannot go stale the way that one
     did, and it surfaces the fence per directory — the legibility §8.0's
-    `env/` gave and the current layout lost."""
+    `env/` gave and the current layout lost.
+
+    With `tracked` (the paths git tracks) only directories holding a tracked
+    file are listed: local output beside the checkout is not layout. Outside
+    a git tree every visible directory is listed."""
     frozen = _frozen_prefixes()
+    committed = (
+        None if tracked is None else {name.split("/", 1)[0] for name in tracked if "/" in name}
+    )
     rows = []
     for path in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
         name = path.name
+        if committed is not None and name not in committed:
+            continue
         held = [f for f in frozen if f == name or f.startswith(f"{name}/")]
         rows.append(
             {
@@ -364,7 +373,7 @@ def render_inventory(root: Path) -> tuple[str, dict[str, int]]:
         "|---|---|---|",
         *(
             f"| `{row['dir']}` | {row['role']} | {row['frozen']} |"
-            for row in _layout_inventory(root)
+            for row in _layout_inventory(root, tracked)
         ),
         "",
         "## Snapshot counts",
