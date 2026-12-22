@@ -152,11 +152,20 @@ def resolve_budgets(
 
 
 def parse_seed_range(spec: str) -> list[int]:
-    """'0..49' -> [0..49]; '3' -> [3]; '1,4,7' -> [1, 4, 7]."""
-    if ".." in spec:
-        a, b = spec.split("..", 1)
-        return list(range(int(a), int(b) + 1))
-    return [int(s) for s in spec.split(",")]
+    """'0..49' -> [0..49]; '3' -> [3]; '1,4,7' -> [1, 4, 7].
+
+    Raises ValueError naming the argument when the text is not one of those
+    forms. A descending range such as '2..1' is an empty list, which
+    `rollout` refuses."""
+    try:
+        if ".." in spec:
+            a, b = spec.split("..", 1)
+            seeds = list(range(int(a), int(b) + 1))
+        else:
+            seeds = [int(s) for s in spec.split(",")]
+    except ValueError:
+        raise ValueError(f"seeds {spec!r} is not a..b, a single seed or a comma list") from None
+    return seeds
 
 
 def episode_identity(records: list, seeds: list[int]) -> dict:
@@ -611,6 +620,13 @@ def reserve_budget(root: Path, run_id: str, episodes: int) -> dict:
     {"ok": True, "entry": <hash>, "remaining": {...}} or a gate-shaped
     refusal. The reservation charges the episode ceiling immediately; an
     interrupted run therefore never runs off-ledger."""
+    if episodes < 1:
+        # a negative reservation would raise the ceiling it is charged against
+        return {
+            "ok": False,
+            "gate": "budget",
+            "detail": f"a reservation needs at least one episode, got {episodes}",
+        }
     try:
         with _LedgerLock(root):
             remaining = budget_remaining(root)
@@ -644,6 +660,17 @@ def settle_budget(root: Path, run_id: str, episodes: int, wall_s: float) -> str:
             root,
             {"kind": "settle", "run_id": run_id, "episodes": episodes, "wall_s": round(wall_s, 1)},
         )
+
+
+def settled_episode_count(results_path: Path) -> int:
+    """Episodes a run consumed, for settlement: one per stored record, the
+    runner's synthetic wall-clamp rows included (they consumed attempts). A
+    T4 recovery verdict is an extra row of its episode and is not counted,
+    the same rule the progress count uses."""
+    if not results_path.exists():
+        return 0
+    lines = [line for line in results_path.read_text().splitlines() if line.strip()]
+    return sum(1 for line in lines if '"recovery": true' not in line)
 
 
 _COMMIT_OID = re.compile(r"^[0-9a-f]{40}$")
@@ -1521,6 +1548,11 @@ def rollout(
     # AISLE_TRACE_DIR strings would resolve to a nested runs/<id>/runs/<id>/
     # tree the stall watcher never sees (T18 live shakeout)
     root = root.resolve()
+    if episodes < 1 or not seeds:
+        return {
+            "ok": False,
+            "error": f"a run needs at least one of each: {episodes} episodes, {len(seeds)} seeds",
+        }
     if reset_mode not in ("teleport", "behavioral"):
         return {"ok": False, "error": f"unknown reset mode {reset_mode!r}"}
     if verifier not in ("oracle", "both", "realistic"):
@@ -1634,16 +1666,6 @@ def rollout(
                     ],
                 },
             }
-    # ADR-21 round 3: RESERVE atomically before launch (trusted runs only;
-    # the ledger meters the campaign, not development) — concurrent
-    # rollouts contend under the ledger lock and an interrupted run stays
-    # charged at its reservation until settled
-    reservation = None
-    if env_baseline != "local":
-        reservation = reserve_budget(root, run_id, episodes)
-        if not reservation["ok"]:
-            return {"ok": False, "refused": reservation}
-
     seeds = (seeds * ((episodes + len(seeds) - 1) // len(seeds)))[:episodes]
     increment_two = tier == "T4" and any(
         (graph.parent / node.get("path", "")).resolve()
@@ -1815,6 +1837,17 @@ def rollout(
     last_line_t = time.monotonic()
     progress_every = progress_interval_s()
     last_progress_t = time.monotonic()
+    # ADR-21 round 3: RESERVE atomically before launch (trusted runs only;
+    # the ledger meters the campaign, not development) — concurrent
+    # rollouts contend under the ledger lock and an interrupted run stays
+    # charged at its reservation until settled. Reserved here, after every
+    # refusal that needs no launch and directly before the `try` whose
+    # `finally` settles: a refused request used to keep its reservation.
+    reservation = None
+    if env_baseline != "local":
+        reservation = reserve_budget(root, run_id, episodes)
+        if not reservation["ok"]:
+            return {"ok": False, "refused": reservation}
     try:
         proc = spawn_launch(0)
         while time.monotonic() < deadline:
@@ -2048,12 +2081,9 @@ def rollout(
             # trusted campaign run; wall clamps' synthetic records count, they
             # consumed attempts)
             if reservation is not None:
-                actual_episodes = (
-                    sum(1 for line in results_path.read_text().splitlines() if line.strip())
-                    if results_path.exists()
-                    else 0
+                settle_budget(
+                    root, run_id, settled_episode_count(results_path), time.monotonic() - started
                 )
-                settle_budget(root, run_id, actual_episodes, time.monotonic() - started)
         if verifier in ("both", "realistic"):
             # count AFTER teardown, not before: the node can still land the
             # last record during the SIGTERM grace, and reporting the

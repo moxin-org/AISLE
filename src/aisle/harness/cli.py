@@ -888,12 +888,19 @@ def main() -> int:
             + "-"
             + uuid.uuid4().hex[:6]
         )
+        try:
+            seeds = parse_seed_range(args.seeds)
+        except ValueError as refused:
+            # CON-8: a bad range is a JSON refusal, not a traceback
+            return emit_report(
+                {"ok": False, "error": str(refused)}, lambda level, e: f"rollout {level}: {e}"
+            )
         report = rollout(
             root=args.root,
             graph=args.graph,
             tier=args.tier,
             episodes=args.episodes,
-            seeds=parse_seed_range(args.seeds),
+            seeds=seeds,
             reset_mode=args.reset,
             verifier=args.verifier,
             run_id=run_id,

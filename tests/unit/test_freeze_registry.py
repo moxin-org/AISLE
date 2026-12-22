@@ -102,10 +102,18 @@ RUN_IDENTITY_SUCCESSORS = {
 }
 
 # successor steps after the Dora 1.2.0 upgrade, oldest first; a new step is appended here
+# The budget-lifecycle fix moved the rollout runner and the CLI
+BUDGET_LIFECYCLE_SUCCESSORS = {
+    "bnd-task-band-calibration-v23": "bnd-task-band-calibration-v24",
+    "cse-causal-study-v41": "cse-causal-study-v42",
+    "cse-causal-study-pilot-v27": "cse-causal-study-pilot-v28",
+}
+
 POST_DORA_1_2_STEPS = (
     PROCESS_CLEANUP_SUCCESSORS,
     NEXUS_0_3_SUCCESSORS,
     RUN_IDENTITY_SUCCESSORS,
+    BUDGET_LIFECYCLE_SUCCESSORS,
 )
 
 
@@ -557,7 +565,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 113
+    assert len(manifests) == 116
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -635,8 +643,9 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
         assert current["declaration"][key] == previous["declaration"][key]
     assert current["pending_gates"] == previous["pending_gates"]
     assert not current["frozen"]
-    # G1 support changed the shared CLI again; the latest BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v20/freeze-manifest.json").read_text())
+    # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
+    # BND successor binds it
+    latest = json.loads((root / "bnd-task-band-calibration-v24/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1392,6 +1401,46 @@ def test_run_identity_successors_move_only_the_rollout_sources(previous_id, curr
         "matched_source:src/aisle/harness/rollout_client.py",
         "seed_commitment_predecessor",
     }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(BUDGET_LIFECYCLE_SUCCESSORS.items()))
+def test_budget_lifecycle_successors_move_only_the_runner_and_the_cli(previous_id, current_id):
+    """BND-12, CSE-15, CON-7, HAR-5: the budget-lifecycle fix changes two hash-pinned
+    sources, so each registration that binds one has a successor. It changes identity and
+    lineage only, binds the new source bytes, keeps the seed commitment and every pending
+    gate, and stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    sources = (
+        {"perception_cli"}
+        if current_id.startswith("bnd-")
+        else {
+            "matched_source:src/aisle/harness/cli.py",
+            "matched_source:src/aisle/harness/rollout.py",
+        }
+    )
+    assert moved == sources | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
