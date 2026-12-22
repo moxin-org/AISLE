@@ -109,6 +109,12 @@ BUDGET_LIFECYCLE_SUCCESSORS = {
     "cse-causal-study-pilot-v27": "cse-causal-study-pilot-v28",
 }
 
+# The recorder delivery fix (issue #646) moved the rollout runner
+RECORDER_DELIVERY_SUCCESSORS = {
+    "cse-causal-study-v42": "cse-causal-study-v43",
+    "cse-causal-study-pilot-v28": "cse-causal-study-pilot-v29",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -120,6 +126,7 @@ POST_DORA_1_2_STEPS = (
     NEXUS_0_3_SUCCESSORS,
     RUN_IDENTITY_SUCCESSORS,
     BUDGET_LIFECYCLE_SUCCESSORS,
+    RECORDER_DELIVERY_SUCCESSORS,
 )
 
 
@@ -571,7 +578,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 116
+    assert len(manifests) == 118
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -1448,6 +1455,41 @@ def test_budget_lifecycle_successors_move_only_the_runner_and_the_cli(previous_i
             *TREATMENT_TABLE_KEYS,
         }
     )
+    assert moved == sources | {"seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"), sorted(RECORDER_DELIVERY_SUCCESSORS.items())
+)
+def test_recorder_delivery_successors_move_only_the_runner(previous_id, current_id):
+    """CSE-15, CON-7, HAR-4: the recorder delivery fix changes one hash-pinned source,
+    so each causal-study registration has a successor. It changes identity and
+    lineage only, binds the new source bytes, keeps the seed commitment and every pending
+    gate, and stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    sources = {"matched_source:src/aisle/harness/rollout.py", *TREATMENT_TABLE_KEYS}
     assert moved == sources | {"seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)

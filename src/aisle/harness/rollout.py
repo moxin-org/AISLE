@@ -987,6 +987,17 @@ class EngineConflict(RuntimeError):
     `perception` one the other instrumentation failure carries."""
 
 
+def recorder_input(source: str) -> dict:
+    """HAR-4, issue #646: one recorder input. `backpressure` keeps the
+    producer's output on the daemon path, where a full receiver holds the
+    producer's send. On Dora 1.2.0's default direct path a congested link
+    discards a message and reports success, so a trace lost single rows with
+    nothing logged. The cost: every consumer of a recorded output leaves the
+    zero-copy path, and a recorder that frees no room for 60 seconds is no
+    longer waited for (Dora logs and counts those drops)."""
+    return {"source": source, "queue_size": 100, "queue_policy": "backpressure"}
+
+
 def instrumented_graph(
     graph: Path,
     root: Path,
@@ -1098,7 +1109,7 @@ def instrumented_graph(
     # producers of the same topic name (e.g. reset_done from both the
     # bridge and the reset service) stay distinct endpoints
     inputs = {
-        f"{node['id']}__{topic}": {"source": f"{node['id']}/{topic}", "queue_size": 100}
+        f"{node['id']}__{topic}": recorder_input(f"{node['id']}/{topic}")
         for node in doc["nodes"]
         for topic in (node.get("outputs") or [])
         if not (node["id"] in bridge_ids and topic in forbidden)
@@ -1128,10 +1139,9 @@ def instrumented_graph(
         # than leaving the node's own output the one unrecorded endpoint
         recorder = next(n for n in doc["nodes"] if n["id"] == "trace-recorder")
         for topic in realistic["outputs"]:
-            recorder["inputs"][f"{realistic['id']}__{topic}"] = {
-                "source": f"{realistic['id']}/{topic}",
-                "queue_size": 100,
-            }
+            recorder["inputs"][f"{realistic['id']}__{topic}"] = recorder_input(
+                f"{realistic['id']}/{topic}"
+            )
     if verifier == "realistic":
         # A7 mode (Phase-2 DoD): the LOOP advances on the realistic verdict —
         # both episode_result consumers rewire to the sidecar — while the
