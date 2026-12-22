@@ -393,7 +393,7 @@ def test_fleet_report_records_the_engine_it_ran(tmp_path):
     def launch(graph_path):
         for agent in range(2):
             (out_dir / f"results_a{agent}.jsonl").write_text(
-                '{"episode": 0, "seed": 0, "status": "success"}\n'
+                '{"episode": 0, "seed": 0, "goal_id": "ep-0000", "status": "success"}\n'
             )
         return lambda: 0
 
@@ -438,7 +438,13 @@ def _stub_run(tmp_path, monkeypatch, engine="genesis"):
             for index, seed in enumerate(seeds):
                 handle.write(
                     json.dumps(
-                        {"episode": index, "seed": seed, "status": "success", "failure": None}
+                        {
+                            "episode": index,
+                            "seed": seed,
+                            "goal_id": f"ep-{index:04d}",
+                            "status": "success",
+                            "failure": None,
+                        }
                     )
                     + "\n"
                 )
