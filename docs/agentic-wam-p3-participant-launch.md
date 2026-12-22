@@ -247,6 +247,43 @@ with verified traversal and complete traces. Both faults are intermittent. An
 unverified traversal or a stalled simulator costs a chain its evidence, so a
 registration has to say how such chains are counted.
 
+Added 2026-12-21, after the upgrade to the Dora 1.2.0 release. The lost row is
+not a one-off and the upgrade did not remove it.
+
+- `tools/trace_gaps_audit.py` applies the chain runner's `trace_gaps` check to
+  any retained run. Over the traces retained on the development Mac (165
+  trace directories, 29.0 million rows, all recorded before the upgrade) it
+  finds 19 missing rows in 8 directories, 7 distinct runs. Every one is a
+  single row of a simulator-bridge output.
+- Two 50-episode T0 expert rollouts on Dora 1.2.0 lost 4 and 7 rows of about
+  1.98 million each. No node logged a drop.
+- Every lost joint-state or gripper-state row, before and after the upgrade,
+  falls on a tick on which the bridge also publishes camera frames. The bridge
+  sends the frames first and joint state and gripper state directly after.
+- A third rollout with passive subscribers beside the recorder lost one
+  joint-state row at two of the three subscribers and none at the recorder,
+  so the loss is in delivery and not in the recorder.
+- Dora 1.2.0 publishes node-to-node outputs through zenoh with
+  `CongestionControl::Drop` (`apis/rust/node/src/node/mod.rs` at v1.2.0). A
+  message that finds its link still busy after zenoh's `wait_before_drop`
+  (default 1 ms) is discarded, the send reports success and nothing is logged
+  at warning level.
+- A synthetic graph (one producer sending two image-sized and six small
+  outputs per 5 ms tick for 20,000 ticks, three consumers, 160,000 messages
+  per consumer, no simulator) confirms that this setting decides the loss.
+  With the zenoh limits at their minimum the consumers received 76,785,
+  68,085 and 70,359 messages. With the defaults they lost 1, 4 and 0, and
+  under CPU load 366, 433 and 417, mostly isolated single messages and all
+  without a drop message. With the limits raised (`wait_before_drop` 100 ms,
+  16 real-time batches, through `DORA_ZENOH_CONFIG_OVERLAY`) under the same
+  load every message arrived.
+
+Not established: that the raised limits remove the loss in a real rollout (one
+50-episode run with them lost nothing, which one run cannot show), and what
+lost the rows before the upgrade, when delivery went through the daemon.
+Nothing in the harness has been changed; the recorder still uses default
+inputs.
+
 Following the owner's decision of 2026-12-04, a chain that runs out its
 active limit while the controller owes the worker no answer is now a
 `participant_failure` instead of an
