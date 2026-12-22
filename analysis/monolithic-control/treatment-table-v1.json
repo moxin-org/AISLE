@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:4e38af79ce6780fdd5f4a5942c1151134f2cd2a9d99b0850ab244243db8c49ac",
+  "immutable_id": "sha256:50d51aa3eef470c74b6fe3ba8e72af5fe0ea18f33199e8900bb0f6a5d8ccb53a",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -116,7 +116,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/harness/monolith.py#sha256:a19225bef036fd797208c8c1f35cf08165aab8e0dc3ab36282172b737206bbf3",
       "surface": "episode budget, seeds, reset semantics, evaluator",
-      "typed": "src/aisle/harness/rollout.py#sha256:9bc2b4440a88464829192bef40aad95987cb50876b9bda4e1c661abed0ff04d0"
+      "typed": "src/aisle/harness/rollout.py#sha256:7accb3ea608b428608174c5c0aab04351f271e7b67a3d83cb25378552e416061"
     },
     {
       "analysis": "infrastructure-invalid records excluded in both arms; confinement status in the MON-8 tuple",

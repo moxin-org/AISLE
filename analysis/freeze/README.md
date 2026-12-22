@@ -374,3 +374,11 @@ records with its plan (`src/aisle/harness/rollout_client.py`,
 two source hashes and the MON-1 treatment tables (regenerated, since they pin
 the runner's hash) move. Every pending gate is unchanged and the records
 authorize no collection.
+
+BND v24, CSE v42 and pilot v28 supersede v23, v41 and pilot v27 after the
+budget-lifecycle fix that followed the 2026-12-21 repository audit: the runner
+reserves the campaign budget only after every refusal that needs no launch
+(`src/aisle/harness/rollout.py`), and the CLI reports an unreadable seed range
+as JSON (`src/aisle/harness/cli.py`; BND binds the CLI only). Only identity,
+predecessor lineage and those source hashes move. Every pending gate is
+unchanged and the records authorize no collection.
