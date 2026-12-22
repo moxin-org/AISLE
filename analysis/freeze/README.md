@@ -381,3 +381,10 @@ reserves the campaign budget only after every refusal that needs no launch
 as JSON (`src/aisle/harness/cli.py`; BND binds the CLI only). Only identity,
 predecessor lineage and those source hashes move. Every pending gate is
 unchanged and the records authorize no collection.
+
+CSE v43 and pilot v29 supersede v42 and pilot v28 after the recorder delivery
+fix for issue #646: the trace recorder's inputs use Dora's `backpressure`
+queue policy (`src/aisle/harness/rollout.py`), so a full recorder holds its
+producer instead of a row being discarded without a record. Only identity,
+predecessor lineage and that source hash move. Every pending gate is unchanged
+and the records authorize no collection.
