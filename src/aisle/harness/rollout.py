@@ -17,6 +17,7 @@ import json
 import os
 import platform as platform_module
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -660,6 +661,15 @@ def settle_budget(root: Path, run_id: str, episodes: int, wall_s: float) -> str:
             root,
             {"kind": "settle", "run_id": run_id, "episodes": episodes, "wall_s": round(wall_s, 1)},
         )
+
+
+def wall_clamp_due(lines: int, episodes: int, quiet_s: float, grace_s: float) -> bool:
+    """ADR-23: the per-episode wall clamp applies to an episode that is still
+    owed. Once every episode has its record the runner is only waiting for
+    the dataflow to exit; with a per-episode budget under that 90 s wait the
+    clamp used to fire there and append a synthetic failure for an episode
+    nobody planned."""
+    return lines < episodes and quiet_s > grace_s
 
 
 def settled_episode_count(results_path: Path) -> int:
@@ -1847,6 +1857,9 @@ def rollout(
     if env_baseline != "local":
         reservation = reserve_budget(root, run_id, episodes)
         if not reservation["ok"]:
+            # nothing launched: take back the directory this call created, so
+            # the run id can be used again once the budget or the lock allows
+            shutil.rmtree(run_dir, ignore_errors=True)
             return {"ok": False, "refused": reservation}
     try:
         proc = spawn_launch(0)
@@ -1941,7 +1954,7 @@ def rollout(
             # first of a launch); past that it is killed, recorded as a
             # synthetic wall_clamp failure, and the run RELAUNCHES with the
             # remaining seeds so they still get scored.
-            if time.monotonic() - last_line_t > grace:
+            if wall_clamp_due(lines, episodes, time.monotonic() - last_line_t, grace):
                 if increment_two:
                     # Preserve a partial chain as incomplete. A synthetic
                     # initial-goal failure would duplicate its actual verdict,

@@ -135,3 +135,30 @@ def test_the_cli_reports_a_bad_seed_range_as_json(tmp_path, monkeypatch, capsys,
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False and "seeds" in report["error"]
     assert not (tmp_path / "runs").exists()
+
+
+def test_a_budget_refusal_at_reservation_leaves_the_run_id_reusable(tmp_path):
+    """HAR-5: the gate passed and the reservation was then refused (another
+    run took the last episodes, or the ledger lock timed out). Nothing
+    launched, so nothing of the run stays on disk."""
+    graph = campaign(tmp_path)
+    refusal = {"ok": False, "gate": "budget", "detail": "campaign ledger locked"}
+    response = request(
+        tmp_path,
+        graph,
+        instrumented_graph=lambda *a, **k: graph,
+        reserve_budget=lambda *a, **k: refusal,
+    )
+    assert response == {"ok": False, "refused": refusal}
+    assert not (tmp_path / "runs" / "run").exists()
+
+
+@pytest.mark.parametrize(
+    ("lines", "quiet_s", "due"),
+    [(1, 31.0, True), (1, 29.0, False), (3, 31.0, False), (4, 500.0, False)],
+)
+def test_the_wall_clamp_never_fires_once_every_episode_is_recorded(lines, quiet_s, due):
+    """ADR-23, HAR-5: a finished run waiting for its dataflow to exit is not a
+    wedged episode; clamping it wrote an extra synthetic row that was also
+    settled as an episode."""
+    assert ro.wall_clamp_due(lines, 3, quiet_s, 30.0) is due
