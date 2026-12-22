@@ -399,23 +399,44 @@ def _episodes(results: list[dict]) -> dict:
     }
 
 
+def _spent(event: dict, index: int) -> tuple[str, dict] | None:
+    """(key, usage) for one stream event that reports token use, else None.
+
+    Claude stream-json nests it in `message.usage`, and one message can
+    arrive as several events carrying the same usage, so the key is the
+    message id. Codex `--json` reports it once per turn, on `turn.completed`,
+    at the top level of the event."""
+    message = event.get("message")
+    if isinstance(message, dict) and isinstance(message.get("usage"), dict):
+        return str(message.get("id") or f"event-{index}"), message["usage"]
+    if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+        return f"turn-{index}", event["usage"]
+    return None
+
+
 def _cost(usage: list[dict] | None, problems: list[str]) -> dict:
     empty = {"recorded": False, "output_tokens": None, "input_tokens": None}
     if usage is None:
         return empty
-    seen: dict = {}
-    for index, event in enumerate(usage):
-        message = event.get("message")
-        spent = message.get("usage") if isinstance(message, dict) else None
-        if isinstance(spent, dict):
-            # one message can arrive as several events carrying the same usage
-            seen[message.get("id") or f"event-{index}"] = spent
+    seen = dict(filter(None, (_spent(event, index) for index, event in enumerate(usage))))
     if not seen:
         problems.append("the agent stream holds no usage event: token cost is not recorded")
         return empty
-    output = sum(s.get("output_tokens") or 0 for s in seen.values())
+    damaged = False
+
+    def count(spent: dict, key: str) -> int:
+        nonlocal damaged
+        value = spent.get(key) or 0
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            damaged = True
+            return 0
+        return value
+
+    output = sum(count(s, "output_tokens") for s in seen.values())
     has_input = any(key in s for s in seen.values() for key in USAGE_INPUT_KEYS)
-    tokens_in = sum(s.get(key) or 0 for s in seen.values() for key in USAGE_INPUT_KEYS)
+    tokens_in = sum(count(s, key) for s in seen.values() for key in USAGE_INPUT_KEYS)
+    if damaged:
+        problems.append("the agent stream holds a token count that is not a whole number")
     return {
         "recorded": True,
         "output_tokens": output,

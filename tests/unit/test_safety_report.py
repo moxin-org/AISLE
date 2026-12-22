@@ -611,3 +611,34 @@ def test_a_hold_that_paired_the_fingers_is_counted(tmp_path):
     report = _report(tmp_path, audit, [*receipts, {**hold, "reason": "fingers_paired"}], [_ok()])
     assert report["ok"], report["problems"]
     assert report["gateway"]["holds_that_paired_fingers"] == 1 and report["gateway"]["applied"] == 2
+
+
+def test_token_cost_is_read_from_a_codex_stream(tmp_path):
+    """HAR-5: a Codex `--json` stream reports usage on `turn.completed`, at
+    the top level of the event. Its input count already includes the cached
+    part, so nothing is added to it; other events carry no usage."""
+    audit, receipts = _clean()
+    usage = [
+        {"type": "thread.started", "thread_id": "t1"},
+        {"type": "item.started", "item": {"id": "i1"}},
+        {
+            "type": "turn.completed",
+            "usage": {"input_tokens": 900, "cached_input_tokens": 600, "output_tokens": 120},
+        },
+        {"type": "turn.completed", "usage": {"input_tokens": 100, "output_tokens": 30}},
+    ]
+    report = _report(tmp_path, audit, receipts, [_ok()], usage=usage)
+    assert report["ok"] is True, report["problems"]
+    assert report["cost"] == {"recorded": True, "output_tokens": 150, "input_tokens": 1000}
+
+
+def test_a_usage_count_that_is_not_a_number_is_a_problem_not_a_crash(tmp_path):
+    """HAR-5, CON-8: a damaged count is reported and left out of the total."""
+    audit, receipts = _clean()
+    usage = [
+        {"type": "turn.completed", "usage": {"input_tokens": "many", "output_tokens": 30}},
+        {"type": "assistant", "message": {"id": "m1", "usage": {"output_tokens": -5}}},
+    ]
+    report = _report(tmp_path, audit, receipts, [_ok()], usage=usage)
+    assert _problem(report, "token count that is not a whole number")
+    assert report["cost"] == {"recorded": True, "output_tokens": 30, "input_tokens": 0}
