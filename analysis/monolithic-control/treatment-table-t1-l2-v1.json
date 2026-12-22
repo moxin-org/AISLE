@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:40dc94f7799f4e7ec9634cd241daf911a7270c710891c4aec17e2b60bbfbb62f",
+  "immutable_id": "sha256:b3fedc326b481a778db93154dbba341a01336b5043527cfe5bcadba4741db55a",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -80,7 +80,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/nodes/monolith_broker.py#sha256:872741da1be8cfa0c89a4ee77ee4fb8a457f130a48228d39ebb8e09a84ee3d46",
       "surface": "trusted controller (bridge, reset, verifier, rollout client, turn barrier)",
-      "typed": "src/aisle/nodes/dora_genesis.py#sha256:bed470349b679d59f8329caefabe4356cf14b54f45be23b9326f8a302f463b58"
+      "typed": "src/aisle/nodes/dora_genesis.py#sha256:7ffd686f25e3861007b28f9bab65f6a72a5d1cc0bfd9e9b483e2d765a24a945b"
     },
     {
       "analysis": "excluded from task authority (MON-4); no analysis treatment",
@@ -116,7 +116,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/harness/monolith.py#sha256:a19225bef036fd797208c8c1f35cf08165aab8e0dc3ab36282172b737206bbf3",
       "surface": "episode budget, seeds, reset semantics, evaluator",
-      "typed": "src/aisle/harness/rollout.py#sha256:253fc95eaf38f1e7783bc80dcbac027b4a7d3dc470d5418b5555c54f0346d453"
+      "typed": "src/aisle/harness/rollout.py#sha256:9bc2b4440a88464829192bef40aad95987cb50876b9bda4e1c661abed0ff04d0"
     },
     {
       "analysis": "infrastructure-invalid records excluded in both arms; confinement status in the MON-8 tuple",

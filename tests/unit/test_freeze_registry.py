@@ -102,6 +102,12 @@ RUN_IDENTITY_SUCCESSORS = {
 }
 
 # successor steps after the Dora 1.2.0 upgrade, oldest first; a new step is appended here
+# The MON-1 treatment tables pin the runner's hash, so they move with it
+TREATMENT_TABLE_KEYS = (
+    "treatment_table",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+)
+
 POST_DORA_1_2_STEPS = (
     PROCESS_CLEANUP_SUCCESSORS,
     NEXUS_0_3_SUCCESSORS,
@@ -1391,6 +1397,7 @@ def test_run_identity_successors_move_only_the_rollout_sources(previous_id, curr
         "matched_source:src/aisle/harness/rollout.py",
         "matched_source:src/aisle/harness/rollout_client.py",
         "seed_commitment_predecessor",
+        *TREATMENT_TABLE_KEYS,
     }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
