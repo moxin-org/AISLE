@@ -148,3 +148,31 @@ def summary(audit: list[dict], receipts: list[dict], results: list[dict]) -> dic
         "resets": resets,
         "episodes_with_commands": len(spans),
     }
+
+
+def planned_seeds(manifest: object) -> list[int] | None:
+    """The seed of every planned episode, from the runner's manifest.json, or
+    None when the manifest does not hold such a list."""
+    seeds = manifest.get("seeds") if isinstance(manifest, dict) else None
+    if not isinstance(seeds, list) or not seeds:
+        return None
+    if any(isinstance(seed, bool) or not isinstance(seed, int) for seed in seeds):
+        return None
+    return seeds
+
+
+def plan_problems(seeds: list[int], results: list[dict]) -> list[str]:
+    """What the three records cannot show by themselves: an episode missing
+    from all of them. The plan is the list of seeds the runner wrote."""
+    outcomes = [row for row in results if not row.get("recovery")]
+    problems = []
+    if len(outcomes) != len(seeds):
+        problems.append(
+            f"manifest.json plans {len(seeds)} episode(s), the outcomes hold {len(outcomes)}"
+        )
+    for index, row in enumerate(outcomes):
+        episode = row.get("episode")
+        known = isinstance(episode, int) and not isinstance(episode, bool)
+        if not (known and 0 <= episode < len(seeds) and row.get("seed") == seeds[episode]):
+            problems.append(f"outcome {index} is not an episode and seed that manifest.json plans")
+    return problems

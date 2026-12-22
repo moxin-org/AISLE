@@ -60,6 +60,7 @@ RECEIPTS_NAME = "actuation-receipts.jsonl"
 # graph tests writes results.jsonl. Both are read, the first one preferred.
 RESULTS_NAME = "episodes.jsonl"
 LEGACY_RESULTS_NAME = "results.jsonl"
+MANIFEST_NAME = "manifest.json"
 GUARD_LOG_GLOB = "out/*/log_budget-guard.jsonl"
 ROUNDING = 1e-6
 RESET_WINDOW_NS = 500_000_000
@@ -81,6 +82,7 @@ class Session:
     usage: list[dict] | None  # None: no agent stream was supplied
     problems: list[str] = field(default_factory=list)
     results_name: str | None = None  # the outcome file that was read
+    plan: list[int] | None = None  # the planned seeds, from the runner's manifest
 
 
 def _lines(path: Path, problems: list[str]) -> list[str] | None:
@@ -156,6 +158,22 @@ def _results(run_dir: Path, problems: list[str]) -> tuple[list[dict] | None, str
     return rows, found[0]
 
 
+def _plan(run_dir: Path, problems: list[str]) -> list[int] | None:
+    """The planned seeds from the runner's manifest.json, when there is one.
+    A graph test writes none; a manifest that names no plan is a problem."""
+    path = run_dir / MANIFEST_NAME
+    if not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text())
+    except (OSError, ValueError):
+        manifest = None
+    seeds = report_completeness.planned_seeds(manifest)
+    if seeds is None:
+        problems.append(f"{MANIFEST_NAME} does not name the seed of each planned episode")
+    return seeds
+
+
 def read_session(run_dir: Path, usage: Path | None = None) -> Session:
     run_dir = Path(run_dir)
     problems: list[str] = []
@@ -170,6 +188,7 @@ def read_session(run_dir: Path, usage: Path | None = None) -> Session:
         usage=_rows(Path(usage), problems) if usage is not None else None,
         problems=problems,
         results_name=results_name,
+        plan=_plan(run_dir, problems),
     )
 
 
@@ -410,8 +429,6 @@ def build_report(session: Session, evidence_kind: str) -> dict:
         "no operating-system confinement: a process outside the dataflow is not covered (#353)",
         "a command that went around the gateway leaves no receipt and is not detected here",
         "the guard and the gateway share clamp logic; an error in it is not detected here",
-        "completeness is judged from these records alone: whole episodes missing from all "
-        "of them at once are not detected",
         "guard violations are per joint and limit, gateway counts per command: do not add them",
         "after a reset the bridge drops commands the guard has counted: the first applied "
         "step can exceed one rate allowance (steps_over_allowance)",
@@ -438,7 +455,15 @@ def build_report(session: Session, evidence_kind: str) -> dict:
         completeness = {
             "episodes_file": session.results_name,
             **report_completeness.summary(*records),
+            "planned_episodes": len(session.plan) if session.plan else None,
         }
+    if session.plan and session.results is not None:
+        problems += report_completeness.plan_problems(session.plan, session.results)
+    elif not session.plan:
+        limits.append(
+            f"no {MANIFEST_NAME} names the planned episodes: completeness is judged from the "
+            "records alone, and whole episodes missing from all of them are not detected"
+        )
     cost = _cost(session.usage, problems)
     guard_counts = None if session.guard is None else dict(sorted(Counter(session.guard).items()))
     interventions = None

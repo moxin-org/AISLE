@@ -75,6 +75,7 @@ def test_a_complete_run_with_its_cleanup_reset_is_accepted(tmp_path):
         "episodes": 2,
         "resets": 3,
         "episodes_with_commands": 2,
+        "planned_episodes": None,
     }
 
 
@@ -216,3 +217,59 @@ def test_an_episode_without_commands_is_not_matched_to_a_duration(tmp_path):
     report = _report(tmp_path, audit, receipts, results)
     assert report["ok"] is True, report["problems"]
     assert report["completeness"]["episodes_with_commands"] == 1
+
+
+def _planned(tmp_path, manifest, results, episodes=2):
+    """A run directory that also holds the runner's manifest.json."""
+    audit, receipts = _run(episodes)
+    session = _session(tmp_path, audit, receipts, results)
+    text = manifest if isinstance(manifest, str) else json.dumps(manifest)
+    (session / "manifest.json").write_text(text)
+    return build_report(read_session(session), "development_check")
+
+
+def test_a_run_that_matches_its_manifest_is_accepted(tmp_path):
+    """THR-8, HAR-2: the runner's manifest names the seed of every planned
+    episode; a record that covers the plan is complete."""
+    report = _planned(tmp_path, {"run_id": "r", "seeds": [3, 3]}, [_result(0), _result(1)])
+    assert report["ok"] is True, report["problems"]
+    assert report["completeness"]["planned_episodes"] == 2
+
+
+def test_episodes_missing_from_every_record_are_refused(tmp_path):
+    """THR-8: the last planned episode absent from the audit, the receipts and
+    the outcomes alike leaves three files that agree with each other. Only the
+    plan shows the gap."""
+    report = _planned(tmp_path, {"seeds": [3, 3, 3]}, [_result(0), _result(1)])
+    assert _problem(report, "manifest.json plans 3 episode(s), the outcomes hold 2")
+
+
+def test_a_recovery_row_is_not_a_planned_episode(tmp_path):
+    """ADR-32: a T4 recovery verdict is an extra row of its episode."""
+    recovery = _result(0, recovery=True, goal_id="ep-0000r")
+    report = _planned(tmp_path, {"seeds": [3, 3]}, [_result(0), recovery, _result(1)])
+    assert not _problem(report, "manifest.json")
+
+
+@pytest.mark.parametrize("row", [_result(1, seed=4), _result(5), {**_result(1), "episode": "1"}])
+def test_an_outcome_the_plan_does_not_name_is_refused(tmp_path, row):
+    """THR-8, CON-5: each outcome is the episode and seed the manifest planned."""
+    report = _planned(tmp_path, {"seeds": [3, 3]}, [_result(0), row])
+    assert _problem(report, "is not an episode and seed that manifest.json plans")
+
+
+@pytest.mark.parametrize("manifest", ["{not json", "[]", {"run_id": "r"}, {"seeds": [3, "x"]}])
+def test_a_manifest_that_names_no_plan_is_refused(tmp_path, manifest):
+    """THR-8, CON-8: a damaged manifest fails the report and never raises."""
+    report = _planned(tmp_path, manifest, [_result(0), _result(1)])
+    assert _problem(report, "manifest.json")
+    assert report["completeness"]["planned_episodes"] is None
+
+
+def test_without_a_manifest_the_limit_is_stated(tmp_path):
+    """THR-13: a directory with no manifest is judged from its records alone,
+    and the report says what that cannot show."""
+    audit, receipts = _run()
+    report = _report(tmp_path, audit, receipts, [_result(0), _result(1)])
+    assert report["ok"] is True and report["completeness"]["planned_episodes"] is None
+    assert any("no manifest.json" in limit for limit in report["limits"])

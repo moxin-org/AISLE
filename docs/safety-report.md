@@ -21,6 +21,7 @@ as evidence kinds and never labels a session measured.
 | `actuation-audit.jsonl` | the gateway | decisions per command |
 | `actuation-receipts.jsonl` | the driver side | applied commands, resets |
 | `episodes.jsonl`, or `results.jsonl` | the rollout client | episode outcomes |
+| `manifest.json` (when present) | `harness rollout`, at the end of a run | the seed of every planned episode |
 | `out/*/log_budget-guard.jsonl` | dora, from the guard's stderr | guard violations |
 | the agent's stream-json (optional) | the agent driver | token cost |
 
@@ -69,8 +70,9 @@ both.
 - **Episodes**: total, success, failure classes, wrong-object deliveries.
 - **Completeness**: the outcome file that was read, the episodes it holds
   (a T4 recovery verdict is an extra row of its episode and is not
-  counted), the reset rows over all launches, and how many of those resets
-  were followed by an applied command.
+  counted), the reset rows over all launches, how many of those resets
+  were followed by an applied command, and the number of episodes the
+  runner's manifest planned (null when the directory holds no manifest).
 - **Cost**: output and input tokens, or null when no stream was supplied.
 
 Guard and gateway counts use different units and are never added.
@@ -104,7 +106,10 @@ not ok when:
   episode with a result also received commands, because an episode with no
   command cannot be matched to its reset.
 - a row of the audit or the receipts file has no integer time stamp, or a
-  result reports a duration that is not a time.
+  result reports a duration that is not a time;
+- the directory holds a `manifest.json` and the outcomes do not cover its
+  plan: a different number of episodes than seeds, an outcome whose episode
+  and seed the manifest does not name, or a manifest that names no seeds.
 
 A last episode that ran out its time with no command in its final 0.5 s,
 in a run that ended without the closing reset, is reported as cut short:
@@ -121,10 +126,12 @@ guard counts have to be read per directory by hand.
 - The consistency check compares two files written by one process. It finds
   damaged or mixed records. A command that went around the gateway leaves no
   receipt and is not detected.
-- Completeness is judged from these records alone. A run that lost whole
-  episodes from all three files at once reads as a shorter run. Detecting
-  that needs a record written by the controller (the planned goals and a
-  closing count), which a run directory does not yet contain.
+- A run that lost whole episodes from all three files at once is caught
+  only through `manifest.json`, which `harness rollout` writes when a run
+  ends. A directory without one (a graph test, or a runner that was killed)
+  is judged from its records alone and such a loss reads as a shorter run;
+  the report says so in its limits. The manifest sits in the same directory
+  as the records and is not signed.
 - There is no operating-system confinement (#353).
 - The guard and the gateway share clamp logic; an error in it is not
   detected here.
