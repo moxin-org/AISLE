@@ -426,3 +426,42 @@ def test_layout_is_derived_from_env_hash_not_restated():
     rendered = " ".join(row["frozen"] for row in _layout_inventory(REPO_ROOT))
     for path in (*FROZEN_DIRS, *FROZEN_FILES, *FROZEN_GLOBS):
         assert f"`{path}`" in rendered, f"{path} is attested but missing from the layout map"
+
+
+def test_layout_lists_only_directories_that_hold_a_tracked_file(tmp_path):
+    """CON-9: local output beside the checkout (an untracked `output/` or
+    `reports/`) is not part of the documented layout, so the inventory check
+    gives the same answer on a working checkout as on a clean one."""
+    from docs_inventory import _layout_inventory
+
+    for name in ("src", "output", "reports"):
+        (tmp_path / name).mkdir()
+    rows = _layout_inventory(tmp_path, {"src/aisle/__init__.py", "README.md"})
+    assert [row["dir"] for row in rows] == ["src/"]
+
+
+def test_layout_outside_a_git_tree_lists_every_visible_directory(tmp_path):
+    """CON-9: a source archive has no index to ask, so every visible
+    directory is listed, as before."""
+    from docs_inventory import _layout_inventory
+
+    for name in ("src", "docs", ".cache"):
+        (tmp_path / name).mkdir()
+    assert [row["dir"] for row in _layout_inventory(tmp_path, None)] == ["docs/", "src/"]
+
+
+def test_the_inventory_check_ignores_an_untracked_top_level_directory():
+    """CON-9: the committed inventory stays current when local work adds a
+    directory git does not track."""
+    from docs_inventory import _tracked_paths, render_inventory
+
+    stray = REPO_ROOT / "untracked-local-output-for-test"
+    before, _ = render_inventory(REPO_ROOT)
+    if _tracked_paths(REPO_ROOT) is None:
+        pytest.skip("not a git tree: every directory is listed")
+    stray.mkdir()
+    try:
+        after, _ = render_inventory(REPO_ROOT)
+    finally:
+        stray.rmdir()
+    assert after == before
