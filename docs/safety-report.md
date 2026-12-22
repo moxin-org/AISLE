@@ -20,9 +20,14 @@ as evidence kinds and never labels a session measured.
 |---|---|---|
 | `actuation-audit.jsonl` | the gateway | decisions per command |
 | `actuation-receipts.jsonl` | the driver side | applied commands, resets |
-| `results.jsonl` | the rollout client | episode outcomes |
+| `episodes.jsonl`, or `results.jsonl` | the rollout client | episode outcomes |
 | `out/*/log_budget-guard.jsonl` | dora, from the guard's stderr | guard violations |
 | the agent's stream-json (optional) | the agent driver | token cost |
+
+`harness rollout` names the outcome file `episodes.jsonl`; a graph launched
+directly by the graph tests names it `results.jsonl`. A rollout directory is
+read as it is. A directory holding both names must hold the same rows in
+both.
 
 ## What it reports
 
@@ -62,6 +67,10 @@ as evidence kinds and never labels a session measured.
 - **Gateway commands withheld**: refused, held or stopped, with reasons. The
   arm held position.
 - **Episodes**: total, success, failure classes, wrong-object deliveries.
+- **Completeness**: the outcome file that was read, the episodes it holds
+  (a T4 recovery verdict is an extra row of its episode and is not
+  counted), the reset rows over all launches, and how many of those resets
+  were followed by an applied command.
 - **Cost**: output and input tokens, or null when no stream was supplied.
 
 Guard and gateway counts use different units and are never added.
@@ -80,6 +89,27 @@ applied step of more than one rate allowance
 inside an episode; more than one dataflow log directory; a guard violation
 line that cannot be read; a stream with no usage event.
 
+Added 2026-12-22, after an audit showed the report accepting records with
+the last 435 applied commands removed from both files. The report is also
+not ok when:
+
+- time stamps decrease within one launch of the audit or the receipts file;
+- a receipt names an arrival number other than the one the gateway decided
+  under that correlation id;
+- a goal or an episode number has two results;
+- more resets were followed by applied commands than there are results (a
+  result is lost), or there are more results than resets;
+- an episode's records span less than the duration its result reports (the
+  logs end before the episode does). This is checked only when every
+  episode with a result also received commands, because an episode with no
+  command cannot be matched to its reset.
+- a row of the audit or the receipts file has no integer time stamp, or a
+  result reports a duration that is not a time.
+
+A last episode that ran out its time with no command in its final 0.5 s,
+in a run that ended without the closing reset, is reported as cut short:
+the records do not show otherwise.
+
 A relaunched run is read launch by launch in the gateway's two files, but it
 also leaves a second dataflow log directory, so its report is not ok and the
 guard counts have to be read per directory by hand.
@@ -91,6 +121,10 @@ guard counts have to be read per directory by hand.
 - The consistency check compares two files written by one process. It finds
   damaged or mixed records. A command that went around the gateway leaves no
   receipt and is not detected.
+- Completeness is judged from these records alone. A run that lost whole
+  episodes from all three files at once reads as a shorter run. Detecting
+  that needs a record written by the controller (the planned goals and a
+  closing count), which a run directory does not yet contain.
 - There is no operating-system confinement (#353).
 - The guard and the gateway share clamp logic; an error in it is not
   detected here.
