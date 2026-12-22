@@ -57,7 +57,7 @@ def test_the_policy_identifier_covers_the_staleness_window():
 
 
 def test_the_capability_carries_the_complete_identifiers():
-    """THR-4: the driver side verifies commands against the same identifiers."""
+    """THR-4: the capability every command is signed under carries both identifiers."""
     gateway = LiveGateway(mint_capability("fixture"), LIMITS, AuditStream()).gateway
     assert gateway.capability.limits_hash == limits_identity(LIMITS)
     assert gateway.capability.policy_hash == policy_identity(gateway.max_stamp_age_ns)
