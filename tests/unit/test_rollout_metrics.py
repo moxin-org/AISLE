@@ -313,7 +313,10 @@ def test_per_episode_wall_clamp_records_and_relaunches(tmp_path, monkeypatch):
         results = Path(env["AISLE_RESULTS"])
         with open(results, "a") as f:
             if len(spawns) == 1:  # first launch: seed 0 lands, then wedges
-                f.write('{"episode": 0, "seed": 0, "status": "success", "success": true}\n')
+                f.write(
+                    '{"episode": 0, "seed": 0, "goal_id": "ep-0000", '
+                    '"status": "success", "success": true}\n'
+                )
             else:  # relaunch: every remaining seed lands
                 # the real client offsets by AISLE_EPISODE_BASE — the fixture
                 # must too, or the test's own data contains the duplicate
@@ -321,7 +324,7 @@ def test_per_episode_wall_clamp_records_and_relaunches(tmp_path, monkeypatch):
                 base = int(env["AISLE_EPISODE_BASE"])
                 for i, s in enumerate(env["AISLE_SEEDS"].split(",")):
                     f.write(
-                        f'{{"episode": {base + i}, "seed": {s}, '
+                        f'{{"episode": {base + i}, "seed": {s}, "goal_id": "ep-{base + i:04d}", '
                         f'"status": "success", "success": true}}\n'
                     )
         proc = FakeProc(alive=len(spawns) == 1)
@@ -483,7 +486,11 @@ def test_relaunch_reaps_orphans_and_isolates_trace_dirs(tmp_path, monkeypatch):
             clock.grow = tdir / "topic.arrow"
         if launches == 3:  # third launch: the remaining seed lands
             with open(env["AISLE_RESULTS"], "a") as f:
-                f.write('{"episode": 0, "seed": 2, "status": "success", "success": true}\n')
+                f.write(
+                    # the relaunched client continues the run's numbering
+                    '{"episode": 2, "seed": 2, "goal_id": "ep-0002", '
+                    '"status": "success", "success": true}\n'
+                )
         proc = FakeProc(alive=launches < 3)  # first two launches wedge
         proc.args = cmd
         return proc

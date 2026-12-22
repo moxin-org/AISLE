@@ -79,7 +79,16 @@ def _fixture(tmp_path, monkeypatch):
 
     def spawn(exec_graph, run_dir, env, **kwargs):
         Path(env["AISLE_RESULTS"]).write_text(
-            json.dumps({"episode": 0, "seed": 7, "status": "success", "failure": None}) + "\n"
+            json.dumps(
+                {
+                    "episode": 0,
+                    "seed": 7,
+                    "goal_id": "ep-0000",
+                    "status": "success",
+                    "failure": None,
+                }
+            )
+            + "\n"
         )
 
         class Process:
@@ -223,9 +232,15 @@ def test_timeout_relaunch_selects_fresh_stage_or_records_infrastructure_failure(
             raise OSError("relaunch spawn fixture failure")
         with Path(env["AISLE_RESULTS"]).open("a") as stream:
             if len(spawns) == 1:
-                stream.write(json.dumps({"episode": 0, "seed": 7, "status": "success"}) + "\n")
+                stream.write(
+                    json.dumps({"episode": 0, "seed": 7, "goal_id": "ep-0000", "status": "success"})
+                    + "\n"
+                )
             else:
-                stream.write(json.dumps({"episode": 2, "seed": 9, "status": "success"}) + "\n")
+                stream.write(
+                    json.dumps({"episode": 2, "seed": 9, "goal_id": "ep-0002", "status": "success"})
+                    + "\n"
+                )
         return Process()
 
     monkeypatch.setattr(rollout, "time", Clock())
