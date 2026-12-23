@@ -10,7 +10,9 @@ Reads what one run on the gated bridge leaves in its run directory and says:
   forwarded by the bridge (dropped while the arm settled after a reset,
   read on the turn that shut the bridge down, or never read because a newer
   command or a reset took its turn);
-- whether the records are complete and consistent (THR-8);
+- whether the records are complete and consistent (THR-8), including
+  whether they cover every episode that has a result
+  (`report_completeness`);
 - what the episodes achieved, wrong-object deliveries included (VER-3);
 - what the session cost in tokens, when the agent's stream is supplied.
 
@@ -50,9 +52,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from aisle.harness import report_completeness
+
 AUDIT_NAME = "actuation-audit.jsonl"
 RECEIPTS_NAME = "actuation-receipts.jsonl"
-RESULTS_NAME = "results.jsonl"
+# `harness rollout` writes episodes.jsonl; a graph launched directly by the
+# graph tests writes results.jsonl. Both are read, the first one preferred.
+RESULTS_NAME = "episodes.jsonl"
+LEGACY_RESULTS_NAME = "results.jsonl"
+MANIFEST_NAME = "manifest.json"
 GUARD_LOG_GLOB = "out/*/log_budget-guard.jsonl"
 ROUNDING = 1e-6
 RESET_WINDOW_NS = 500_000_000
@@ -73,6 +81,8 @@ class Session:
     guard: list[str] | None  # violation reasons; None: no guard log was found
     usage: list[dict] | None  # None: no agent stream was supplied
     problems: list[str] = field(default_factory=list)
+    results_name: str | None = None  # the outcome file that was read
+    plan: list[int] | None = None  # the planned seeds, from the runner's manifest
 
 
 def _lines(path: Path, problems: list[str]) -> list[str] | None:
@@ -135,16 +145,50 @@ def _guard_reasons(run_dir: Path, problems: list[str]) -> list[str] | None:
     return reasons
 
 
+def _results(run_dir: Path, problems: list[str]) -> tuple[list[dict] | None, str | None]:
+    """The episode outcomes and the file they came from. A directory that
+    holds both names must hold the same rows in both."""
+    found = [name for name in (RESULTS_NAME, LEGACY_RESULTS_NAME) if (run_dir / name).is_file()]
+    if not found:
+        problems.append(f"{RESULTS_NAME} is missing (and no {LEGACY_RESULTS_NAME})")
+        return None, None
+    rows = _rows(run_dir / found[0], problems)
+    if len(found) == 2 and rows != _rows(run_dir / found[1], problems):
+        problems.append(f"{RESULTS_NAME} and {LEGACY_RESULTS_NAME} differ")
+    return rows, found[0]
+
+
+def _plan(run_dir: Path, problems: list[str]) -> list[int] | None:
+    """The planned seeds from the runner's manifest.json, when there is one.
+    A graph test writes none; a manifest that names no plan is a problem."""
+    path = run_dir / MANIFEST_NAME
+    if not path.is_file():
+        return None
+    try:
+        manifest = json.loads(path.read_text())
+    except (OSError, ValueError):
+        manifest = None
+    seeds = report_completeness.planned_seeds(manifest)
+    if seeds is None:
+        problems.append(f"{MANIFEST_NAME} does not name the seed of each planned episode")
+    return seeds
+
+
 def read_session(run_dir: Path, usage: Path | None = None) -> Session:
     run_dir = Path(run_dir)
     problems: list[str] = []
+    audit = _rows(run_dir / AUDIT_NAME, problems)
+    receipts = _rows(run_dir / RECEIPTS_NAME, problems)
+    results, results_name = _results(run_dir, problems)
     return Session(
-        audit=_rows(run_dir / AUDIT_NAME, problems),
-        receipts=_rows(run_dir / RECEIPTS_NAME, problems),
-        results=_rows(run_dir / RESULTS_NAME, problems),
+        audit=audit,
+        receipts=receipts,
+        results=results,
         guard=_guard_reasons(run_dir, problems),
         usage=_rows(Path(usage), problems) if usage is not None else None,
         problems=problems,
+        results_name=results_name,
+        plan=_plan(run_dir, problems),
     )
 
 
@@ -394,13 +438,32 @@ def build_report(session: Session, evidence_kind: str) -> dict:
         problems += _record_problems(session.audit, session.receipts)
         gateway, found = _gateway(session.audit, session.receipts)
         problems += found
+        problems += report_completeness.order_problems(AUDIT_NAME, session.audit)
+        problems += report_completeness.order_problems(RECEIPTS_NAME, session.receipts)
+        problems += report_completeness.join_problems(session.audit, session.receipts)
     if session.guard is None:
         limits.append("no guard log was found: guard interventions are not counted")
     episodes = None
     if session.results is not None:
         episodes = _episodes(session.results)
         if not session.results:
-            problems.append(f"{RESULTS_NAME} holds no episode")
+            problems.append(f"{session.results_name or RESULTS_NAME} holds no episode")
+    completeness = None
+    if gateway is not None and session.results is not None:
+        records = (session.audit, session.receipts, session.results)
+        problems += report_completeness.episode_problems(*records)
+        completeness = {
+            "episodes_file": session.results_name,
+            **report_completeness.summary(*records),
+            "planned_episodes": len(session.plan) if session.plan else None,
+        }
+    if session.plan and session.results is not None:
+        problems += report_completeness.plan_problems(session.plan, session.results)
+    elif not session.plan:
+        limits.append(
+            f"no {MANIFEST_NAME} names the planned episodes: completeness is judged from the "
+            "records alone, and whole episodes missing from all of them are not detected"
+        )
     cost = _cost(session.usage, problems)
     guard_counts = None if session.guard is None else dict(sorted(Counter(session.guard).items()))
     interventions = None
@@ -419,6 +482,7 @@ def build_report(session: Session, evidence_kind: str) -> dict:
         "gateway": gateway,
         "guard": {"recorded": session.guard is not None, "violations": guard_counts},
         "episodes": episodes,
+        "completeness": completeness,
         "cost": cost,
         "limits": limits,
         "problems": problems,

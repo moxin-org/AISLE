@@ -171,7 +171,9 @@ def _mixed():
     audit.append(_decision(5, "refuse", t=3_100_000_000, reason="malformed_request"))
     audit.append(_arrival(6, t=3_200_000_000))
     audit.append(_decision(6, "hold", t=3_200_000_000, reason="stale_stamp"))
-    return audit, receipts
+    # the bridge writes its rows in time order: the second reset sits between
+    # the commands of the two episodes
+    return audit, sorted(receipts, key=lambda row: row["monotonic_ns"])
 
 
 def test_gateway_interventions_are_split_by_what_they_mean(tmp_path):
@@ -180,7 +182,7 @@ def test_gateway_interventions_are_split_by_what_they_mean(tmp_path):
     command are four different things; each is counted once, under its own
     name, and none is hidden."""
     audit, receipts = _mixed()
-    report = _report(tmp_path, audit, receipts, [_ok()])
+    report = _report(tmp_path, audit, receipts, [_ok(), _ok(1)])
     assert report["ok"] is True, report["problems"]
     gateway = report["gateway"]
     assert gateway["arrived"] == 6 and gateway["arrivals_without_outcome"] == 0
