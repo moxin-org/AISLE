@@ -10,6 +10,7 @@ run on its own classes instead."""
 
 import dataclasses
 import importlib.util
+import signal
 import sys
 import types
 
@@ -22,9 +23,12 @@ from aisle.nodes.g1_driver import (
     G1_WEIGHT_SLOT,
     MODE_MACHINE_REQUIRED,
     G1Driver,
+    HardwarePending,
     LoopbackArmBus,
     LoopbackGripperBus,
     Sdk2ArmBus,
+    make_buses,
+    stop_on_signals,
 )
 
 pytestmark = pytest.mark.unit
@@ -239,3 +243,119 @@ def test_shutdown_of_an_idle_driver_returns_at_once():
     """G1H-3: with nothing to release there is nothing to wait for."""
     driver = G1Driver(LoopbackArmBus(), LoopbackGripperBus(), now_ns=lambda: 0)
     driver.shutdown(lambda _: pytest.fail("must not wait"))
+
+
+def test_a_real_arm_is_refused_until_the_other_joints_are_settled():
+    """G1H-4: the arm_sdk weight also covers the left arm and the waist, which
+    this driver does not command. It must not take a real arm like that."""
+    with pytest.raises(HardwarePending, match="17 joints"):
+        make_buses("eth0", "loopback")
+
+
+@pytest.mark.parametrize("bad", [[np.nan] + [0.0] * 6, [0.3], [0.1] * 5, []])
+def test_a_malformed_command_is_refused_and_does_not_renew_the_lease(bad):
+    """HWP-5: a NaN, or one value broadcast to seven joints, never becomes a
+    target, and a producer sending only that is as good as silent."""
+    clock = [0]
+    driver, arm, _ = _following(clock, lease_s=0.2)
+    for _ in range(30):
+        driver.on_joint_cmd(np.array(bad, dtype=np.float32))
+        clock[0] += DT_NS
+        out = driver.tick()
+    assert np.all(np.isfinite(arm.target)) and np.allclose(arm.target, 0.0)
+    assert driver.rejected == 30 and "lease_expired" in out["reason"]
+
+
+def test_a_non_finite_gripper_command_is_refused():
+    """HWP-5: the gripper keeps its last valid target."""
+    clock = [0]
+    driver, _, grip = _following(clock)
+    driver.on_gripper_cmd(0.4)
+    driver.on_gripper_cmd(float("nan"))
+    driver.tick()
+    assert grip.target == pytest.approx(0.4)
+
+
+def test_a_late_command_cannot_renew_a_lease_that_already_ran_out():
+    """HWP-6: the loop stalls past the lease and the queued command is handled
+    before the next tick. It must not take the arm back."""
+    clock = [0]
+    driver, _, _ = _following(clock, lease_s=0.2)
+    clock[0] += int(1e9)
+    driver.on_joint_cmd(np.full(7, 0.5, dtype=np.float32))
+    out = driver.tick()
+    assert driver.armed is False and "lease_expired" in out["reason"]
+
+
+def test_a_lease_that_ran_out_before_the_first_state_stays_latched():
+    """HWP-6: waiting for the robot's first state does not re-arm."""
+    clock = [0]
+    arm = LoopbackArmBus()
+    arm.mode_machine = None
+    driver = G1Driver(arm, LoopbackGripperBus(), lease_s=0.2, now_ns=lambda: clock[0])
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+    for _ in range(30):
+        clock[0] += DT_NS
+        driver.tick()
+        assert driver.armed is (clock[0] <= int(0.2e9))
+    arm.mode_machine = MODE_MACHINE_REQUIRED
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+    assert driver.tick()["weight"] == 0.0
+
+
+def test_an_idle_driver_leaves_the_bus_alone():
+    """G1H-3: until it is commanded the driver publishes nothing, so it cannot
+    write weight 0 over another arm_sdk client."""
+    arm = LoopbackArmBus()
+    driver = G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: 0)
+    for _ in range(5):
+        driver.tick()
+    assert arm.weight_log == []
+
+
+def test_a_takeover_window_under_one_tick_is_refused():
+    """G1H-3: it would move the weight from 0 to 1 in one beat."""
+    with pytest.raises(ValueError, match="takeover_s"):
+        G1Driver(LoopbackArmBus(), LoopbackGripperBus(), takeover_s=0.0)
+
+
+def test_every_change_of_reason_is_published():
+    """HWP-6: the operator sees why the arm was released, not only the driver."""
+    clock = [0]
+    driver, _, _ = _following(clock, lease_s=0.2)
+    infos = []
+    for _ in range(40):
+        clock[0] += DT_NS
+        out = driver.tick()
+        if "bridge_info" in out:
+            infos.append(out["bridge_info"]["reason"])
+    assert len(infos) == 1 and "lease_expired" in infos[0]
+
+
+def test_a_reset_forgets_the_gripper_command():
+    """TC-6: a gripper command from before the reset does not move the gripper
+    after it; the next arm command alone leaves it where it is."""
+    clock = [0]
+    driver, _, grip = _following(clock)
+    driver.on_gripper_cmd(1.0)
+    driver.on_reset()
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+    clock[0] += DT_NS
+    driver.tick()
+    assert grip.target != 1.0
+
+
+def test_the_first_stop_signal_unwinds_and_later_ones_are_ignored():
+    """G1H-3: SIGTERM skips `finally` by default, and a second signal would cut
+    the release short."""
+    signals = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+    before = {each: signal.getsignal(each) for each in signals}
+    try:
+        stop_on_signals()
+        with pytest.raises(SystemExit):
+            signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGTERM)
+        signal.raise_signal(signal.SIGINT)
+    finally:
+        for each, handler in before.items():
+            signal.signal(each, handler)

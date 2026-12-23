@@ -159,3 +159,32 @@ torso lean. The first loaded step on the hoist must compare the arm with and
 without the torque term before anything else moves. The tests use a
 quasi-static model of the arm: they show the control law can hold the
 weight, not how the arm moves.
+
+## Amendment 2026-12-23 — review findings, and a real arm is refused
+
+**A real arm is refused for now.** The pinned example commands 17 joints under
+the one `arm_sdk` weight: both arms and the waist. This driver fills the seven
+right-arm slots, so at weight 1 the left arm and the waist would be sent zero
+gains. What the robot does then is not documented in the example. Holding the
+left arm at its pose is possible, but G1H-4 forbids commanding the torso, so
+the spec and the SDK disagree. `make_buses` raises `HardwarePending` for any
+interface but `loopback` until the owner decides (CON-13).
+
+Also changed, each with a test:
+
+- A short or non-finite command is refused and does not renew the lease.
+- The lease is checked before a command may renew it. A stalled loop let a
+  late command take the arm back.
+- A lease that runs out before the first robot state stays latched.
+- The driver writes nothing to the bus until it is first commanded.
+- A takeover window shorter than one tick is refused.
+- Every change of the refusal reason is sent in `bridge_info`. Until now it
+  stayed inside the process, against decisions 2 and 3.
+- A reset forgets the last gripper command, and an arm command alone no
+  longer opens the gripper.
+- SIGTERM, SIGINT and SIGHUP run the release. The handler needs the tick
+  timer to be running.
+
+Open: a driver restarted after a kill at full weight does not know that
+weight, and its first command starts the ramp from 0, a step down. This needs
+a station procedure or a way to read the weight back.
