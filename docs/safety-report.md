@@ -74,6 +74,14 @@ both.
   were followed by an applied command, and the number of episodes the
   runner's manifest planned (null when the directory holds no manifest).
 - **Cost**: output and input tokens, or null when no stream was supplied.
+  Two stream formats are read. Claude stream-json: usage per message, each
+  message counted once; input is new input plus tokens written to and read
+  from the cache. Codex `--json`: usage per `turn.completed` event; its
+  input count already includes the cached part. In both, input counts every
+  input token the model processed, cached or not, so the figure is not a
+  bill and is not the campaign ledger's new-token figure
+  (`tools/campaign.py`). A count that is not a whole number is a problem and
+  is left out of the total.
 
 Guard and gateway counts use different units and are never added.
 
@@ -89,7 +97,8 @@ receipt; a clamp with no recorded size; a signed command the driver side
 rejected; a gateway stop; a receipts row that could not be written; an
 applied step of more than one rate allowance
 inside an episode; more than one dataflow log directory; a guard violation
-line that cannot be read; a stream with no usage event.
+line that cannot be read; a stream with no usage event, or with a token
+count that is not a whole number.
 
 Added 2026-12-22, after an audit showed the report accepting records with
 the last 435 applied commands removed from both files. The report is also
