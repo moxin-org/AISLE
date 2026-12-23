@@ -119,11 +119,12 @@ def test_real_bus_publishes_a_complete_command(sdk):
     """HWP-5: the pinned `LowCmd_` has no defaults, so the command comes from
     the SDK's factory; the arm slots, the weight slot and the CRC are set."""
     bus = Sdk2ArmBus("eth0")
-    bus.write_arm(np.arange(7, dtype=np.float32) / 10, 0.5)
+    bus.write_arm(np.arange(7, dtype=np.float32) / 10, 0.5, np.full(7, 2.0))
     topic, msg = sdk.published[-1]
     assert topic == "rt/arm_sdk"
     q = [msg.motor_cmd[G1_MOTOR_OFFSET + i].q for i in range(7)]
     assert q == pytest.approx([i / 10 for i in range(7)])
+    assert [msg.motor_cmd[G1_MOTOR_OFFSET + i].tau for i in range(7)] == [2.0] * 7
     assert msg.motor_cmd[G1_WEIGHT_SLOT].q == pytest.approx(0.5)
     assert msg.crc != 0
 

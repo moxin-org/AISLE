@@ -46,10 +46,17 @@ import time
 import numpy as np
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS, G1_RIGHT_JOINTS
+from aisle.hardware.g1_gravity import right_arm_gravity
 from aisle.nodes.so101_driver import clamp_step
 
 DT_NS = 10_000_000  # node tick cadence (100 Hz, manifest parity with so101)
-MAX_STEP_RAD = 0.05  # per-tick delta clamp, the driver-level belt under the guard
+MAX_STEP_RAD = 0.05  # per-tick clamp on the reference, the driver-level belt under the guard
+ARM_KP, ARM_KD = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75@814556d1
+#: how far the reference may lead the measured arm. Bounds the PD torque at
+#: ARM_KP * MAX_LEAD_RAD = 9 Nm, which is what a blocked arm pushes with.
+MAX_LEAD_RAD = 0.15
+#: joint effort limits of the vendored URDF, wire order
+ARM_EFFORT_NM = np.array([25.0, 25.0, 25.0, 25.0, 25.0, 13.4, 13.4])
 N_ARM = len(G1_RIGHT_ARM_JOINTS)
 JOINT_NAMES = G1_RIGHT_JOINTS  # re-export, never redefined (outer-loop addendum)
 MODE_MACHINE_REQUIRED = 15  # g1_29dof_mode_15_with_dex1_1
@@ -106,6 +113,7 @@ class LoopbackArmBus:
         self.target = self.q.copy()
         self.mode_machine = mode_machine
         self.weight_log: list[float] = []
+        self.last_tau_ff = np.zeros(N_ARM)
         self.last_weight = 0.0
         self.current_a = 0.3
         self.temperature_c = 32.0
@@ -113,8 +121,9 @@ class LoopbackArmBus:
         self.age_ns = 0  # injectable: how old the reported state is
         self._now_ns = now_ns
 
-    def write_arm(self, q_cmd: np.ndarray, weight: float) -> None:
+    def write_arm(self, q_cmd: np.ndarray, weight: float, tau_ff: np.ndarray) -> None:
         self.weight_log.append(float(weight))
+        self.last_tau_ff = np.asarray(tau_ff, dtype=float).copy()
         self.last_weight = float(weight)
         if weight > 0.0:
             self.target = np.asarray(q_cmd, dtype=np.float32)[:N_ARM].copy()
@@ -171,9 +180,10 @@ class Sdk2ArmBus:
     Message construction follows example/g1/high_level/
     g1_arm7_sdk_dds_example.py@814556d1 line for line: publisher
     `rt/arm_sdk` with LowCmd_ (:107), right-arm motor_cmd slots 22-28 with
-    tau=0, kp=60, kd=1.5 (:74-75, indices :55-64), the 0..1 takeover
+    kp=60, kd=1.5 (:74-75, indices :55-64), the 0..1 takeover
     weight in motor_cmd[29].q (:135,:168), and CRC over the whole LowCmd
-    before every write (:173). The message comes from the SDK's own factory
+    before every write (:173). The example sends tau=0; this driver sends the
+    gravity torque there. The message comes from the SDK's own factory
     (idl/default.py:218): LowCmd_ has no field defaults. State comes from the
     `rt/lowstate` LowState_ subscription (:111-112), including mode_machine,
     with its age: the time since a message last moved the robot's `tick`."""
@@ -192,7 +202,6 @@ class Sdk2ArmBus:
         self._new_low_cmd = unitree_hg_msg_dds__LowCmd_
         self._now_ns = now_ns
         self._crc = CRC()
-        self._kp, self._kd = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75
         #: (message, host time its robot tick was first seen), replaced as one
         #: value because the SDK calls the handler from its own thread
         self._received: tuple | None = None
@@ -209,15 +218,15 @@ class Sdk2ArmBus:
         fresh = last is None or msg.tick != last[0].tick
         self._received = (msg, self._now_ns() if fresh else last[1])
 
-    def write_arm(self, q_cmd: np.ndarray, weight: float) -> None:
+    def write_arm(self, q_cmd: np.ndarray, weight: float, tau_ff: np.ndarray) -> None:
         cmd = self._new_low_cmd()
         for i in range(N_ARM):  # right-arm slots 22-28 (:55-64)
             slot = cmd.motor_cmd[G1_MOTOR_OFFSET + i]
-            slot.tau = 0.0
+            slot.tau = float(tau_ff[i])
             slot.q = float(q_cmd[i])
             slot.dq = 0.0
-            slot.kp = self._kp
-            slot.kd = self._kd
+            slot.kp = ARM_KP
+            slot.kd = ARM_KD
         cmd.motor_cmd[G1_WEIGHT_SLOT].q = float(np.clip(weight, 0.0, 1.0))  # :135
         cmd.crc = self._crc.Crc(cmd)  # :173
         self._pub.Write(cmd)
@@ -314,6 +323,7 @@ class G1Driver:
         self.stopping = False
         self.weight = 0.0
         self.target: np.ndarray | None = None
+        self.ref: np.ndarray | None = None  # what the bus was last told to hold
         self.grip_target = 0.0
         self.last_cmd_ns: int | None = None
         self.last_tick_ns: int | None = None
@@ -400,15 +410,19 @@ class G1Driver:
         self.weight = float(np.clip(self.weight + (step if following else -step), 0.0, 1.0))
         q7 = state["q"]
         if following:
-            q_cmd = clamp_step(q7, self.target, MAX_STEP_RAD)
-            self.arm.write_arm(q_cmd, self.weight)
+            start = q7 if self.ref is None else self.ref
+            stepped = clamp_step(start, self.target, MAX_STEP_RAD)
+            self.ref = np.clip(stepped, q7 - MAX_LEAD_RAD, q7 + MAX_LEAD_RAD)
+            self._write_arm(self.ref, q7)
             self.gripper.write(self.grip_target)
         elif q7 is not None:
             # G1-D-r1 def. 1: the release is GRADUAL — write the ramped
-            # weight (not 0) while holding the current pose q7, so the
-            # motion controller resumes torque smoothly; only at weight 0
-            # is the bus fully hands-off.
-            self.arm.write_arm(q7, self.weight)
+            # weight (not 0) while the reference stays where it was, so the
+            # motion controller resumes torque smoothly. At weight 0 the bus
+            # is hands-off and the next takeover starts from the measured pose.
+            hold = q7 if self.weight == 0.0 or self.ref is None else self.ref
+            self._write_arm(hold, q7)
+            self.ref = hold if self.weight > 0.0 else None
             # G1-D-r1 def. 4: frozen, not chasing the stale target.
             self.gripper.write(self.gripper.read())
         grip_q = self.gripper.read()
@@ -437,6 +451,14 @@ class G1Driver:
             }
             self._sent_info = True
         return out
+
+    def _write_arm(self, reference: np.ndarray, q7: np.ndarray) -> None:
+        """The reference with the torque that carries the arm's weight, kept
+        low enough that PD torque and feedforward together respect the
+        joint's effort limit."""
+        room = ARM_EFFORT_NM - ARM_KP * MAX_LEAD_RAD
+        tau_ff = np.clip(right_arm_gravity(q7), -room, room)
+        self.arm.write_arm(reference, self.weight, tau_ff)
 
     def shutdown(self, sleep=time.sleep) -> None:
         """G1H-3: ramp the weight to 0 before the node stops publishing. A

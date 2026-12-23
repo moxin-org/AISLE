@@ -125,3 +125,37 @@ no robot). Requirement IDs: HWP-5, HWP-6, HWP-7, HWP-8, G1H-3.
 
 The 0.1 s default is a judgment, not a measurement. The driver still accepts
 `mode_machine` 15 only, so it refuses a 23-DOF robot.
+
+## Amendment 2026-12-23 — arm authority
+
+**Problem.** The driver sent kp 60 and no torque term, and clamped each
+command to 0.05 rad from the *measured* pose. PD torque was therefore at most
+3 Nm. By the vendored URDF the empty right arm needs 6.9 Nm at the shoulder
+pitch to stay at home. The arm would have fallen as the takeover weight rose.
+Simulation did not show it: `physics.toml` gives the simulated arm kp 250 to
+4500 (HWP-5).
+
+**Decision.**
+
+1. The torque term carries the arm's weight: `aisle.hardware.g1_gravity`
+   computes it from the URDF at the measured pose, for an upright torso and an
+   empty hand.
+2. The per-tick clamp applies to the reference sent to the bus, not to the
+   measured pose. The reference may lead the arm by at most 0.15 rad, so a
+   blocked arm pushes with at most 9 Nm of PD torque.
+3. The torque term is limited so that it and the 9 Nm stay within each
+   joint's URDF effort limit (25 Nm, wrist pitch and yaw 13.4 Nm).
+4. During a release the reference stays where it was (G1H-3). Sending the
+   measured pose, as before, removed the PD torque at once.
+
+**Why 0.15 rad.** A mass model 20 percent off costs 0.023 rad at the shoulder
+in the home pose, and the damping term at 1.5 rad/s costs 0.038 rad. 0.15 rad
+leaves room for both and for a held box. It is a judgment, not a measurement.
+
+**Not known until there is a robot.** Whether Unitree's controller already
+adds gravity compensation under `rt/arm_sdk` (this term would then lift the
+arm by up to 0.115 rad), the real masses, joint friction, and the effect of
+torso lean. The first loaded step on the hoist must compare the arm with and
+without the torque term before anything else moves. The tests use a
+quasi-static model of the arm: they show the control law can hold the
+weight, not how the arm moves.
