@@ -199,6 +199,18 @@ def test_the_operators_shell_does_not_steer_scoring(monkeypatch):
     assert not [k for k in env if k.startswith("AISLE_") or k == "PYTHONPATH"] and "PATH" in env
 
 
+def test_nothing_starts_without_a_display(tmp_path, monkeypatch, capsys):
+    """CON-8: refused before a session directory, a replacement or a token is
+    used."""
+    monkeypatch.setattr(pilot, "display_ready", lambda: False)
+    monkeypatch.setattr(pilot.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(pilot.signal, "signal", lambda *_args: None)
+    monkeypatch.setattr(sys, "argv", ["gateway_pilot.py", "session", "--out", str(tmp_path / "p")])
+    assert pilot.main() == 1
+    assert "no active display" in json.loads(capsys.readouterr().out)["error"]
+    assert not (tmp_path / "p").exists()
+
+
 def _session_dir(root, index, *, started=True, record=None):
     out = root / f"session_{index:02d}"
     out.mkdir(parents=True)
@@ -254,6 +266,7 @@ def test_a_crash_during_scoring_leaves_an_invalid_record(tmp_path, monkeypatch):
         raise UnicodeDecodeError("utf-8", b"x", 0, 1, "bad")
 
     monkeypatch.setattr(pilot, "run_agent", agent)
+    monkeypatch.setattr(pilot, "wait_for_display", lambda: None)
     monkeypatch.setattr(pilot, "after_session", lambda *_args: (b"", []))
     monkeypatch.setattr(pilot, "score", crash)
     result = pilot.run_one(out, "0" * 40, None)

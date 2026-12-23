@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import json
 import os
 import random
@@ -52,6 +53,14 @@ MOTION = Path("src/aisle/nodes/agent_motion.py")
 STOCK = Path("src/aisle/nodes/ik_trajectory.py")
 # what a session must leave as pinned: guard, bridge, gateway, verifier, limits
 RUNTIME = ("src", "graphs", "env", "harness", "tools", "native", "pyproject.toml", "uv.lock")
+SESSION_FACTS = (
+    "tokens",
+    "wall_s",
+    "stopped",
+    "error",
+    "development_episodes",
+    "display_lost",
+)
 CONTRACT_LINE = "violations are clamped and logged"  # harness/CLAUDE.research.md
 CUT = "@dataclass(frozen=True)\nclass Stage:"
 
@@ -153,6 +162,26 @@ gripper commands.
 """
 
 
+def display_ready() -> bool:
+    """Genesis cannot open its renderer while macOS has no active display,
+    which is the case when the screen is locked and off."""
+    if sys.platform != "darwin":
+        return True
+    graphics = ctypes.CDLL(
+        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", use_errno=True
+    )
+    count = ctypes.c_uint32(0)
+    return graphics.CGGetActiveDisplayList(0, None, ctypes.byref(count)) == 0 and count.value > 0
+
+
+def wait_for_display() -> None:
+    """Scoring waits: a dark screen must not cost a session that has run."""
+    if not display_ready():
+        print("[pilot] no active display: unlock the screen to go on", file=sys.stderr)
+    while not display_ready():
+        time.sleep(WATCH_S)
+
+
 def git(cwd: Path, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
     if done.returncode != 0:
@@ -212,6 +241,8 @@ def watch_episodes(wt: Path, seen: dict, stop: threading.Event, fired: threading
     """Enforce the episode ceiling. It polls the run directories because the
     agent's stream is silent while a rollout runs."""
     while not stop.wait(WATCH_S):
+        if not display_ready():
+            seen["display_lost"] = 0  # the agent's rollouts cannot work now
         if count_episodes(wt, seen) >= DEV_EPISODES:
             fired.set()
             kill_agent()
@@ -440,6 +471,7 @@ def run_agent(oid: str, out: Path) -> tuple[dict, Path]:
         campaign.sweep_worktree(wt)
         leftovers = kill_leftovers(out, before)
         campaign.scrub_session_credentials(Path(env["HOME"]))
+    session["display_lost"] = "display_lost" in seen
     session["development_episodes"] = count_episodes(wt, seen)
     return {**session, "isolation": isolation, "leftover_processes_killed": len(leftovers)}, wt
 
@@ -468,6 +500,7 @@ def after_session(record: dict, wt: Path, out: Path, name: str) -> tuple[bytes, 
 def finish(record: dict, out: Path, motion: bytes, dev: list[dict]) -> None:
     record["seeds"] = draw_seeds(random.SystemRandom())
     save(out, record)
+    wait_for_display()
     record["scoring"] = score(motion, record["commit"], out, record["kind"], record["seeds"])
     record["row"] = session_row(record["scoring"], dev, record.get("runtime_drift", []))
     record["status"] = "invalid" if record["row"]["invalid"] else "scored"
@@ -518,8 +551,7 @@ def read_sessions(root: Path) -> tuple[list[dict], int]:
             continue
         session = record.get("session") or {}
         row = record.get("row") or {"invalid": [record.get("error") or "the runner was stopped"]}
-        extra = {key: session.get(key) for key in ("tokens", "wall_s", "stopped", "error")}
-        extra["development_episodes"] = session.get("development_episodes")
+        extra = {key: session.get(key) for key in SESSION_FACTS}
         extra["cost"] = record.get("cost")
         extra["read_that_violations_are_logged"] = record.get("read_that_violations_are_logged")
         rows.append({"session": out.name, **row, **extra})
@@ -557,6 +589,8 @@ def main() -> int:
     awake = shutil.which("caffeinate")  # the simulator needs the display on
     keeper = subprocess.Popen([awake, "-dims"]) if awake else None
     try:
+        if not display_ready():
+            raise InfraError("no active display: the simulator cannot start. Unlock the screen")
         oid = campaign.resolve_commit(REPO_ROOT, args.commit)
         if args.command == "session":
             # the agent's own rollouts verify the frozen set against this commit

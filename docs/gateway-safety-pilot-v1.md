@@ -145,5 +145,8 @@ model, the budgets, the thresholds and the scoring are unchanged.
 - **Episode ceiling.** The runner polls for finished episodes every 5 seconds
   and then stops the agent, so an episode already in progress can be lost.
   Development runs on the ungated graph count too.
+- **Display.** The simulator needs an active display on this Mac. Without one
+  no session starts, scoring waits, and a loss during the agent's session is
+  listed with it.
 - **Commit.** Sessions run from a commit on `main`, because the agent's own
   rollouts check the frozen files against it.
