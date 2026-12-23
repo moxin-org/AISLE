@@ -188,3 +188,20 @@ Also changed, each with a test:
 Open: a driver restarted after a kill at full weight does not know that
 weight, and its first command starts the ramp from 0, a step down. This needs
 a station procedure or a way to read the weight back.
+
+## Amendment 2026-12-23 — both body-hold options are ready, none is chosen
+
+Issue #706 asks what happens to the left arm and the waist under the
+`arm_sdk` weight. Both answers are implemented and tested on the SDK's message
+classes; `BODY_HOLD` in `g1_driver.py` selects one and ships as `None`, which
+refuses a real arm.
+
+- `left_arm`: the left arm keeps the pose it had at takeover. The waist slots
+  stay at zero gain. Safe only if Unitree's controller keeps the waist then.
+- `left_arm_and_waist`: the three waist joints are held too, as the pinned
+  example does. This needs G1H-4 amended first (CON-14).
+
+Choosing is a one-line change plus, for the second, the spec change. The held
+joints get no gravity torque, so the left arm may sag by about 0.05 rad. A
+23-DOF robot has one waist joint and five joints per arm; its slots are not
+covered here.

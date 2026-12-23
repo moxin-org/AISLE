@@ -78,6 +78,17 @@ FINGER_TRAVEL_M = FINGER_UPPER_M - FINGER_LOWER_M
 SDK2_PIN = "814556d15970dd2ecf1c9984e845ca02ab07e206"  # unitree_sdk2_python
 
 
+#: what to do with the ten other joints under the arm_sdk weight (issue #706).
+#: Slots are G1JointIndex@814556d1: waist 12-14, left arm 15-21.
+BODY_HOLDS = {
+    "left_arm": tuple(range(15, 22)),
+    "left_arm_and_waist": tuple(range(12, 22)),
+}
+#: The owner's choice of a BODY_HOLDS key. None: a real arm is refused.
+#: "left_arm_and_waist" also needs G1H-4 amended (CON-14).
+BODY_HOLD: str | None = None
+
+
 class HardwarePending(RuntimeError):
     """The real device path exists upstream but is not implementable yet."""
 
@@ -190,7 +201,7 @@ class Sdk2ArmBus:
     `rt/lowstate` LowState_ subscription (:111-112), including mode_machine,
     with its age: the time since a message last moved the robot's `tick`."""
 
-    def __init__(self, network_interface: str, now_ns=time.monotonic_ns) -> None:
+    def __init__(self, network_interface: str, body_hold: str, now_ns=time.monotonic_ns) -> None:
         from unitree_sdk2py.core.channel import (
             ChannelFactoryInitialize,
             ChannelPublisher,
@@ -201,6 +212,8 @@ class Sdk2ArmBus:
         from unitree_sdk2py.utils.crc import CRC
 
         ChannelFactoryInitialize(0, network_interface)
+        self._held_slots = BODY_HOLDS[body_hold]
+        self._held_pose: dict[int, float] = {}
         self._new_low_cmd = unitree_hg_msg_dds__LowCmd_
         self._now_ns = now_ns
         self._crc = CRC()
@@ -229,10 +242,27 @@ class Sdk2ArmBus:
             slot.dq = 0.0
             slot.kp = ARM_KP
             slot.kd = ARM_KD
+        for index, q in self._hold_body(weight).items():
+            slot = cmd.motor_cmd[index]
+            slot.q = q
+            slot.kp = ARM_KP
+            slot.kd = ARM_KD
         cmd.motor_cmd[G1_WEIGHT_SLOT].q = float(np.clip(weight, 0.0, 1.0))  # :135
         cmd.crc = self._crc.Crc(cmd)  # :173
         self._pub.Write(cmd)
         self.last_weight = float(weight)
+
+    def _hold_body(self, weight: float) -> dict[int, float]:
+        """The pose the held joints had when this takeover began. It stays
+        fixed until the weight is back at 0; following the measured pose
+        would let them drift. No torque term: the hanging left arm may sag by
+        its gravity torque over ARM_KP, about 0.05 rad."""
+        if weight <= 0.0:
+            self._held_pose = {}
+        elif not self._held_pose and self._received is not None:
+            motors = self._received[0].motor_state
+            self._held_pose = {i: float(motors[i].q) for i in self._held_slots}
+        return self._held_pose
 
     def read_state(self) -> dict:
         if self._received is None:
@@ -288,15 +318,17 @@ def make_buses(
     importing unitree_sdk2py ONLY on the real path, so CI never needs it."""
     if not network_interface:
         raise ValueError("AISLE_G1_NETWORK_INTERFACE must be set (interface name or 'loopback')")
-    if network_interface != "loopback":
+    if network_interface == "loopback":
+        arm: LoopbackArmBus | Sdk2ArmBus = LoopbackArmBus(now_ns=now_ns)
+    elif BODY_HOLD is None:
         raise HardwarePending(
             "Sdk2ArmBus: the arm_sdk weight is shared by both arms and the waist "
-            "(g1_arm7_sdk_dds_example.py@814556d1 commands 17 joints). This driver commands "
-            "the right arm only, which would leave the other ten joints at zero gain. G1H-4 "
-            "forbids commanding the torso, so the owner must settle this first. "
+            "(g1_arm7_sdk_dds_example.py@814556d1 commands 17 joints). Which of the other ten "
+            "this driver holds is an open owner decision (issue #706, BODY_HOLD). "
             f"Interface {network_interface!r} recorded; refusing to take the arm."
         )
-    arm: LoopbackArmBus | Sdk2ArmBus = LoopbackArmBus(now_ns=now_ns)
+    else:
+        arm = Sdk2ArmBus(network_interface, BODY_HOLD, now_ns=now_ns)
     if gripper_port == "loopback":
         gripper: LoopbackGripperBus | Dex1GripperBus = LoopbackGripperBus(now_ns=now_ns)
     else:
