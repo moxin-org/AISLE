@@ -98,7 +98,7 @@ without a gateway decision or a decision without a receipt; a doubled
 receipt; a clamp with no recorded size; a signed command the driver side
 rejected; a gateway stop; a receipts row that could not be written; an
 applied step of more than one rate allowance
-inside an episode; more than one dataflow log directory; a guard violation
+inside an episode; more dataflow log directories than launches; a guard violation
 line that cannot be read; a stream with no usage event, or with a token
 count that is not a whole number.
 

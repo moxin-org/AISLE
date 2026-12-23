@@ -118,11 +118,13 @@ def _rows(path: Path, problems: list[str]) -> list[dict] | None:
     return rows
 
 
-def _guard_violations(run_dir: Path, problems: list[str]) -> list[tuple[str, str]] | None:
+def _guard_violations(
+    run_dir: Path, problems: list[str], launches: int
+) -> list[tuple[str, str]] | None:
     logs = sorted(run_dir.glob(GUARD_LOG_GLOB))
     if not logs:
         return None
-    if len(logs) > 1:
+    if len(logs) > max(1, launches):  # a relaunched bridge has a directory per launch
         problems.append(f"{len(logs)} dataflow log directories: the session is ambiguous")
     violations = []
     for log in logs:
@@ -189,7 +191,7 @@ def read_session(run_dir: Path, usage: Path | None = None) -> Session:
         audit=audit,
         receipts=receipts,
         results=results,
-        guard=_guard_violations(run_dir, problems),
+        guard=_guard_violations(run_dir, problems, len(_launches(audit or []))),
         usage=_rows(Path(usage), problems) if usage is not None else None,
         problems=problems,
         results_name=results_name,

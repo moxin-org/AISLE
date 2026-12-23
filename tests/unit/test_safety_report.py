@@ -378,6 +378,20 @@ def test_two_dataflow_log_directories_are_ambiguous(tmp_path):
     assert _problem(build_report(read_session(session), "development_check"), "ambiguous")
 
 
+def test_a_relaunch_has_one_log_directory_per_launch(tmp_path):
+    """THR-8: the runner relaunches after a wall clamp; both logs count."""
+    audit, receipts = _clean()
+    twice = (audit + _second_launch(audit), receipts + _second_launch(receipts))
+    line = "guard violation: {'reason': 'velocity', 'joint': 2}"
+    session = _session(tmp_path, *twice, [_ok()], guard_lines=[line])
+    other = session / "out" / "0002"
+    other.mkdir()
+    (other / "log_budget-guard.jsonl").write_text(line + "\n")
+    report = build_report(read_session(session), "development_check")
+    assert not _problem(report, "ambiguous")
+    assert report["guard"]["violations"] == {"velocity": 2}
+
+
 def test_episode_outcomes_and_wrong_object_deliveries(tmp_path):
     """VER-3: success, failure classes and wrong-object deliveries come from
     the rollout results."""
