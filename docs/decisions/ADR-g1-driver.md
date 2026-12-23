@@ -97,3 +97,31 @@ Upstream facts (cited as `file:line@commit` in the code):
   registration (outer-loop addendum): do not self-register.
 - Drivers remain free-run; the budget guard stays the frozen authority and
   `clamp_step` (0.05 rad/tick) the belt under it.
+
+## Amendment 2026-12-23 — faults the loopback doubles could not show
+
+An audit ran the real-bus code against the message classes of the pinned SDK
+(`814556d1`, on a Mac with a newer `cyclonedds` than the pin, no transport and
+no robot). Requirement IDs: HWP-5, HWP-6, HWP-7, HWP-8, G1H-3.
+
+- **The command did not construct.** `LowCmd_()` raises: the class has no
+  field defaults. The driver now uses the SDK's factory (`idl/default.py:218`).
+- **The first state stopped the node.** `temperature` is a pair, not a number.
+  The hottest sensor of the seven arm motors is reported.
+- **Torque was reported as current.** `tau_est` is now `tau_est_nm`. The SDK
+  reports no current, so `current_a` is absent.
+- **The lease belongs to `joint_cmd`.** Any command used to renew it, so
+  gripper traffic held the arm on its last target after the arm's producer
+  had died. This narrows decision 2.
+- **A stopped `rt/lowstate` was not noticed.** The last pose was followed for
+  ever. A state older than `AISLE_G1_STATE_TIMEOUT_S` (default 0.1 s) now
+  releases the arm as a lease expiry does, and needs the same explicit reset.
+  Age counts from the last message that moved the robot's `tick`; that the
+  field advances on this robot is an assumption to check on the station.
+- **`joint_state` is withheld** while there is no pose or it is too old. It
+  was published as zeros before the first state.
+- **Stopping the node ramps the weight down first.** A killed process still
+  cannot, and what the robot does then is unknown until the HWP-10 drill.
+
+The 0.1 s default is a judgment, not a measurement. The driver still accepts
+`mode_machine` 15 only, so it refuses a 23-DOF robot.
