@@ -44,9 +44,13 @@ def _run(
         {
             "id": "budget-guard",
             "path": str(SRC / "nodes" / "budget_guard.py"),
-            "inputs": {"tick": "dora/timer/millis/5000", "joint_cmd": _q("g1-sysid/joint_cmd")},
+            "inputs": {
+                "tick": "dora/timer/millis/5000",
+                "joint_cmd": _q("g1-sysid/joint_cmd"),
+                "joint_state": "g1-driver/joint_state",
+            },
             "outputs": ["joint_cmd_safe", "gripper_cmd_safe", "violation", "guard_stats"],
-            "env": {"AISLE_EMBODIMENT": "g1_right"},
+            "env": {"AISLE_EMBODIMENT": "g1_right", "AISLE_GUARD_START": "measured"},
         },
         {
             "id": "g1-driver",

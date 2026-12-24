@@ -4,7 +4,8 @@ Interposes on all motion command edges (BG-1; topology enforced by the
 validator, VAL-5). The clamping core is pure and unit-tested without dora
 or sim (CON-12): limits come exclusively from env/limits.toml (BG-2), and
 on violation the command is clamped — never dropped — to the nearest
-legal value while a violation JSON is published (BG-3). The guard must
+legal value while a violation JSON is published (BG-3). The one exception is
+the start on hardware, where the arm may be anywhere (BG-6). The guard must
 never crash the dataflow (BG-3) and adds <2 ms p99 per command (BG-4,
 measured in tests/unit/test_guard_latency.py).
 """
@@ -330,6 +331,53 @@ class EpisodeTimer:
         self._start = now
 
 
+#: BG-6: how near home the measured arm has to be, per joint. The calibration
+#: node starts within the same distance.
+START_RAD = 0.05
+#: a pose older than this says nothing about where the arm is
+START_STATE_MAX_AGE_S = 0.1
+#: the drivers' command lease: after this much silence they have let go of the
+#: arm, and it may be anywhere
+START_SILENCE_S = 0.2
+
+
+class StartGate:
+    """BG-6: on hardware nothing puts the arm at the home pose the guard computes
+    from, so a motion may start only with the arm measured to be there."""
+
+    def __init__(self, limits: GuardLimits) -> None:
+        self._home = np.asarray(limits.fallback_qpos, dtype=np.float32)[: limits.n_arm_dof]
+        self._pose: np.ndarray | None = None
+        self._pose_t = -math.inf
+        self._last_cmd_t = -math.inf
+        self.reported = False
+
+    def on_state(self, pose: np.ndarray, now: float) -> None:
+        self._pose, self._pose_t = np.asarray(pose).reshape(-1)[: len(self._home)], now
+
+    def moving(self, now: float) -> bool:
+        """Whether joint commands have kept coming since the arm was at home."""
+        return now - self._last_cmd_t <= START_SILENCE_S
+
+    def passes(self, now: float) -> bool:
+        """Whether a command that arrives now may go on."""
+        ok = self.moving(now) or self._is_home(now)
+        self.reported = self.reported and not ok
+        return ok
+
+    def on_joint_cmd(self, now: float) -> None:
+        """A joint command went on. Gripper commands do not count: the drivers let
+        go of the arm when joint commands stop."""
+        self._last_cmd_t = now
+
+    def _is_home(self, now: float) -> bool:
+        if self._pose is None or len(self._pose) != len(self._home):
+            return False
+        if now - self._pose_t > START_STATE_MAX_AGE_S:
+            return False
+        return bool(np.abs(self._pose - self._home).max() <= START_RAD)  # NaN: False
+
+
 def violation_payload(violation: dict, seq: int) -> dict:
     """BG-3: the published violation JSON is {reason, joint|axis, requested,
     clamped, seq}."""
@@ -365,6 +413,10 @@ def main(clock=None) -> None:
     lockstep = os.environ.get("AISLE_LOCKSTEP", "0").strip().lower() in ("1", "true", "yes")
     limits = load_limits(embodiment)
     fallback = np.asarray(limits.fallback_qpos, dtype=np.float32)
+    start = os.environ.get("AISLE_GUARD_START", "")
+    if start not in ("", "measured"):
+        raise SystemExit(f"AISLE_GUARD_START must be unset or 'measured', got {start!r} (BG-6)")
+    gate = StartGate(limits) if start else None
     is_mobile = embodiment == "mobile"
     base_limits = load_base_limits(embodiment) if is_mobile else None
     # MOB-3 keep-out geometry: the shelf AABBs and the base footprint radius
@@ -442,6 +494,15 @@ def main(clock=None) -> None:
             payload = violation_payload(v, s)
             send("violation", pa.array([json.dumps(payload)]), metadata, s=s)
             print(f"guard violation: {payload}", file=sys.stderr)
+
+    def refuse_start(metadata: dict) -> None:
+        # an edge, not one per command: see blind_stop_reported
+        if not gate.reported:
+            gate.reported = True
+            publish_violations(
+                [{"reason": "not_at_home", "axis": "cmd", "requested": None, "clamped": None}],
+                metadata,
+            )
 
     def refresh_blind(state: dict, now: float) -> tuple[bool, bool]:
         # (is the sim clock blind now, has it been blind long enough to stop
@@ -531,15 +592,28 @@ def main(clock=None) -> None:
             continue
         metadata = event.get("metadata") or {}
         now = clock()
-        if event["id"].startswith(("joint_cmd", "reset_joint_cmd")):
+        if event["id"] == "joint_state":
+            if gate is not None:
+                gate.on_state(event["value"].to_numpy(zero_copy_only=False), now)
+        elif event["id"].startswith(("joint_cmd", "reset_joint_cmd")):
             # reset_joint_cmd: the behavioral reset's motion (RST-2)
             # rides the SAME clamp path — the reset has no private
             # channel to the arm (VAL-5). Fleet mode wires N executors
             # as joint_cmd_0..N-1 inputs (dora input ids are unique per
             # node): the prefix match clamps them all identically, and
             # per-env state is already keyed by metadata env_id
+            if gate is not None and not gate.passes(now):
+                refuse_start(metadata)
+                continue
             env_id = parse_env_id(metadata)
             state = envs.setdefault(env_id, new_state())
+            if gate is not None:
+                if not gate.moving(now):  # a new motion, and the arm is at home (BG-6)
+                    state["last_safe"] = np.concatenate(
+                        [fallback[: limits.n_arm_dof], state["last_safe"][limits.n_arm_dof :]]
+                    )
+                    state["timer"].on_reset(now)
+                gate.on_joint_cmd(now)
             timed_out = state["timer"].timed_out(now, limits.wall_timeout_s)
             prev_arm = np.asarray(state["last_safe"], dtype=np.float32)[: limits.n_arm_dof]
             safe, violations = clamp_joint_cmd(
@@ -696,6 +770,9 @@ def main(clock=None) -> None:
             send("base_cmd_safe", pa.array(np.asarray(safe_b, dtype=np.float32)), metadata)
             publish_violations(violations, metadata)
         elif event["id"].startswith(("gripper_cmd", "reset_gripper_cmd")):
+            if gate is not None and not gate.passes(now):
+                refuse_start(metadata)
+                continue
             env_id = parse_env_id(metadata)
             state = envs.setdefault(env_id, new_state())
             timed_out = state["timer"].timed_out(now, limits.wall_timeout_s)

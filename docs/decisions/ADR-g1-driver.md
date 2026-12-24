@@ -401,3 +401,23 @@ folder keeps only the judged frames, seconds apart, and no `calibration.json`.
 The test makes its own. One still rendered picture, a simulated arm and no box:
 `hardware_dry_run`, and nothing about grasping. No registry manifest yet, for
 the same reason as above.
+
+## Amendment 2026-12-24 — a motion starts only with the arm at home
+
+**Decision.** (#712, option 1, owner approval 2026-12-24.) The guard computes speed
+and workspace limits from the home pose. In simulation a reset puts the arm
+there; on a robot nothing does. With `AISLE_GUARD_START=measured` the guard reads
+`joint_state` and passes nothing until every arm joint is measured within
+0.05 rad of home, the distance the calibration node uses. After 0.2 s without a
+joint command, the drivers' lease, it asks again, because the arm has been let
+go. A running motion is not stopped by it. A new motion restarts the episode
+timer, which on a robot has no reset to restart it.
+
+The guard drops these commands instead of clamping them, so BG-6 is an exception
+to BG-3. Passing home on as a hold would move the arm, and passing the measured
+pose on would make the driver take the arm and hold it stiffly where the operator
+wants to move it by hand.
+
+**Consequences.** Someone has to bring the arm home before every motion, and after
+every stop on the way. Every graph with a hardware driver has to set the switch;
+`tests/unit/test_guard_measured_start.py` checks the committed ones.
