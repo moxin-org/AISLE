@@ -49,6 +49,7 @@ import numpy as np
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS, G1_RIGHT_JOINTS
 from aisle.hardware.g1_gravity import right_arm_gravity
+from aisle.hardware.sysid import LogFile, RecordingArmBus
 from aisle.nodes.so101_driver import clamp_step
 
 DT_NS = 10_000_000  # node tick cadence (100 Hz, manifest parity with so101)
@@ -118,6 +119,7 @@ class LoopbackArmBus:
     joints, seeded telemetry, injectable mode_machine (CON-5). A write
     with weight 0 never moves the target — weight 0 means hands off."""
 
+    source = "loopback"
     STEP_RAD = 0.05  # faster than the driver may ask, so it hides no fault
 
     def __init__(
@@ -205,6 +207,8 @@ class Sdk2ArmBus:
     (idl/default.py:218): LowCmd_ has no field defaults. State comes from the
     `rt/lowstate` LowState_ subscription (:111-112), including mode_machine,
     with its age: the time since a message last moved the robot's `tick`."""
+
+    source = "hardware"
 
     def __init__(self, network_interface: str, body_hold: str, now_ns=time.monotonic_ns) -> None:
         from unitree_sdk2py.core.channel import (
@@ -569,7 +573,11 @@ def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
     lease_s = float(os.environ.get("AISLE_G1_LEASE_S", "0.2"))
     takeover_s = float(os.environ.get("AISLE_G1_TAKEOVER_S", "0.5"))
     state_timeout_s = float(os.environ.get("AISLE_G1_STATE_TIMEOUT_S", "0.1"))
+    log_path = os.environ.get("AISLE_G1_BUS_LOG", "")
     arm, gripper = make_buses(network, gripper_port)
+    if log_path:
+        header = {"source": arm.source, "kp": ARM_KP, "kd": ARM_KD}
+        arm = RecordingArmBus(arm, time.monotonic_ns, LogFile(log_path, header))
     print(
         f"g1-driver: arm={'loopback' if network == 'loopback' else network} "
         f"gripper={'loopback' if gripper_port == 'loopback' else gripper_port}",

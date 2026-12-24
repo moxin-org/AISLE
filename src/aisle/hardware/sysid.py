@@ -22,6 +22,10 @@ smoothed signals and the smoothing adds no bias. Pure (CON-5).
 
 from __future__ import annotations
 
+import json
+import sys
+from pathlib import Path
+
 import numpy as np
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS
@@ -84,16 +88,35 @@ def excitation(hold: np.ndarray, amplitude: float, lower: np.ndarray, upper: np.
     return np.concatenate(targets)
 
 
+class LogFile:
+    """A bus log on disk, one JSON line per row, each written at once so that
+    a killed driver leaves its log. A failed write ends the log and nothing
+    else: the driver has an arm to release. `fit` refuses what is left."""
+
+    def __init__(self, path: Path, header: dict) -> None:
+        self._file = open(path, "x", buffering=1)
+        self.append(header)
+
+    def append(self, row: dict) -> None:
+        if self._file is None:
+            return
+        try:
+            self._file.write(json.dumps(row) + "\n")
+        except OSError as error:
+            self._file = None
+            print(f"bus log stopped: {error}", file=sys.stderr)
+
+
 class RecordingArmBus:
     """Any arm bus, with what was measured and what was really sent (after
     the driver's own limits) kept per write. `t_ns` is when the state was
     new, not when it was read."""
 
-    def __init__(self, arm, now_ns) -> None:
+    def __init__(self, arm, now_ns, records: list | LogFile | None = None) -> None:
         self._arm = arm
         self._now_ns = now_ns
         self._state: dict | None = None
-        self.records: list[dict] = []
+        self.records = [] if records is None else records
 
     def read_state(self) -> dict:
         state = self._arm.read_state()
@@ -142,11 +165,12 @@ def _noise(q: np.ndarray) -> float:
 
 
 def _load(records: list[dict]) -> dict:
-    """The part of the log at full weight as arrays, or a refusal."""
+    """The part of the log at full weight as arrays, or a refusal. The weight
+    may rise and fall once: taking the arm and releasing it."""
     full = [i for i, r in enumerate(records) if r["weight"] >= 1.0]
     if not full:
         raise ValueError("the log never reaches full arm_sdk weight")
-    records = records[full[0] :]
+    records = records[full[0] : full[-1] + 1]
     if len(records) != len(full):
         raise ValueError("the arm_sdk weight dropped during the log: the driver let go")
     log = {}

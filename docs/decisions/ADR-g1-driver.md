@@ -257,9 +257,8 @@ was 63 %, with latency off by up to 14 ms.
   simulator's rotor inertia is this value minus the links' part, or comes from
   running the same excitation in the simulator and fitting both logs.
 
-**Not done.** Nothing here can move a robot. The excitation must reach the
-driver through the guard, which needs the hardware graph, and the driver does
-not write a bus log yet. The tool accepts only simulated logs until then.
+**Not done here.** The excitation as a node and the driver's bus log are in
+the amendment on the calibration graph. The tool accepts only simulated logs.
 
 ## Amendment 2026-12-24 — the driver keeps the guard's speed limit
 
@@ -279,3 +278,39 @@ guard's reference is not checked against the workspace, because the guard does
 not know that path exists. The guard should start from the measured pose or
 refuse until the arm is near home. It is in the frozen set (CON-7), so that is
 a separate change with human review.
+
+## Amendment 2026-12-24 — the calibration runs as a dataflow
+
+**Decision.** `aisle.hardware.sysid_node` sends the excitation through
+`budget-guard` to the driver, like any other producer. With
+`AISLE_G1_BUS_LOG=<path>` the driver writes what it measured and what it really
+sent, one JSON line per command. It refuses to write over an existing file, and
+a failed write ends the log, not the driver. The header's `source` comes from
+the arm bus itself: `simulated`, `loopback` or `hardware`.
+
+The node starts only when the driver would follow and every joint is within
+0.1 rad of the guard's home pose, because the guard does not check the way
+there (issue #712). It ends for good on any guard violation, any driver
+refusal or a closed input. It then falls silent and the lease releases the arm.
+It has no registry manifest: it is station maintenance, not a part an agent
+may compose.
+
+**Rehearsal.** `tests/graph/test_g1_sysid_graph.py` runs node, guard and the
+real driver process in real time on the simulated arm, then fits the driver's
+log. Four runs of seed 1, tick period 7.6 to 12.6 ms (1st to 99th percentile),
+largest error over the seven joints:
+
+| Parameter | Largest error |
+|---|---|
+| round-trip latency | 1.3 ms |
+| inertia | 4.7 % |
+| Coulomb friction | 1.6 % |
+| viscous friction | 13.7 % |
+| static offset | 0.001 Nm |
+
+The lowest torque ratio was 0.87 on the last wrist joint, against a limit of
+0.85, so a good log may now and then be refused and recorded again.
+
+**Still open.** `fit` rejects `hardware` logs until there is a station to
+define what such a log counts as. The node does not notice a blocked joint
+while moving; the driver bounds the push at 9 Nm and the fit refuses the log.
