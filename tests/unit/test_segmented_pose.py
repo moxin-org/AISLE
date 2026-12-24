@@ -88,6 +88,34 @@ def test_non_finite_depth_is_refused():
         estimate_pose(seg, depth, [17], BOX_H, _flat_backproject)
 
 
+def _camera_backproject(depth, pixels):
+    """A camera 1.2 m up looking straight down, 0.3 m beside the box; depth 0 is
+    the camera itself."""
+    pixels = np.asarray(pixels)
+    z = depth[pixels[:, 1], pixels[:, 0]].astype(float)
+    x, y = ((pixels[:, i] - 200) / 500.0 * z for i in (0, 1))
+    return np.stack([x, y, 1.2 - z], axis=1)
+
+
+@pytest.mark.parametrize("every", [150, 20, 3])
+def test_pixels_without_depth_do_not_move_the_pose(every):
+    """TC-9, SPEC 010 depth_overhead "0 = invalid": a real depth camera leaves
+    holes. Back-projected they sit at the camera, above every box (#716)."""
+    seg, depth = _scene(np.s_[35:60, 2:32], top_z=0.8, background_z=1.0)
+    whole = estimate_pose(seg, depth, [17], BOX_H, _camera_backproject)
+    holes = np.arange(depth.size).reshape(depth.shape) % every == 0
+    est = estimate_pose(seg, np.where(holes, 0, depth), [17], BOX_H, _camera_backproject)
+    assert est["pos"] == pytest.approx(whole["pos"], abs=0.001)
+
+
+def test_a_box_that_is_mostly_holes_is_refused():
+    """TC-9: the pixel floor counts the pixels that carry a depth (#716)."""
+    seg, depth = _scene(np.s_[20:40, 10:40])
+    depth[20:34, 10:40] = 0
+    with pytest.raises(PoseRefused, match="180 px"):
+        estimate_pose(seg, depth, [17], BOX_H, _flat_backproject)
+
+
 def test_top_surface_beats_a_whole_mask_average_when_edges_hit_the_shelf():
     """Edge pixels straddle the silhouette and pick up whatever is behind, so
     averaging the WHOLE mask pulls z down. Taking the top depth band is the
