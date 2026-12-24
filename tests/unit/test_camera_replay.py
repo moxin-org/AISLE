@@ -117,6 +117,23 @@ def test_a_frame_of_another_size_than_the_calibration_is_refused(recording):
         CameraReplay(recording).tick(START)
 
 
+def test_depth_that_is_not_in_metres_is_refused(recording):
+    """TC table: a depth camera's own integers are millimetres."""
+    frame = {"rgb": np.zeros((6, 8, 3), np.uint8), "depth": np.full((6, 8), 750, np.uint16)}
+    write_camera_frame(recording / "frames", "overhead", STAMPS[0], frame)
+    with pytest.raises(ValueError, match="metres"):
+        CameraReplay(recording).tick(START)
+
+
+def test_an_overhead_recording_without_depth_is_refused_at_the_start(recording):
+    """TC-9: the pose node would wait for ever and not say why."""
+    for stamp in STAMPS:
+        frame = {"rgb": np.zeros((6, 8, 3), np.uint8)}
+        write_camera_frame(recording / "frames", "overhead", stamp, frame)
+    with pytest.raises(ValueError, match="depth"):
+        CameraReplay(recording)
+
+
 @pytest.mark.parametrize("missing", ["calibration.json", "frames"])
 def test_an_incomplete_recording_is_refused_at_the_start(recording, missing):
     """HWP-3: no default calibration, no silent camera."""

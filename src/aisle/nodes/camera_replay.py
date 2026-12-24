@@ -1,17 +1,19 @@
 """camera-replay: recorded frames, sent the way a camera on the robot would.
 
 It stands in for the camera driver in a hardware graph that has no camera yet
-(HWP-8), so what it sends is `hardware_dry_run`, never robot evidence. The
-recording is a run's trace folder with captured frames
-(`frames/<camera>/<stamp>.npz`, `aisle.harness.trace_recorder`) and the
-calibration they were taken with as `calibration.json` (VER-8).
+(HWP-8), so what it sends is `hardware_dry_run`, never robot evidence. A
+recording is `frames/<camera>/<stamp>.npz`, the layout of
+`aisle.harness.trace_recorder`, and the VER-8 block the frames were taken with
+as `calibration.json`. A run's trace folder is not one as it stands: it has no
+such file, and its frames are the judged ones only, seconds apart.
 
 Frames leave at their recorded spacing. `sim_time_ns` is the capture time on
 the host's monotonic clock, the one the arm driver stamps its states with
-(HWP-7). Colour and depth of one frame share it. A late tick sends the newest
-frame only and `source_seq` shows the gap. The recording plays once: repeating
-it would show an old scene as a new one. Simulator truth in the recording is
-not sent (TC-9).
+(HWP-7; the uncertainty of that alignment is not measured). Colour and depth of
+one frame share it. A late tick sends the newest frame only and `source_seq`
+shows the gap. The recording plays once: repeating it would show an old scene as
+a new one. Simulator truth in the recording is not sent
+(TC-9).
 """
 
 from __future__ import annotations
@@ -41,6 +43,8 @@ class CameraReplay:
         }
         if not self._left["overhead"]:
             raise ValueError(f"{recording}: no overhead frames")
+        if not any(self._has_depth(path) for _, _, path in self._left["overhead"]):
+            raise ValueError(f"{recording}: no overhead frame has depth")
         self._first_ns = min(rows[0][1] for rows in self._left.values() if rows)
         self._start_ns: int | None = None
 
@@ -82,11 +86,19 @@ class CameraReplay:
             ]
         return out
 
+    @staticmethod
+    def _has_depth(path: Path) -> bool:
+        with np.load(path, allow_pickle=False) as data:
+            return "depth" in data
+
     def _images(self, camera: str, path: Path) -> list[tuple[str, np.ndarray]]:
         with np.load(path, allow_pickle=False) as data:
             images = [("rgb", data["rgb"].astype(np.uint8, casting="safe"))]
             if camera == "overhead" and "depth" in data:
-                depth = data["depth"].astype(np.float32, casting="same_kind")
+                depth = data["depth"]
+                if not np.issubdtype(depth.dtype, np.floating):
+                    raise ValueError(f"{path}: depth is {depth.dtype}, not float metres")
+                depth = depth.astype(np.float32)
                 valid = np.isfinite(depth) & (depth > 0)
                 images.append(("depth", np.where(valid, depth, np.float32(0))))
         width, height = self.calibration[camera]["resolution"]
@@ -106,6 +118,7 @@ class CameraReplay:
 
 def main() -> None:  # pragma: no cover - dora runtime
     import os
+    import sys
     import time
 
     import pyarrow as pa
@@ -130,6 +143,7 @@ def main() -> None:  # pragma: no cover - dora runtime
         for topic, image, meta in replay.tick(now_ns):
             send(topic, pa.array(image), meta)
         if replay.done:
+            print("camera-replay: the recording is over", file=sys.stderr)
             break
 
 

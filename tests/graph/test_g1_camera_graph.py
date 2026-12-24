@@ -159,7 +159,8 @@ def test_a_camera_frame_becomes_a_whole_pick_motion(run, tmp_path):
     found = np.array(rows["target_pose"][0]["values"][:3])
     assert np.abs(found - truth).max() < 0.005
     assert "violation" not in rows
-    assert not any(json.loads(r["text"])["reason"] for r in rows["driver_info"][:1])
+    let_go = [r["wall_t"] for r in rows["driver_info"] if json.loads(r["text"])["reason"]]
+    assert all(t > rows["joint_cmd_safe"][-1]["wall_t"] for t in let_go)  # only once it is over
     arm = np.array([r["values"][:7] for r in rows["joint_state"]])
     assert np.abs(arm - arm[0]).max() > 0.5  # it went somewhere
     grip = np.array([r["values"][0] for r in rows["gripper_state"]])
