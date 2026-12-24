@@ -1368,6 +1368,34 @@ def test_generated_is_never_derived_from_new_tokens():
     assert new != generated
 
 
+def test_a_claude_message_counts_once_however_many_rows_it_spans():
+    """HAR-5 (#723): Claude Code sends one row per content block and repeats the
+    message's usage on each. The first message here is the start of gateway pilot
+    session 1, which was counted three times. A later row may report more output."""
+    from campaign import UsageCounter, parse_generated_claude
+
+    def row(message_id, created, output):
+        usage = {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": created,
+            "cache_read_input_tokens": 14655,
+            "output_tokens": output,
+        }
+        return json.dumps({"type": "assistant", "message": {"id": message_id, "usage": usage}})
+
+    lines = [row("a", 14013, 6)] * 3 + [row("b", 100, 4), row("b", 100, 9), row("a", 14013, 6)]
+    expected = (2 + 14013 + 6) + (2 + 100 + 9)
+    assert parse_usage_claude(lines) == expected
+    assert parse_generated_claude(lines) == 6 + 9
+    counter = UsageCounter("claude")
+    totals = []
+    for line in lines:
+        counter.feed(line)
+        totals.append(counter.total)
+    assert (counter.total, counter.generated) == (expected, 6 + 9)
+    assert totals == sorted(totals)  # a ceiling must never see the spend go down
+
+
 def test_the_session_record_carries_both_units(tmp_path, monkeypatch):
     """ADR-43: every campaign record carries BOTH, never summed. An ADR whose
     rule nothing records is documentation — and a cross-arm claim citing
