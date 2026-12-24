@@ -7,9 +7,10 @@ on a hardware monotonic clock (HWP-7). The wire order is the frozen
 `g1_right` profile (TC-5): 7 right-arm joints + 2 Dex1-1 finger positions.
 
 Three SO-101 gaps are closed here by design (outer-loop entry #2):
-- a lease watchdog: no command within AISLE_G1_LEASE_S stops following and
+- a lease watchdog: no joint_cmd within AISLE_G1_LEASE_S stops following and
   ramps the arm_sdk weight to 0, and a LATER command never silently
-  re-takes the arm — only the reset reply path re-arms explicitly;
+  re-takes the arm — only the reset reply path re-arms explicitly. A robot
+  state older than AISLE_G1_STATE_TIMEOUT_S does the same;
 - `gripper_cmd`/`gripper_state` are normalized 0..1 with the CONTRACT
   semantics (env/CONTRACT.md:19,41: 0.0 = open … 1.0 = closed), never
   radians in a joint
@@ -39,16 +40,25 @@ from __future__ import annotations
 
 import os
 import random
+import signal
 import sys
 import time
+from collections import deque
 
 import numpy as np
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS, G1_RIGHT_JOINTS
+from aisle.hardware.g1_gravity import right_arm_gravity
 from aisle.nodes.so101_driver import clamp_step
 
 DT_NS = 10_000_000  # node tick cadence (100 Hz, manifest parity with so101)
-MAX_STEP_RAD = 0.05  # per-tick delta clamp, the driver-level belt under the guard
+MAX_STEP_RAD = 0.05  # per-tick clamp on the reference, the driver-level belt under the guard
+ARM_KP, ARM_KD = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75@814556d1
+#: how far the reference may lead the measured arm. Bounds the PD torque at
+#: ARM_KP * MAX_LEAD_RAD = 9 Nm, which is what a blocked arm pushes with.
+MAX_LEAD_RAD = 0.15
+#: joint effort limits of the vendored URDF, wire order
+ARM_EFFORT_NM = np.array([25.0, 25.0, 25.0, 25.0, 25.0, 13.4, 13.4])
 N_ARM = len(G1_RIGHT_ARM_JOINTS)
 JOINT_NAMES = G1_RIGHT_JOINTS  # re-export, never redefined (outer-loop addendum)
 MODE_MACHINE_REQUIRED = 15  # g1_29dof_mode_15_with_dex1_1
@@ -105,14 +115,17 @@ class LoopbackArmBus:
         self.target = self.q.copy()
         self.mode_machine = mode_machine
         self.weight_log: list[float] = []
+        self.last_tau_ff = np.zeros(N_ARM)
         self.last_weight = 0.0
         self.current_a = 0.3
         self.temperature_c = 32.0
         self.connected = True
+        self.age_ns = 0  # injectable: how old the reported state is
         self._now_ns = now_ns
 
-    def write_arm(self, q_cmd: np.ndarray, weight: float) -> None:
+    def write_arm(self, q_cmd: np.ndarray, weight: float, tau_ff: np.ndarray) -> None:
         self.weight_log.append(float(weight))
+        self.last_tau_ff = np.asarray(tau_ff, dtype=float).copy()
         self.last_weight = float(weight)
         if weight > 0.0:
             self.target = np.asarray(q_cmd, dtype=np.float32)[:N_ARM].copy()
@@ -122,6 +135,7 @@ class LoopbackArmBus:
         return {
             "q": self.q.copy(),
             "mode_machine": self.mode_machine,
+            "age_ns": self.age_ns,
             "current_a": self.current_a + self._rng.uniform(-0.02, 0.02),
             "temperature_c": self.temperature_c + self._rng.uniform(-0.5, 0.5),
         }
@@ -162,16 +176,19 @@ class LoopbackGripperBus:
         self.connected = False
 
 
-class Sdk2ArmBus:  # pragma: no cover — hardware-only by construction
+class Sdk2ArmBus:
     """The real arm bus: unitree_sdk2py behind write_arm/read_state.
 
     Message construction follows example/g1/high_level/
-    g1_arm7_sdk_dds_example.py@814556d1 line for line: publisher
+    g1_arm7_sdk_dds_example.py@814556d1, for the right arm only: publisher
     `rt/arm_sdk` with LowCmd_ (:107), right-arm motor_cmd slots 22-28 with
-    tau=0, kp=60, kd=1.5 (:74-75, indices :55-64), the 0..1 takeover
+    kp=60, kd=1.5 (:74-75, indices :55-64), the 0..1 takeover
     weight in motor_cmd[29].q (:135,:168), and CRC over the whole LowCmd
-    before every write (:173). State comes from the `rt/lowstate`
-    LowState_ subscription (:111-112), including mode_machine."""
+    before every write (:173). The example sends tau=0; this driver sends the
+    gravity torque there. The message comes from the SDK's own factory
+    (idl/default.py:218): LowCmd_ has no field defaults. State comes from the
+    `rt/lowstate` LowState_ subscription (:111-112), including mode_machine,
+    with its age: the time since a message last moved the robot's `tick`."""
 
     def __init__(self, network_interface: str, now_ns=time.monotonic_ns) -> None:
         from unitree_sdk2py.core.channel import (
@@ -179,14 +196,17 @@ class Sdk2ArmBus:  # pragma: no cover — hardware-only by construction
             ChannelPublisher,
             ChannelSubscriber,
         )
+        from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
         from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
         from unitree_sdk2py.utils.crc import CRC
 
         ChannelFactoryInitialize(0, network_interface)
-        self._LowCmd = LowCmd_
+        self._new_low_cmd = unitree_hg_msg_dds__LowCmd_
+        self._now_ns = now_ns
         self._crc = CRC()
-        self._kp, self._kd = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75
-        self.low_state = None
+        #: (message, host time its robot tick was first seen), replaced as one
+        #: value because the SDK calls the handler from its own thread
+        self._received: tuple | None = None
         self.last_weight = 0.0
         self.connected = False
         self._pub = ChannelPublisher("rt/arm_sdk", LowCmd_)  # :107
@@ -196,36 +216,37 @@ class Sdk2ArmBus:  # pragma: no cover — hardware-only by construction
         self.connected = True
 
     def _on_low_state(self, msg) -> None:
-        self.low_state = msg
+        last = self._received
+        fresh = last is None or msg.tick != last[0].tick
+        self._received = (msg, self._now_ns() if fresh else last[1])
 
-    def write_arm(self, q_cmd: np.ndarray, weight: float) -> None:
-        cmd = self._LowCmd()
+    def write_arm(self, q_cmd: np.ndarray, weight: float, tau_ff: np.ndarray) -> None:
+        cmd = self._new_low_cmd()
         for i in range(N_ARM):  # right-arm slots 22-28 (:55-64)
             slot = cmd.motor_cmd[G1_MOTOR_OFFSET + i]
-            slot.tau = 0.0
+            slot.tau = float(tau_ff[i])
             slot.q = float(q_cmd[i])
             slot.dq = 0.0
-            slot.kp = self._kp
-            slot.kd = self._kd
+            slot.kp = ARM_KP
+            slot.kd = ARM_KD
         cmd.motor_cmd[G1_WEIGHT_SLOT].q = float(np.clip(weight, 0.0, 1.0))  # :135
         cmd.crc = self._crc.Crc(cmd)  # :173
         self._pub.Write(cmd)
         self.last_weight = float(weight)
 
     def read_state(self) -> dict:
-        if self.low_state is None:
-            return {"q": np.zeros(N_ARM, dtype=np.float32), "mode_machine": None}
-        q = np.array(
-            [float(self.low_state.motor_state[G1_MOTOR_OFFSET + i].q) for i in range(N_ARM)],
-            dtype=np.float32,
-        )
-        state = {"q": q, "mode_machine": int(getattr(self.low_state, "mode_machine", 0) or 0)}
-        motor = self.low_state.motor_state[G1_MOTOR_OFFSET]
-        for key, attr in (("current_a", "tau_est"), ("temperature_c", "temperature")):
-            value = getattr(motor, attr, None)
-            if value is not None:
-                state[key] = float(value)
-        return state
+        if self._received is None:
+            return {"q": None, "mode_machine": None}
+        msg, fresh_ns = self._received
+        motors = [msg.motor_state[G1_MOTOR_OFFSET + i] for i in range(N_ARM)]
+        # current is not in MotorState_: left out, never derived from tau_est
+        return {
+            "q": np.array([float(m.q) for m in motors], dtype=np.float32),
+            "mode_machine": int(msg.mode_machine),
+            "age_ns": max(self._now_ns() - fresh_ns, 0),
+            "tau_est_nm": [float(m.tau_est) for m in motors],
+            "temperature_c": float(max(t for m in motors for t in m.temperature)),
+        }
 
     def disconnect(self) -> None:
         self.connected = False
@@ -267,10 +288,15 @@ def make_buses(
     importing unitree_sdk2py ONLY on the real path, so CI never needs it."""
     if not network_interface:
         raise ValueError("AISLE_G1_NETWORK_INTERFACE must be set (interface name or 'loopback')")
-    if network_interface == "loopback":
-        arm: LoopbackArmBus | Sdk2ArmBus = LoopbackArmBus(now_ns=now_ns)
-    else:
-        arm = Sdk2ArmBus(network_interface, now_ns=now_ns)
+    if network_interface != "loopback":
+        raise HardwarePending(
+            "Sdk2ArmBus: the arm_sdk weight is shared by both arms and the waist "
+            "(g1_arm7_sdk_dds_example.py@814556d1 commands 17 joints). This driver commands "
+            "the right arm only, which would leave the other ten joints at zero gain. G1H-4 "
+            "forbids commanding the torso, so the owner must settle this first. "
+            f"Interface {network_interface!r} recorded; refusing to take the arm."
+        )
+    arm: LoopbackArmBus | Sdk2ArmBus = LoopbackArmBus(now_ns=now_ns)
     if gripper_port == "loopback":
         gripper: LoopbackGripperBus | Dex1GripperBus = LoopbackGripperBus(now_ns=now_ns)
     else:
@@ -291,34 +317,65 @@ class G1Driver:
         *,
         lease_s: float = 0.2,
         takeover_s: float = 0.5,
+        state_timeout_s: float = 0.1,
         now_ns=time.monotonic_ns,
     ) -> None:
+        if takeover_s * 1e9 < DT_NS:
+            raise ValueError(
+                f"takeover_s={takeover_s} is shorter than one tick: the weight would step (G1H-3)"
+            )
         self.arm = arm
         self.gripper = gripper
         self.lease_ns = int(float(lease_s) * 1e9)
         self.takeover_ns = int(float(takeover_s) * 1e9)
+        self.state_timeout_ns = int(float(state_timeout_s) * 1e9)
         self._now_ns = now_ns
         self.armed = True
+        self.stopping = False
         self.weight = 0.0
         self.target: np.ndarray | None = None
-        self.grip_target = 0.0
+        self.ref: np.ndarray | None = None  # what the bus was last told to hold
+        self.engaged = False  # has this process ever taken the arm?
+        self.grip_target: float | None = None
         self.last_cmd_ns: int | None = None
         self.last_tick_ns: int | None = None
         self.reason: str | None = None
-        self.telemetry: list[dict] = []
+        #: the last minute at 100 Hz; the reason also leaves in bridge_info
+        self.telemetry: deque[dict] = deque(maxlen=6000)
+        self.rejected = 0
         self._tick_count = 0
-        self._sent_info = False
+        self._sent_reason: str | None = "not sent yet"
 
     # -- inputs -----------------------------------------------------------
     def on_joint_cmd(self, wire: np.ndarray) -> None:
         """joint_cmd takes the FIRST 7 wire slots (arm only; fingers ride
-        gripper_cmd)."""
-        self.target = np.asarray(wire, dtype=np.float32).reshape(-1)[:N_ARM].copy()
+        gripper_cmd). A short or non-finite command is refused and does not
+        renew the lease; nor does one that arrives after the lease ran out."""
+        q = np.asarray(wire, dtype=np.float32).reshape(-1)[:N_ARM]
+        if q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
+            self.rejected += 1
+            return
+        self._check_lease()
+        self.target = q.copy()
         self.last_cmd_ns = self._now_ns()
 
     def on_gripper_cmd(self, grip: float) -> None:
+        """Never renews the lease: the lease is about the arm's producer."""
+        if not np.isfinite(grip):
+            self.rejected += 1
+            return
         self.grip_target = float(np.clip(grip, 0.0, 1.0))  # normalized, never radians
-        self.last_cmd_ns = self._now_ns()
+
+    def _check_lease(self) -> None:
+        """Latch an expired lease. Checked on every tick and before a command
+        may renew it, so a stalled loop cannot let a late command through."""
+        expired = self.last_cmd_ns is not None and self._now_ns() - self.last_cmd_ns > self.lease_ns
+        if self.armed and expired:
+            self.reason = (
+                f"lease_expired: no joint_cmd within {self.lease_ns / 1e9:.3f}s "
+                "(AISLE_G1_LEASE_S); weight ramped to 0, explicit reset required to re-arm"
+            )
+            self.armed = False
 
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
         """TC-6: hardware has no teleport — always refuse; the refusal is
@@ -330,6 +387,7 @@ class G1Driver:
         back, ramping from whatever weight the release had reached."""
         self.armed = True
         self.target = None
+        self.grip_target = None
         self.last_cmd_ns = None
         self.reason = None
         payload = {
@@ -351,7 +409,7 @@ class G1Driver:
         # mode_mismatch (that refusal is reserved for an integer that is
         # present and wrong, and once latched only reset recovers).
         mode_ok = mode is not None and mode == MODE_MACHINE_REQUIRED
-        lease_ok = self.last_cmd_ns is None or (now - self.last_cmd_ns) <= self.lease_ns
+        state_ok = state.get("age_ns", 0) <= self.state_timeout_ns
         if mode is not None and not mode_ok:
             self.reason = (
                 f"mode_mismatch: mode_machine={state['mode_machine']} "
@@ -359,18 +417,22 @@ class G1Driver:
                 "refusing torque"
             )
             self.armed = False
-        elif self.armed and not lease_ok:
+        elif self.armed and not state_ok:
             self.reason = (
-                f"lease_expired: no command within {self.lease_ns / 1e9:.3f}s "
-                "(AISLE_G1_LEASE_S); weight ramped to 0, explicit reset required to re-arm"
+                f"state_stale: no new robot state within {self.state_timeout_ns / 1e9:.3f}s "
+                "(AISLE_G1_STATE_TIMEOUT_S); weight ramped to 0, explicit reset required to re-arm"
             )
             self.armed = False
-        elif mode is None:
+        else:
+            self._check_lease()
+        if mode is None and self.armed:
+            # not latched: the first valid state follows
             self.reason = "awaiting_state: no rt/lowstate yet; not following, not refused"
-            self.armed = True  # not latched: the first valid state follows
         elif self.reason and "awaiting_state" in self.reason:
             self.reason = None  # first real state arrived: clear the startup reason
-        following = self.armed and mode_ok and self.target is not None
+        following = (
+            self.armed and mode_ok and state_ok and self.target is not None and not self.stopping
+        )
         # G1H-3: one tick moves the weight by at most one nominal beat. Time
         # the loop spent stalled was never transmitted as a ramp, so it does
         # not count toward one: a late tick resumes the ramp where it stopped.
@@ -378,19 +440,28 @@ class G1Driver:
         self.weight = float(np.clip(self.weight + (step if following else -step), 0.0, 1.0))
         q7 = state["q"]
         if following:
-            q_cmd = clamp_step(q7, self.target, MAX_STEP_RAD)
-            self.arm.write_arm(q_cmd, self.weight)
-            self.gripper.write(self.grip_target)
-        else:
+            start = q7 if self.ref is None else self.ref
+            stepped = clamp_step(start, self.target, MAX_STEP_RAD)
+            self.ref = np.clip(stepped, q7 - MAX_LEAD_RAD, q7 + MAX_LEAD_RAD)
+            self._write_arm(self.ref, q7)
+            self.engaged = True
+            if self.grip_target is not None:  # none since the reset: leave it
+                self.gripper.write(self.grip_target)
+        elif q7 is not None and self.engaged:  # before that the bus is not ours
             # G1-D-r1 def. 1: the release is GRADUAL — write the ramped
-            # weight (not 0) while holding the current pose q7, so the
-            # motion controller resumes torque smoothly; only at weight 0
-            # is the bus fully hands-off.
-            self.arm.write_arm(q7, self.weight)
+            # weight (not 0) while the reference stays where it was, so the
+            # motion controller resumes torque smoothly. At weight 0 the bus
+            # is hands-off and the next takeover starts from the measured pose.
+            hold = q7 if self.weight == 0.0 or self.ref is None else self.ref
+            self._write_arm(hold, q7)
+            self.ref = hold if self.weight > 0.0 else None
             # G1-D-r1 def. 4: frozen, not chasing the stale target.
             self.gripper.write(self.gripper.read())
         grip_q = self.gripper.read()
-        joint_state = np.concatenate([q7, fingers_from_grip(grip_q)])
+        # HWP-6: a pose never received, or too old to act on, is not published
+        joint_state = (
+            np.concatenate([q7, fingers_from_grip(grip_q)]) if q7 is not None and state_ok else None
+        )
         self.telemetry.append(
             {"tick": self._tick_count, "weight": self.weight, "reason": self.reason}
         )
@@ -401,7 +472,7 @@ class G1Driver:
             "reason": self.reason,
             "sim_time_ns": int(now),  # hardware monotonic, HWP-7 wording in bridge_info
         }
-        if not self._sent_info:
+        if self.reason != self._sent_reason:  # first tick, then every change
             out["bridge_info"] = {
                 "backend": "g1-hardware",
                 "clock": "hardware_monotonic",  # HWP-7: never described as sim time
@@ -409,9 +480,43 @@ class G1Driver:
                 "n_envs": 1,
                 "mode_machine_required": MODE_MACHINE_REQUIRED,
                 "sdk2_pin": SDK2_PIN,
+                "reason": self.reason,
             }
-            self._sent_info = True
+            self._sent_reason = self.reason
         return out
+
+    def _write_arm(self, reference: np.ndarray, q7: np.ndarray) -> None:
+        """The reference with the torque that carries the arm's weight, kept
+        low enough that PD torque and feedforward together respect the
+        joint's effort limit."""
+        room = ARM_EFFORT_NM - ARM_KP * MAX_LEAD_RAD
+        tau_ff = np.clip(right_arm_gravity(q7), -room, room)
+        self.arm.write_arm(reference, self.weight, tau_ff)
+
+    def shutdown(self, sleep=time.sleep) -> None:
+        """G1H-3: ramp the weight to 0 before the node stops publishing. A
+        killed process cannot do this, and a driver restarted after a kill
+        does not know the weight it left behind; both are drills for the
+        station (HWP-10)."""
+        self.stopping = True
+        while self.weight > 0.0:
+            self.tick()
+            sleep(DT_NS / 1e9)
+
+
+def stop_on_signals() -> None:
+    """The first stop signal unwinds the event loop so the release runs; the
+    ones after it are ignored, or they would cut the release short. Python
+    runs a handler only between events, so this relies on the tick timer."""
+    signals = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+    def stop(signum, _frame) -> None:
+        for each in signals:
+            signal.signal(each, signal.SIG_IGN)
+        raise SystemExit(128 + signum)
+
+    for each in signals:
+        signal.signal(each, stop)
 
 
 def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
@@ -426,15 +531,19 @@ def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
     gripper_port = os.environ.get("AISLE_G1_GRIPPER_PORT", "")
     lease_s = float(os.environ.get("AISLE_G1_LEASE_S", "0.2"))
     takeover_s = float(os.environ.get("AISLE_G1_TAKEOVER_S", "0.5"))
+    state_timeout_s = float(os.environ.get("AISLE_G1_STATE_TIMEOUT_S", "0.1"))
     arm, gripper = make_buses(network, gripper_port)
     print(
         f"g1-driver: arm={'loopback' if network == 'loopback' else network} "
         f"gripper={'loopback' if gripper_port == 'loopback' else gripper_port}",
         file=sys.stderr,
     )
-    driver = G1Driver(arm, gripper, lease_s=lease_s, takeover_s=takeover_s)
+    driver = G1Driver(
+        arm, gripper, lease_s=lease_s, takeover_s=takeover_s, state_timeout_s=state_timeout_s
+    )
 
     node = Node()
+    stop_on_signals()
     seq: dict[str, int] = {}
 
     def send(topic: str, value, metadata: dict | None = None) -> None:
@@ -463,17 +572,22 @@ def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
             elif eid == "tick":
                 out = driver.tick()
                 meta = {"sim_time_ns": out["sim_time_ns"], "env_id": 0}
-                send("joint_state", pa.array(out["joint_state"]), meta)
+                if out["joint_state"] is not None:
+                    send("joint_state", pa.array(out["joint_state"]), meta)
                 send(
                     "gripper_state",
                     pa.array(np.array([out["gripper_state"]], dtype=np.float32)),
                     meta,
                 )
                 if "bridge_info" in out:
+                    print(f"g1-driver: reason={out['reason']}", file=sys.stderr)
                     send("bridge_info", pa.array([json.dumps(out["bridge_info"])]), meta)
     finally:
-        arm.disconnect()
-        gripper.disconnect()
+        try:
+            driver.shutdown()
+        finally:
+            arm.disconnect()
+            gripper.disconnect()
 
 
 if __name__ == "__main__":
