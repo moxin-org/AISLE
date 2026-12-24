@@ -123,13 +123,18 @@ def test_silence_ends_the_lease_and_only_a_reset_brings_the_arm_back(records):
 
 @pytest.mark.parametrize("records", ["gated_g1.py"], indirect=True)
 def test_the_gateway_records_every_command_the_guard_sent(records, tmp_path):
-    """THR-8: arrivals, releases and receipts agree, and nothing was refused."""
+    """THR-8: none is lost before the gateway, and releases match receipts."""
     audit, receipts = (
         [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
         for name in ("actuation-audit.jsonl", "actuation-receipts.jsonl")
     )
     released = [r["payload_hash"] for r in audit if r["decision"] == "released"]
     applied = [r["payload_hash"] for r in receipts if r["decision"] == "receipt"]
-    assert len(applied) > HOLD_TICKS and applied == released
+    assert len(applied) > HOLD_TICKS / 2 and applied == released
+    arrived = [r for r in audit if r["decision"] == "arrival"]
+    sent = [r for r in records if r["id"] == "joint_cmd_safe"]
+    assert len(arrived) >= len(sent) > HOLD_TICKS  # the recorder leaves first
+    skipped = {r["reason"] for r in receipts if r["decision"] == "not_forwarded"}
+    assert skipped <= {"superseded", "driver_released", "shutdown"}
     assert not {r["decision"] for r in audit} & {"hold", "refuse", "stop"}
     assert "reset" in {r["decision"] for r in receipts}

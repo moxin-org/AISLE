@@ -24,7 +24,9 @@ def _q(source: str) -> dict:
     return {"source": source, "queue_size": 100}
 
 
-def _run(tmp_path: Path, dataflow, start_offset=0.0, blocked=False) -> tuple[dict, Path]:
+def _run(
+    tmp_path: Path, dataflow, start_offset=0.0, blocked=False, gated=False
+) -> tuple[dict, Path]:
     """The motion node's own verdict, and the driver's log."""
     out, log = tmp_path / "records.jsonl", tmp_path / "bus.jsonl"
     nodes = [
@@ -58,6 +60,8 @@ def _run(tmp_path: Path, dataflow, start_offset=0.0, blocked=False) -> tuple[dic
                 "AISLE_G1_BUS_LOG": str(log),
                 "REHEARSAL_START_OFFSET": str(start_offset),
                 "REHEARSAL_BLOCKED": str(int(blocked)),
+                "REHEARSAL_GATED": str(int(gated)),
+                "AISLE_GATEWAY_RECORDS": str(tmp_path),
             },
         },
         {
@@ -82,8 +86,9 @@ def _run(tmp_path: Path, dataflow, start_offset=0.0, blocked=False) -> tuple[dic
 
 
 def test_the_calibration_recovers_the_arm_it_was_not_told(tmp_path, dataflow):
-    """HWP-8: the tolerances of the offline rehearsal, with real timer jitter."""
-    result, log = _run(tmp_path, dataflow)
+    """HWP-8: the tolerances of the offline rehearsal, with real timer jitter and
+    with the actuation gateway in the driver, which refuses unstamped commands."""
+    result, log = _run(tmp_path, dataflow, gated=True)
     assert result == {"ok": True, "reason": None}
     run = subprocess.run(
         [sys.executable, REPO_ROOT / "tools" / "g1_sysid.py", "fit", log],

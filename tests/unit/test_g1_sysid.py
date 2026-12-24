@@ -143,14 +143,20 @@ def test_excitation_refuses_a_pose_too_close_to_a_limit():
 
 
 @pytest.mark.unit
-def test_recorder_keeps_what_was_sent_and_dates_the_state_by_its_age():
+def test_recorder_keeps_what_was_sent_and_the_time_the_bus_gives():
     """HWP-7: a state is as old as it is, not as fresh as the read."""
 
     class Arm:
         sent = None
 
         def read_state(self):
-            return {"q": np.zeros(7), "mode_machine": 15, "age_ns": 3, "tau_est_nm": [1.0] * 7}
+            return {
+                "q": np.zeros(7),
+                "mode_machine": 15,
+                "age_ns": 3,
+                "t_ns": 2,
+                "tau_est_nm": [1.0] * 7,
+            }
 
         def write_arm(self, *args):
             self.sent = args

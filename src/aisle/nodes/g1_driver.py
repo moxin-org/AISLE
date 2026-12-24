@@ -114,6 +114,15 @@ def grip_from_fingers(fingers: np.ndarray) -> float:
     return (FINGER_UPPER_M - mean) / FINGER_TRAVEL_M
 
 
+def as_floats(value) -> np.ndarray:
+    """Flat float32 values; empty when they are not numbers, which every
+    shape check then refuses."""
+    try:
+        return np.asarray(value, dtype=np.float32).reshape(-1)
+    except (TypeError, ValueError):
+        return np.empty(0, dtype=np.float32)
+
+
 class LoopbackArmBus:
     """Pure-python G1 arm double: first-order lag over the 7 right-arm
     joints, seeded telemetry, injectable mode_machine (CON-5). A write
@@ -154,6 +163,7 @@ class LoopbackArmBus:
             "q": self.q.copy(),
             "mode_machine": self.mode_machine,
             "age_ns": self.age_ns,
+            "t_ns": self._now_ns() - self.age_ns,
             "current_a": self.current_a + self._rng.uniform(-0.02, 0.02),
             "temperature_c": self.temperature_c + self._rng.uniform(-0.5, 0.5),
         }
@@ -283,6 +293,7 @@ class Sdk2ArmBus:
             "q": np.array([float(m.q) for m in motors], dtype=np.float32),
             "mode_machine": int(msg.mode_machine),
             "age_ns": max(self._now_ns() - fresh_ns, 0),
+            "t_ns": fresh_ns,
             "tau_est_nm": [float(m.tau_est) for m in motors],
             "temperature_c": float(max(t for m in motors for t in m.temperature)),
         }
@@ -392,7 +403,7 @@ class G1Driver:
         """joint_cmd takes the FIRST 7 wire slots (arm only; fingers ride
         gripper_cmd). A short or non-finite command is refused and does not
         renew the lease; nor does one that arrives after the lease ran out."""
-        q = np.asarray(wire, dtype=np.float32).reshape(-1)[:N_ARM]
+        q = as_floats(wire)[:N_ARM]
         if q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
             self.rejected += 1
             return
@@ -400,12 +411,13 @@ class G1Driver:
         self.target = q.copy()
         self.last_cmd_ns = self._now_ns()
 
-    def on_gripper_cmd(self, grip: float, _stamp_ns=None) -> None:
+    def on_gripper_cmd(self, grip, _stamp_ns=None) -> None:
         """Never renews the lease: the lease is about the arm's producer."""
-        if not np.isfinite(grip):
+        values = as_floats(grip)
+        if values.shape != (1,) or not np.isfinite(values[0]):
             self.rejected += 1
             return
-        self.grip_target = float(np.clip(grip, 0.0, 1.0))  # normalized, never radians
+        self.grip_target = float(np.clip(values[0], 0.0, 1.0))  # normalized, never radians
 
     def _check_lease(self) -> None:
         """Latch an expired lease. Checked on every tick and before a command
@@ -601,12 +613,9 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
                 continue
             eid = event["id"]
             metadata = event.get("metadata") or {}
-            if eid == "joint_cmd":
-                cmd = np.asarray(event["value"].to_numpy(zero_copy_only=False), dtype=np.float32)
-                driver.on_joint_cmd(cmd, metadata.get("sim_time_ns"))
-            elif eid == "gripper_cmd":
-                raw = np.asarray(event["value"].to_numpy(zero_copy_only=False)).reshape(-1)[0]
-                driver.on_gripper_cmd(float(raw), metadata.get("sim_time_ns"))  # 0..1
+            if eid in ("joint_cmd", "gripper_cmd"):  # the gripper is normalized 0..1
+                take = driver.on_joint_cmd if eid == "joint_cmd" else driver.on_gripper_cmd
+                take(event["value"].to_numpy(zero_copy_only=False), metadata.get("sim_time_ns"))
             elif eid == "reset":
                 payload, meta = driver.on_reset(metadata.get("request_id", ""))
                 send(

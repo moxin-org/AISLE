@@ -1,6 +1,7 @@
 """The G1 calibration motion as a node, and the driver's bus log (HWP-7,
 HWP-8, BG-3; ADR-g1-driver amendment on the calibration graph)."""
 
+import itertools
 import json
 
 import numpy as np
@@ -158,3 +159,15 @@ def test_a_log_may_end_with_the_release_but_not_resume_after_it():
     assert len(log["sent"]) == 3
     with pytest.raises(ValueError, match="weight dropped"):
         _load([row(i, w) for i, w in enumerate([*weights, 1.0])])
+
+
+def test_a_state_read_twice_has_one_time():
+    """HWP-7: a late tick is followed at once by the next, and the clock moves
+    between any two readings of it."""
+    clock = itertools.count(10**9, 7_000)
+    arm = SimulatedArm(random_truth(0), np.array(HOME), 0, lambda: next(clock))
+    bus = RecordingArmBus(arm, lambda: next(clock))
+    for _ in range(5):
+        bus.read_state()
+        bus.write_arm(np.array(HOME), 1.0, np.zeros(7))
+    assert len({r["t_ns"] for r in bus.records}) == 1

@@ -122,6 +122,7 @@ class SimulatedArm:
             "q": (np.round(noisy / ENCODER_STEP_RAD) * ENCODER_STEP_RAD).astype(np.float32),
             "mode_machine": MODE_MACHINE_REQUIRED,
             "age_ns": now - arrival,
+            "t_ns": arrival,
             "tau_est_nm": motor.tolist(),
         }
 

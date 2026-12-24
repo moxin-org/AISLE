@@ -7,7 +7,7 @@ import time
 import numpy as np
 
 from aisle.hardware.sysid_rehearsal import SimulatedArm, random_truth
-from aisle.nodes import g1_driver
+from aisle.nodes import g1_driver, gated_g1
 from aisle.nodes.budget_guard import load_limits
 
 HOME = np.array(load_limits("g1_right").fallback_qpos[:7])
@@ -28,4 +28,4 @@ def make_buses(*_args):
 
 
 g1_driver.make_buses = make_buses
-g1_driver.main()
+(gated_g1 if os.environ["REHEARSAL_GATED"] == "1" else g1_driver).main()

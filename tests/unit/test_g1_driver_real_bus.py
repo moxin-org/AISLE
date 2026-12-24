@@ -170,9 +170,11 @@ def test_real_bus_state_age_grows_until_the_robot_tick_moves(sdk):
     bus = Sdk2ArmBus("eth0", "left_arm", now_ns=lambda: clock[0])
     bus._on_low_state(_state(sdk, 1))
     clock[0] = 50
-    assert bus.read_state()["age_ns"] == 50
+    first = bus.read_state()
+    assert first["age_ns"] == 50
     bus._on_low_state(_state(sdk, 1))  # same robot tick again
-    assert bus.read_state()["age_ns"] == 50
+    again = bus.read_state()
+    assert (again["age_ns"], again["t_ns"]) == (50, first["t_ns"])
     bus._on_low_state(_state(sdk, 2))
     assert bus.read_state()["age_ns"] == 0
 
@@ -274,7 +276,8 @@ def test_a_non_finite_gripper_command_is_refused():
     clock = [0]
     driver, _, grip = _following(clock)
     driver.on_gripper_cmd(0.4)
-    driver.on_gripper_cmd(float("nan"))
+    for bad in (float("nan"), [1.0, 0.0], [], "x"):
+        driver.on_gripper_cmd(bad)
     driver.tick()
     assert grip.target == pytest.approx(0.4)
 

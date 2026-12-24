@@ -330,7 +330,10 @@ that cannot be written ends all motion, and a reset does not bring it back.
 
 Three things differ from the simulator bridge:
 
-- The driver runs free, so the gateway decides when a command arrives.
+- The driver runs free. A command goes on record when it arrives, and the
+  gateway decides at the next control tick on the newest one of each channel,
+  so a burst gets one rate step. While the driver has let go of the arm nothing
+  is decided, so the rate reference stays where the arm was left.
 - A command needs the stamp of the robot state it was decided on
   (`sim_time_ns`, host monotonic clock) and is refused when that is over 0.2 s
   old. Every producer in a hardware graph has to pass it on.
@@ -346,11 +349,20 @@ have to name the fingers they want.
 
 **Checked.** `tests/graph/test_g1_loopback_graph.py` runs the same live graph
 with both drivers. Behind the guard the gateway refused nothing, and the hashes
-of what it released equal those of what the driver took. It adds 0.16 ms per
-command (median; 99th percentile 0.18 ms, one write in 20,000 took 8.8 ms).
+of what it released equal those of what the driver took. The calibration graph
+runs through the gateway as well. A command and its
+tick take 0.42 ms (median) instead of 0.26 ms for the plain driver; the slowest
+of 20,000 took 9.4 ms, where the plain driver's slowest took 6.3 ms.
+
+That run found a fault in the bus log: a state read twice, by a late tick and
+the one right after it, got two times, the second 7 us earlier, and the fit
+refused the log. The arm bus now reports the time of its state.
 
 **Limits.** Loopback arm only: `hardware_dry_run` (THR-16). Both sides of the
 signature are in one process, so it is no boundary against code in that
 process. The gateway assumes that the arm starts at home, as the guard does
-(#712). There is no registry manifest yet: adding one changes the registry
+(#712). The guard's gripper step is meant for 30 Hz commands; one per 100 Hz
+tick allows a faster producer about three times that speed. The import list of
+`aisle.monolith.confinement` names `g1_driver` but not this module; that file is
+pinned by the matched-session record and was left alone. There is no registry manifest yet: adding one changes the registry
 hash, which needs the owner's approval, so agents cannot compose this node.

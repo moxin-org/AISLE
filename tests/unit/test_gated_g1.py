@@ -67,6 +67,7 @@ def test_a_good_stream_moves_the_arm_and_every_command_has_a_receipt(rig):
     receipts = [r for r in rig.rows(1) if r["decision"] == "receipt"]
     released = [r for r in rig.rows(0) if r["decision"] == "released"]
     assert [r["arrival"] for r in receipts] == list(range(1, 81))
+    assert {"arm_taken"} <= {r["decision"] for r in rig.rows(1)}
     assert [r["payload_hash"] for r in receipts] == [r["payload_hash"] for r in released]
 
 
@@ -93,7 +94,8 @@ def test_a_refused_stream_releases_the_arm(rig, bad):
     for _ in range(LEASE_TICKS + 60):
         rig.step(**{"joints": HOME, **bad})
     assert "lease_expired" in rig.driver.reason and rig.arm.last_weight == 0.0
-    assert any("lease_expired" in r["reason"] for r in rig.rows(1))
+    released = [r for r in rig.rows(1) if r["decision"] == "arm_released"]
+    assert len(released) == 1 and "lease_expired" in released[0]["reason"]
 
 
 @pytest.mark.parametrize("stream", ["audit", "receipts"])
@@ -130,3 +132,65 @@ def test_the_gripper_closes_while_joint_commands_name_open_fingers(rig):
     for tick in range(80):
         rig.step(HOME, grip=1.0 if tick % 4 == 0 else None)
     assert rig.driver.grip_target == 1.0
+
+
+@pytest.mark.parametrize(
+    "bad", [{"age_ns": 300_000_000}, {"grip": float("nan")}, {"grip": [1.0, 0.0]}, {"grip": "x"}]
+)
+def test_a_bad_gripper_command_is_refused_on_record(rig, bad):
+    """THR-7, THR-8: whatever its shape, and without stopping the driver."""
+    rig.step(HOME)
+    rig.step(HOME, **{"grip": 1.0, **bad})
+    assert rig.driver.grip_target is None and rig.driver.rejected >= 1
+    assert "arrival" in [r["decision"] for r in rig.rows(0) if "gripper_cmd" in r["source"]]
+    assert "gripper_cmd" not in [r["channel"] for r in rig.rows(1)]
+
+
+def test_a_burst_gets_one_rate_step(rig):
+    """THR-5: a producer cannot buy speed with more commands per tick."""
+    rig.now += DT_NS
+    for _ in range(10):
+        rig.driver.on_joint_cmd(HOME, rig.now)
+        rig.driver.on_gripper_cmd(1.0, rig.now)
+    rig.driver.tick()
+    step = LIMITS.gripper_rate_max * LIMITS.gripper_dt_s
+    assert rig.driver.grip_target == pytest.approx(step, abs=1e-6)
+    skipped = [r["arrival"] for r in rig.rows(1) if r["reason"] == "superseded"]
+    assert skipped == list(range(1, 19))
+    assert [r["channel"] for r in rig.rows(1) if r["decision"] == "receipt"] == [
+        "joint_cmd",
+        "gripper_cmd",
+    ]
+
+
+def test_the_reference_does_not_walk_while_the_arm_is_released(rig):
+    """THR-7, G1H-3: after the reset the gripper does not jump to where a
+    producer that never stopped had asked it to go."""
+    for _ in range(60):
+        rig.step(HOME, grip=1.0)
+    for _ in range(LEASE_TICKS):
+        rig.step(grip=1.0)  # the arm's producer is silent: the lease runs out
+    assert not rig.driver.armed
+    for _ in range(60):
+        rig.step(HOME, grip=0.0)
+    rig.driver.on_reset("r1")
+    rig.step(HOME, grip=0.0)
+    assert rig.driver.grip_target > 0.8
+    cleared = [r["cleared"] for r in rig.rows(1) if r["decision"] == "reset"]
+    assert len(cleared) == 1 and "lease_expired" in cleared[0]
+
+
+def test_shutdown_is_on_record_and_applies_nothing_more(rig):
+    """THR-8, G1H-3."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_joint_cmd(HOME + 0.01, rig.now)
+
+    def sleep(_seconds):
+        rig.now += DT_NS
+
+    rig.driver.shutdown(sleep)
+    seen = [r["decision"] for r in rig.rows(1)]
+    assert seen[seen.index("not_forwarded") :][:2] == ["not_forwarded", "shutdown"]
+    assert seen[-1] == "arm_released" and "receipt" not in seen[seen.index("shutdown") :]
+    assert rig.arm.last_weight == 0.0

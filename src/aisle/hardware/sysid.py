@@ -111,8 +111,8 @@ class LogFile:
 class RecordingArmBus:
     """Any arm bus, with what was measured and what was really sent (after
     the driver's own limits) kept per write that has any authority: a released
-    arm's log does not grow. `t_ns` is when the state was new, not when it was
-    read."""
+    arm's log does not grow. `t_ns` is when the state was new, as the bus
+    says: worked out here from its age, a state read twice would get two times."""
 
     def __init__(self, arm, now_ns, records: list | LogFile | None = None) -> None:
         self._arm = arm
@@ -122,7 +122,7 @@ class RecordingArmBus:
 
     def read_state(self) -> dict:
         state = self._arm.read_state()
-        self._state = {**state, "t_ns": self._now_ns() - state.get("age_ns", 0)}
+        self._state = state
         return state
 
     def write_arm(self, q_cmd, weight, tau_ff) -> None:
