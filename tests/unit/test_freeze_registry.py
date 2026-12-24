@@ -121,6 +121,11 @@ DEPTH_HOLE_SUCCESSORS = {
     "cse-causal-study-pilot-v29": "cse-causal-study-pilot-v30",
 }
 
+# Three G1 hardware-path manifests moved the registry hash
+G1_REGISTRY_SUCCESSORS = {
+    "bnd-task-band-calibration-v24": "bnd-task-band-calibration-v25",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -134,6 +139,7 @@ POST_DORA_1_2_STEPS = (
     BUDGET_LIFECYCLE_SUCCESSORS,
     RECORDER_DELIVERY_SUCCESSORS,
     DEPTH_HOLE_SUCCESSORS,
+    G1_REGISTRY_SUCCESSORS,
 )
 
 
@@ -585,7 +591,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 120
+    assert len(manifests) == 121
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -665,7 +671,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v24/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v25/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -910,12 +916,13 @@ def test_p3_task_host_registry_successor_preserves_protocol_and_gates():
     _assert_g1_successor_current(current_id)
 
 
-def test_gated_bridge_registry_successor_preserves_protocol_and_gates():
-    """BND-12/BND-13, CAP-7, ADR-75: the gated-bridge manifest entered the registry, so
+@pytest.mark.parametrize("successors", [GATED_BRIDGE_SUCCESSORS, G1_REGISTRY_SUCCESSORS])
+def test_registry_entry_successors_preserve_protocol_and_gates(successors):
+    """BND-12/BND-13, CAP-7, ADR-75: agent-authored manifests entered the registry, so
     BND needs a successor that changes only identity and lineage, binds the new registry
     bytes, keeps the seed commitment and every pending gate, and stays unfrozen."""
     root = REPO_ROOT / "analysis/freeze"
-    ((previous_id, current_id),) = GATED_BRIDGE_SUCCESSORS.items()
+    ((previous_id, current_id),) = successors.items()
     lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
     previous = json.loads((root / previous_id / "freeze-manifest.json").read_text())
     current = json.loads((root / current_id / "freeze-manifest.json").read_text())
@@ -939,7 +946,11 @@ def test_gated_bridge_registry_successor_preserves_protocol_and_gates():
     }
     assert moved == {"registry", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
-    latest = _current_after_dora_1_2(current_id)
+    latest = (
+        _current_after_dora_1_2(current_id)
+        if current_id in DORA_1_2_SUCCESSORS
+        else _latest(current_id)
+    )
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 

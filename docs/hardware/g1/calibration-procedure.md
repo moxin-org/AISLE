@@ -34,3 +34,22 @@ Raw record schema: `raw/<session>/{images/, joint_samples.jsonl,
 measurements.jsonl, residuals.json}`; `tools/hw_calibration.py --build`
 regenerates the signed artifacts from them and `--check` runs the VER-8
 stage-0 refusal before any robot motion.
+
+## Arm dynamics (after joint zeros, on the hoist)
+
+`graphs/g1_calibration.yaml` moves the right arm joint by joint for about two
+minutes, through the guard and the actuation gateway, and logs the driver's bus.
+The fit gives inertia, friction and latency per joint for the simulator. The
+motion starts only with the arm within 0.05 rad of the guard's home, and ends for
+good on a violation, a driver refusal or a joint that does not follow.
+
+1. `mkdir -p out/g1-calibration`. It has to be a new folder: the driver never
+   overwrites a log.
+2. Run the graph as committed, `dora run graphs/g1_calibration.yaml --uv`. The arm
+   is a software double away from home, so `g1-sysid` must refuse, and
+   `bus.jsonl` must hold its header line only. Stop it with Ctrl-C.
+3. Empty the folder, set `AISLE_G1_NETWORK_INTERFACE` in the graph to the robot's
+   interface, bring the arm home and run it again. Until the waist decision
+   (issue #706) the driver refuses a real interface, so this step is `pending`.
+4. `uv run python tools/g1_sysid.py fit out/g1-calibration/bus.jsonl`. It refuses
+   an incomplete log.

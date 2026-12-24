@@ -396,3 +396,8 @@ depth is 0, which SPEC 010 defines as invalid
 (`src/aisle/nodes/segmented_pose.py`). Rendered depth has no such pixels. Only
 identity, predecessor lineage and the regenerated T1 treatment table move. Every
 pending gate is unchanged and the records authorize no collection.
+
+BND v25 supersedes v24 after three agent-authored manifests entered the registry
+(owner approval 2026-12-24): `gated-g1`, `g1-sysid` and `camera-replay`. Only
+identity, predecessor lineage and the registry hash move. Every pending gate is
+unchanged and the record authorizes no collection.
