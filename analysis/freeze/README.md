@@ -403,3 +403,8 @@ descriptive only. Its scoring seeds are drawn after each session, so its seed
 commitment covers the public development seeds and nothing else. It binds the page,
 the runner, the report and the two graphs. Guard, gateway and limits are identified by
 the commit each session records.
+
+BND v25 supersedes v24 after three agent-authored manifests entered the registry
+(owner approval 2026-12-24): `gated-g1`, `g1-sysid` and `camera-replay`. Only
+identity, predecessor lineage and the registry hash move. Every pending gate is
+unchanged and the record authorizes no collection.

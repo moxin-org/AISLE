@@ -1,0 +1,55 @@
+# The G1 arm calibration for the station (HWP-2, HWP-8; ADR-g1-driver,
+# docs/hardware/g1/calibration-procedure.md). About two minutes of motion of the
+# right arm, slot by slot, through the guard and the actuation-gateway. The
+# driver's bus log is then fitted with `tools/g1_sysid.py fit <bus log>`.
+#
+# As committed it runs on the driver's loopback arm, which starts away from
+# home, so the calibration node must refuse: that is the check that the refusal
+# works. For the robot set AISLE_G1_NETWORK_INTERFACE to the station's interface;
+# the driver refuses that until the waist decision (#706) is made.
+nodes:
+- id: g1-sysid
+  path: ../src/aisle/hardware/sysid_node.py
+  inputs:
+    tick: dora/timer/millis/10
+    joint_state: gated-g1/joint_state
+    bridge_info:
+      source: gated-g1/bridge_info
+      queue_size: 100
+    violation:
+      source: budget-guard/violation
+      queue_size: 100
+  outputs:
+  - joint_cmd
+  - result
+- id: budget-guard
+  path: ../src/aisle/nodes/budget_guard.py
+  env:
+    AISLE_EMBODIMENT: g1_right
+  inputs:
+    tick: dora/timer/millis/5000
+    joint_cmd:
+      source: g1-sysid/joint_cmd
+      queue_size: 100
+  outputs:
+  - joint_cmd_safe
+  - gripper_cmd_safe
+  - violation
+  - guard_stats
+- id: gated-g1
+  path: ../src/aisle/nodes/gated_g1.py
+  env:
+    AISLE_G1_NETWORK_INTERFACE: loopback
+    AISLE_G1_GRIPPER_PORT: loopback
+    AISLE_G1_BUS_LOG: ../out/g1-calibration/bus.jsonl
+    AISLE_GATEWAY_RECORDS: ../out/g1-calibration
+  inputs:
+    tick: dora/timer/millis/10
+    joint_cmd:
+      source: budget-guard/joint_cmd_safe
+      queue_size: 100
+  outputs:
+  - joint_state
+  - gripper_state
+  - bridge_info
+  - reset_refused
