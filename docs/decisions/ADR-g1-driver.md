@@ -205,3 +205,47 @@ Choosing is a one-line change plus, for the second, the spec change. The held
 joints get no gravity torque, so the left arm may sag by about 0.05 rad. A
 23-DOF robot has one waist joint and five joints per arm; its slots are not
 covered here.
+
+## Amendment 2026-12-23 — system identification, rehearsed in simulation
+
+**Decision.** The arm's latency, inertia, friction and gravity scale will be
+measured, not guessed. `aisle.hardware.sysid` holds the excitation (one joint
+at a time, 0.1 rad steps and slow ramps, 117 s for the arm), a recorder that
+wraps the bus and keeps what was really sent, and the fit. `tools/g1_sysid.py`
+rehearses it and fits a log.
+
+**Rehearsal.** The excitation runs through the real `G1Driver` onto a
+simulated arm with random dynamics the fit is not told. That arm has rising
+friction near standstill, latency jitter, a noisy 14-bit encoder and torque
+limits. Seeds 1, 4, 5 and 6, seven joints each, largest error:
+
+| Parameter | Largest error |
+|---|---|
+| latency | 1.5 ms |
+| inertia | 2.6 % |
+| Coulomb friction | 1.2 % |
+| viscous friction | 9.5 % |
+| gravity scale, where the pose loads the joint | 0.1 % |
+
+**Failures the residual does not show,** both found by breaking the simulated
+arm on purpose:
+
+- A drive that delivers 80 % of the commanded torque makes every parameter
+  about 25 % too large. `torque_ratio` compares the motor's own torque
+  estimate with the commanded torque. It is good to about 10 %.
+- Encoder noise of 1e-3 rad puts inertia off by up to 24 % and latency by up
+  to 14 ms, while the repeats agree. A log above 3e-4 rad is refused; at that
+  level the largest inertia error was 6.3 %.
+
+**Limits.** This is `hardware_dry_run` material, not evidence about a robot.
+The simulated arm has no inertial coupling between joints, no backlash and no
+moving torso. The excitation does not check collisions: the hold pose needs
+0.1 rad of free space around every joint. A gravity scale is withheld for
+joints the hold pose barely loads; those need a second pose. The inertia
+found is that of the whole moving arm about the joint, so the simulator's
+rotor inertia is this value minus the links' part, or comes from running the
+same excitation in the simulator and fitting both logs.
+
+**Not done.** Nothing here can move a robot. The excitation must reach the
+driver through the guard, which needs the hardware graph, and the driver does
+not write a bus log yet.
