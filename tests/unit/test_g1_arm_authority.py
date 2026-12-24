@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from aisle.hardware.g1_gravity import right_arm_gravity
+from aisle.nodes.budget_guard import load_limits
 from aisle.nodes.g1_driver import (
     ARM_EFFORT_NM,
     ARM_KP,
@@ -154,3 +155,10 @@ def test_a_new_takeover_starts_from_the_measured_pose():
     clock[0] += DT_NS
     driver.tick()
     assert np.abs(arm.log[-1][0] - arm.q).max() <= MAX_STEP_RAD + 1e-6
+
+
+def test_the_driver_never_asks_for_more_speed_than_the_guard_allows():
+    """BG-2: the guard's rate limit starts from the home pose it assumes, so
+    an arm that starts elsewhere has only this one."""
+    limits = load_limits("g1_right")
+    assert MAX_STEP_RAD / (DT_NS / 1e9) <= min(limits.qdot_max[: limits.n_arm_dof]) + 1e-9

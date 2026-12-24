@@ -38,7 +38,8 @@ MIN_SPEED = 0.02  # rad/s; slower than this, friction has no known sign
 MAX_NOISE_RAD = 3e-4
 MIN_SAMPLES = 1000  # one second of motion on the grid
 #: what `fit` refuses rather than returns
-#: in rehearsal a full-torque drive read 0.89 to 1.01, an 80 % one at most 0.81
+#: in rehearsal an 80 % drive read at most 0.81. A full-torque one read 0.92 to
+#: 1.02, except one wrist joint in 56 at 0.845: a good log can be refused
 MAX_TORQUE_RATIO_ERROR = 0.15
 MAX_RESIDUAL = 0.15  # of the rms torque that moves the joint
 MAX_LATENCY_SPREAD_S = 0.005

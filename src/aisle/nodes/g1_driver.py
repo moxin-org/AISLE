@@ -52,7 +52,10 @@ from aisle.hardware.g1_gravity import right_arm_gravity
 from aisle.nodes.so101_driver import clamp_step
 
 DT_NS = 10_000_000  # node tick cadence (100 Hz, manifest parity with so101)
-MAX_STEP_RAD = 0.05  # per-tick clamp on the reference, the driver-level belt under the guard
+#: per-tick clamp on the reference: the guard's 2 rad/s for this arm at 100 Hz.
+#: The guard limits speed from the home pose it assumes; an arm that starts
+#: elsewhere is brought to the guard's reference at this speed, not faster.
+MAX_STEP_RAD = 0.02
 ARM_KP, ARM_KD = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75@814556d1
 #: how far the reference may lead the measured arm. Bounds the PD torque at
 #: ARM_KP * MAX_LEAD_RAD = 9 Nm, which is what a blocked arm pushes with.
@@ -115,6 +118,8 @@ class LoopbackArmBus:
     joints, seeded telemetry, injectable mode_machine (CON-5). A write
     with weight 0 never moves the target — weight 0 means hands off."""
 
+    STEP_RAD = 0.05  # faster than the driver may ask, so it hides no fault
+
     def __init__(
         self,
         mode_machine: int = MODE_MACHINE_REQUIRED,
@@ -142,7 +147,7 @@ class LoopbackArmBus:
             self.target = np.asarray(q_cmd, dtype=np.float32)[:N_ARM].copy()
 
     def read_state(self) -> dict:
-        self.q = clamp_step(self.q, self.target, MAX_STEP_RAD)
+        self.q = clamp_step(self.q, self.target, self.STEP_RAD)
         return {
             "q": self.q.copy(),
             "mode_machine": self.mode_machine,
