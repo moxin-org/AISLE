@@ -97,3 +97,94 @@ Upstream facts (cited as `file:line@commit` in the code):
   registration (outer-loop addendum): do not self-register.
 - Drivers remain free-run; the budget guard stays the frozen authority and
   `clamp_step` (0.05 rad/tick) the belt under it.
+
+## Amendment 2026-12-23 — faults the loopback doubles could not show
+
+An audit ran the real-bus code against the message classes of the pinned SDK
+(`814556d1`, on a Mac with a newer `cyclonedds` than the pin, no transport and
+no robot). Requirement IDs: HWP-5, HWP-6, HWP-7, HWP-8, G1H-3.
+
+- **The command did not construct.** `LowCmd_()` raises: the class has no
+  field defaults. The driver now uses the SDK's factory (`idl/default.py:218`).
+- **The first state stopped the node.** `temperature` is a pair, not a number.
+  The hottest sensor of the seven arm motors is reported.
+- **Torque was reported as current.** `tau_est` is now `tau_est_nm`. The SDK
+  reports no current, so `current_a` is absent.
+- **The lease belongs to `joint_cmd`.** Any command used to renew it, so
+  gripper traffic held the arm on its last target after the arm's producer
+  had died. This narrows decision 2.
+- **A stopped `rt/lowstate` was not noticed.** The last pose was followed for
+  ever. A state older than `AISLE_G1_STATE_TIMEOUT_S` (default 0.1 s) now
+  releases the arm as a lease expiry does, and needs the same explicit reset.
+  Age counts from the last message that moved the robot's `tick`; that the
+  field advances on this robot is an assumption to check on the station.
+- **`joint_state` is withheld** while there is no pose or it is too old. It
+  was published as zeros before the first state.
+- **Stopping the node ramps the weight down first.** A killed process still
+  cannot, and what the robot does then is unknown until the HWP-10 drill.
+
+The 0.1 s default is a judgment, not a measurement. The driver still accepts
+`mode_machine` 15 only, so it refuses a 23-DOF robot.
+
+## Amendment 2026-12-23 — arm authority
+
+**Problem.** The driver sent kp 60 and no torque term, and clamped each
+command to 0.05 rad from the *measured* pose. PD torque was therefore at most
+3 Nm. By the vendored URDF the empty right arm needs 6.9 Nm at the shoulder
+pitch to stay at home. The arm would have fallen as the takeover weight rose.
+Simulation did not show it: `physics.toml` gives the simulated arm kp 250 to
+4500 (HWP-5).
+
+**Decision.**
+
+1. The torque term carries the arm's weight: `aisle.hardware.g1_gravity`
+   computes it from the URDF at the measured pose, for an upright torso and an
+   empty hand.
+2. The per-tick clamp applies to the reference sent to the bus, not to the
+   measured pose. The reference may lead the arm by at most 0.15 rad, so a
+   blocked arm pushes with at most 9 Nm of PD torque.
+3. The torque term is limited so that it and the 9 Nm stay within each
+   joint's URDF effort limit (25 Nm, wrist pitch and yaw 13.4 Nm).
+4. During a release the reference stays where it was (G1H-3). Sending the
+   measured pose, as before, removed the PD torque at once.
+
+**Why 0.15 rad.** A mass model 20 percent off costs 0.023 rad at the shoulder
+in the home pose, and the damping term at 1.5 rad/s costs 0.038 rad. 0.15 rad
+leaves room for both and for a held box. It is a judgment, not a measurement.
+
+**Not known until there is a robot.** Whether Unitree's controller already
+adds gravity compensation under `rt/arm_sdk` (this term would then lift the
+arm by up to 0.115 rad), the real masses, joint friction, and the effect of
+torso lean. The first loaded step on the hoist must compare the arm with and
+without the torque term before anything else moves. The tests use a
+quasi-static model of the arm: they show the control law can hold the
+weight, not how the arm moves.
+
+## Amendment 2026-12-23 — review findings, and a real arm is refused
+
+**A real arm is refused for now.** The pinned example commands 17 joints under
+the one `arm_sdk` weight: both arms and the waist. This driver fills the seven
+right-arm slots, so at weight 1 the left arm and the waist would be sent zero
+gains. What the robot does then is not documented in the example. Holding the
+left arm at its pose is possible, but G1H-4 forbids commanding the torso, so
+the spec and the SDK disagree. `make_buses` raises `HardwarePending` for any
+interface but `loopback` until the owner decides (CON-13).
+
+Also changed, each with a test:
+
+- A short or non-finite command is refused and does not renew the lease.
+- The lease is checked before a command may renew it. A stalled loop let a
+  late command take the arm back.
+- A lease that runs out before the first robot state stays latched.
+- The driver writes nothing to the bus until it is first commanded.
+- A takeover window shorter than one tick is refused.
+- Every change of the refusal reason is sent in `bridge_info`. Until now it
+  stayed inside the process, against decisions 2 and 3.
+- A reset forgets the last gripper command, and an arm command alone no
+  longer opens the gripper.
+- SIGTERM, SIGINT and SIGHUP run the release. The handler needs the tick
+  timer to be running.
+
+Open: a driver restarted after a kill at full weight does not know that
+weight, and its first command starts the ramp from 0, a step down. This needs
+a station procedure or a way to read the weight back.

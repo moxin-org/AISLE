@@ -45,8 +45,8 @@ def test_loopback_arm_tracks_commands_with_first_order_lag():
     g1_right wire order — one tick, one bounded step."""
     bus = LoopbackArmBus()
     assert bus.read_state()["q"].shape == (7,)
-    bus.write_arm(np.zeros(7, dtype=np.float32), 1.0)
-    bus.write_arm(np.full(7, 0.3, dtype=np.float32), 1.0)
+    bus.write_arm(np.zeros(7, dtype=np.float32), 1.0, np.zeros(7))
+    bus.write_arm(np.full(7, 0.3, dtype=np.float32), 1.0, np.zeros(7))
     first = bus.read_state()["q"]
     assert float(np.abs(first).max()) <= 0.05 + 1e-7
     for _ in range(40):
