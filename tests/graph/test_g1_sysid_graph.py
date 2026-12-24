@@ -24,7 +24,7 @@ def _q(source: str) -> dict:
     return {"source": source, "queue_size": 100}
 
 
-def _run(tmp_path: Path, dataflow, start_offset: float) -> tuple[dict, Path]:
+def _run(tmp_path: Path, dataflow, start_offset=0.0, blocked=False) -> tuple[dict, Path]:
     """The motion node's own verdict, and the driver's log."""
     out, log = tmp_path / "records.jsonl", tmp_path / "bus.jsonl"
     nodes = [
@@ -54,7 +54,11 @@ def _run(tmp_path: Path, dataflow, start_offset: float) -> tuple[dict, Path]:
                 "joint_cmd": _q("budget-guard/joint_cmd_safe"),
             },
             "outputs": ["joint_state", "gripper_state", "bridge_info", "reset_refused"],
-            "env": {"AISLE_G1_BUS_LOG": str(log), "REHEARSAL_START_OFFSET": str(start_offset)},
+            "env": {
+                "AISLE_G1_BUS_LOG": str(log),
+                "REHEARSAL_START_OFFSET": str(start_offset),
+                "REHEARSAL_BLOCKED": str(int(blocked)),
+            },
         },
         {
             "id": "recorder",
@@ -79,7 +83,7 @@ def _run(tmp_path: Path, dataflow, start_offset: float) -> tuple[dict, Path]:
 
 def test_the_calibration_recovers_the_arm_it_was_not_told(tmp_path, dataflow):
     """HWP-8: the tolerances of the offline rehearsal, with real timer jitter."""
-    result, log = _run(tmp_path, dataflow, start_offset=0.0)
+    result, log = _run(tmp_path, dataflow)
     assert result == {"ok": True, "reason": None}
     run = subprocess.run(
         [sys.executable, REPO_ROOT / "tools" / "g1_sysid.py", "fit", log],
@@ -101,3 +105,12 @@ def test_an_arm_away_from_home_is_never_moved(tmp_path, dataflow):
     result, log = _run(tmp_path, dataflow, start_offset=0.3)
     assert not result["ok"] and "home" in result["reason"]
     assert [json.loads(line)["source"] for line in log.read_text().splitlines()] == ["simulated"]
+
+
+def test_a_blocked_arm_ends_the_motion_and_is_released(tmp_path, dataflow):
+    """HWP-8, G1H-3: the node falls silent and the driver lets go gradually."""
+    result, log = _run(tmp_path, dataflow, blocked=True)
+    assert not result["ok"] and "does not follow" in result["reason"]
+    weights = np.array([json.loads(line)["weight"] for line in log.read_text().splitlines()[1:]])
+    assert len(weights) < 1000 and weights.max() == 1.0
+    assert weights[-1] < 0.05 and np.abs(np.diff(weights)).max() < 0.05

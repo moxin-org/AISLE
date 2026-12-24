@@ -91,7 +91,8 @@ def excitation(hold: np.ndarray, amplitude: float, lower: np.ndarray, upper: np.
 class LogFile:
     """A bus log on disk, one JSON line per row, each written at once so that
     a killed driver leaves its log. A failed write ends the log and nothing
-    else: the driver has an arm to release. `fit` refuses what is left."""
+    else: the driver has an arm to release. `fit` refuses what is left. The
+    control loop waits for each write, so the path must be on a local disk."""
 
     def __init__(self, path: Path, header: dict) -> None:
         self._file = open(path, "x", buffering=1)
@@ -109,8 +110,9 @@ class LogFile:
 
 class RecordingArmBus:
     """Any arm bus, with what was measured and what was really sent (after
-    the driver's own limits) kept per write. `t_ns` is when the state was
-    new, not when it was read."""
+    the driver's own limits) kept per write that has any authority: a released
+    arm's log does not grow. `t_ns` is when the state was new, not when it was
+    read."""
 
     def __init__(self, arm, now_ns, records: list | LogFile | None = None) -> None:
         self._arm = arm
@@ -125,6 +127,8 @@ class RecordingArmBus:
 
     def write_arm(self, q_cmd, weight, tau_ff) -> None:
         self._arm.write_arm(q_cmd, weight, tau_ff)
+        if weight <= 0.0:
+            return
         self.records.append(
             {
                 "t_ns": int(self._state["t_ns"]),

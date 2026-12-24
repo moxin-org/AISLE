@@ -12,10 +12,18 @@ from aisle.nodes.budget_guard import load_limits
 
 HOME = np.array(load_limits("g1_right").fallback_qpos[:7])
 START = HOME + float(os.environ["REHEARSAL_START_OFFSET"])
+BLOCKED = os.environ["REHEARSAL_BLOCKED"] == "1"
+
+
+class BlockedArm(SimulatedArm):
+    """No joint can move, whatever torque it is given."""
+
+    def _step(self, *_args) -> None:
+        pass
 
 
 def make_buses(*_args):
-    arm = SimulatedArm(random_truth(1), START, 1, time.monotonic_ns)
+    arm = (BlockedArm if BLOCKED else SimulatedArm)(random_truth(1), START, 1, time.monotonic_ns)
     return arm, g1_driver.LoopbackGripperBus()
 
 

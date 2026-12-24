@@ -289,9 +289,11 @@ a failed write ends the log, not the driver. The header's `source` comes from
 the arm bus itself: `simulated`, `loopback` or `hardware`.
 
 The node starts only when the driver would follow and every joint is within
-0.1 rad of the guard's home pose, because the guard does not check the way
+0.05 rad of the guard's home pose, because the guard does not check the way
 there (issue #712). It ends for good on any guard violation, any driver
-refusal or a closed input. It then falls silent and the lease releases the arm.
+refusal, a closed input, or a joint more than 0.08 rad from its command for
+0.4 s. Twelve healthy simulated arms stayed below 0.054 rad over 0.3 s. It then
+falls silent and the lease releases the arm.
 It has no registry manifest: it is station maintenance, not a part an agent
 may compose.
 
@@ -312,5 +314,7 @@ The lowest torque ratio was 0.87 on the last wrist joint, against a limit of
 0.85, so a good log may now and then be refused and recorded again.
 
 **Still open.** `fit` rejects `hardware` logs until there is a station to
-define what such a log counts as. The node does not notice a blocked joint
-while moving; the driver bounds the push at 9 Nm and the fit refuses the log.
+define what such a log counts as. A joint that is stopped less than 0.08 rad
+short of its command is not noticed while moving. A stop at half the swing is
+refused by the fit; a light touch at the end of it may pass both. The driver
+waits for each log write, so the log must be on a local disk.

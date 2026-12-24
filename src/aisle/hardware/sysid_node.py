@@ -3,9 +3,9 @@ amendment on the calibration graph; HWP-8, BG-1).
 
 It commands like any other producer: through the guard, never at the driver.
 It starts only with the arm near the pose the guard assumes, sends one
-command per tick, and ends for good at the first sign that the arm is not
-doing what was meant. Ending means silence: the driver's lease then releases
-the arm. The driver writes the log (AISLE_G1_BUS_LOG).
+command per tick, and ends for good on a guard violation, a driver refusal, a
+closed input or a joint that does not follow. Ending means silence: the
+driver's lease then releases the arm. The driver writes the log (AISLE_G1_BUS_LOG).
 
 It has no registry manifest on purpose: it is station maintenance, not a part
 an agent may compose.
@@ -25,6 +25,13 @@ from aisle.nodes.so101_driver import clamp_step
 AMPLITUDE_RAD = 0.1
 #: just below the guard's own step, so that rounding is not a violation
 STEP_MARGIN = 0.99
+#: a joint this far from its command for this many ticks in a row does not
+#: follow. Twelve healthy simulated arms stayed below 0.054 rad over 30 ticks.
+#: A stop closer than this to the hold pose goes unnoticed here.
+MAX_LAG_RAD = 0.08
+MAX_LAG_TICKS = 40
+#: below MAX_LAG_RAD, so that the takeover itself is never "not following"
+START_RAD = 0.05
 
 
 class Excitation:
@@ -38,8 +45,8 @@ class Excitation:
         )
         self._command = self._home.copy()
         self._max_step = STEP_MARGIN * TICK_S * min(limits.qdot_max[:n])
-        self._amplitude = amplitude
         self._n = n
+        self._lagging = 0
         self._driver_ready = False
         self._pose: np.ndarray | None = None
         self._started = False
@@ -72,10 +79,15 @@ class Excitation:
             return None
         if not self._started:
             away = float(np.abs(self._pose - self._home[: self._n]).max())
-            if not away <= self._amplitude:  # NaN too
+            if not away <= START_RAD:  # NaN too
                 self._end(f"a joint is {away:.2f} rad from the home pose; bring the arm home first")
                 return None
             self._started = True
+        lag = np.abs(self._pose - self._command[: self._n])
+        self._lagging = 0 if lag.max() <= MAX_LAG_RAD else self._lagging + 1
+        if self._lagging >= MAX_LAG_TICKS:
+            self._end(f"joint {int(lag.argmax())} does not follow: {lag.max():.2f} rad off")
+            return None
         target = next(self._targets, None)
         if target is None:
             self._end(None)
@@ -83,6 +95,18 @@ class Excitation:
         arm = clamp_step(self._command[: self._n], target, self._max_step)
         self._command = np.concatenate([arm, self._home[self._n :]])
         return self._command
+
+    def on_input(self, name: str, value) -> np.ndarray | None:
+        """One dataflow input (an Arrow array); returns what to send, if anything."""
+        if name == "joint_state":
+            self.on_joint_state(value.to_numpy(zero_copy_only=False))
+        elif name == "bridge_info":
+            self.on_reason(json.loads(value[0].as_py())["reason"])
+        elif name == "violation":
+            self.on_violation(value[0].as_py())
+        elif name == "tick":
+            return self.next_command()
+        return None
 
 
 def main() -> int:  # pragma: no cover — dora runtime, tests/graph/test_g1_sysid_graph.py
@@ -94,14 +118,8 @@ def main() -> int:  # pragma: no cover — dora runtime, tests/graph/test_g1_sys
     for event in node:
         if event["type"] == "INPUT_CLOSED":
             motion.on_input_closed(event["id"])
-        elif event["type"] == "INPUT" and event["id"] == "joint_state":
-            motion.on_joint_state(event["value"].to_numpy(zero_copy_only=False))
-        elif event["type"] == "INPUT" and event["id"] == "bridge_info":
-            motion.on_reason(json.loads(event["value"][0].as_py())["reason"])
-        elif event["type"] == "INPUT" and event["id"] == "violation":
-            motion.on_violation(event["value"][0].as_py())
-        elif event["type"] == "INPUT" and event["id"] == "tick":
-            command = motion.next_command()
+        elif event["type"] == "INPUT":
+            command = motion.on_input(event["id"], event["value"])
             if command is not None:
                 node.send_output("joint_cmd", pa.array(command), {"env_id": 0})
         if motion.result is not None:
