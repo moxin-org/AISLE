@@ -67,13 +67,15 @@ def random_truth(seed: int) -> Truth:
 
 
 class SimulatedArm:
+    source = "simulated"
+
     def __init__(self, truth: Truth, q: np.ndarray, seed: int, now_ns) -> None:
         self.truth = truth
         self._rng = np.random.default_rng(seed)
         self._now_ns = now_ns
         self._q = np.asarray(q, dtype=float).copy()
         self._v = np.zeros(N_ARM)
-        self._time_ns = now_ns()
+        self._start_ns = self._time_ns = now_ns()
         self._queue: list[tuple] = []
         self._active: tuple | None = None
         self._motor = np.zeros(N_ARM)
@@ -94,7 +96,7 @@ class SimulatedArm:
                 self._active = self._queue.pop(0)
             if self._active is not None:  # before that the robot holds itself
                 self._step(load, *self._active[1:])
-            if self._time_ns % STATE_PERIOD_NS == 0:
+            if (self._time_ns - self._start_ns) % STATE_PERIOD_NS == 0:
                 arrival = self._time_ns + STATE_TRANSPORT_NS
                 self._states.append((arrival, self._q.copy(), self._motor))
 
