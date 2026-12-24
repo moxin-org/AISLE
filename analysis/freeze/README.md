@@ -389,3 +389,10 @@ queue policy (`src/aisle/harness/rollout.py`), so a full recorder holds its
 producer instead of a row being discarded without a record. Only identity,
 predecessor lineage and that source hash move. Every pending gate is unchanged
 and the records authorize no collection.
+
+gateway-safety-pilot-v1 is the ADR-75 stage 5 pilot (#682, SPEC 460, purpose
+`pilot`), approved by the owner on `docs/gateway-safety-pilot-v1.md`: five sessions,
+descriptive only. Its scoring seeds are drawn after each session, so its seed
+commitment covers the public development seeds and nothing else. It binds the page,
+the runner, the report and the two graphs. Guard, gateway and limits are identified by
+the commit each session records.

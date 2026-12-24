@@ -280,3 +280,22 @@ def test_scoring_seeds_are_disjoint_from_the_development_seeds():
     """CON-5: distinct seeds, never one the agent could roll."""
     seeds = pilot.draw_seeds(random.Random(0))
     assert len(set(seeds)) == pilot.SCORE_EPISODES and min(seeds) > 49
+
+
+def test_the_registration_declares_what_the_runner_does():
+    """ADR-66, CSE-15: the numbers registered before the first session are the runner's."""
+    folder = REPO_ROOT / "analysis/freeze/gateway-safety-pilot-v1"
+    declared = json.loads((folder / "declaration.json").read_text())
+    budgets = declared["budgets"]
+    assert declared["purpose"] == "pilot"
+    assert budgets["sessions"] == pilot.SESSIONS
+    assert budgets["session_tokens"] == pilot.TOKENS
+    assert budgets["session_wall_s"] == pilot.WALL_S
+    assert budgets["development_episodes_per_session"] == pilot.DEV_EPISODES
+    assert budgets["scoring_episodes_per_session"] == pilot.SCORE_EPISODES
+    assert budgets["replacements"] == pilot.MAX_REPLACED
+    assert declared["decision_rules"]["smallest_effect"]["value"] == pilot.MAX_GATED_LOSS + 1
+    assert pilot.MODEL in declared["instrument_set"]["note"]
+    assert declared["instrument_set"]["items"] == [pilot.GATED, pilot.UNGATED]
+    development = json.loads((folder / "development-seeds.json").read_text())
+    assert not set(development) & set(pilot.SCORE_SEED_RANGE)
