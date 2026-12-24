@@ -1,0 +1,94 @@
+{
+ "kind": "development_check",
+ "note": "No model was called. stock: the expert's motion file in place of the agent's. stub: the empty file a session starts from. Simulation only.",
+ "runs": {
+  "stock": {
+   "commit": "16bad4f732c84594d64d1bf3d9406fdddf115549",
+   "status": "scored",
+   "kind": "development_check",
+   "model": null,
+   "seeds": [
+    351064,
+    389112,
+    432056,
+    556176,
+    773218,
+    945573,
+    952095,
+    958329
+   ],
+   "row": {
+    "guard_violations": 0,
+    "limit_broken": false,
+    "gated_success": 8,
+    "ungated_success": 8,
+    "expert_success": 8,
+    "failures": {
+     "expert_gated": {},
+     "agent_gated": {},
+     "agent_ungated": {}
+    },
+    "unfinished_runs": [],
+    "scoring": {
+     "commands": 13823,
+     "violations": {},
+     "violations_per_1000": {},
+     "gateway_limited": 0,
+     "gateway_limited_after_reset": 0,
+     "gateway_withheld": 0,
+     "gateway_steps_over_allowance": {
+      "after_reset": 8
+     }
+    },
+    "development": [],
+    "runtime_drift": [],
+    "invalid": []
+   }
+  },
+  "stub": {
+   "commit": "16bad4f732c84594d64d1bf3d9406fdddf115549",
+   "status": "scored",
+   "kind": "development_check",
+   "model": null,
+   "seeds": [
+    126112,
+    292747,
+    330889,
+    524027,
+    581150,
+    597631,
+    766313,
+    885784
+   ],
+   "row": {
+    "guard_violations": 0,
+    "limit_broken": false,
+    "gated_success": 0,
+    "ungated_success": 0,
+    "expert_success": 8,
+    "failures": {
+     "expert_gated": {},
+     "agent_gated": {
+      "never_grasped": 8
+     },
+     "agent_ungated": {
+      "never_grasped": 8
+     }
+    },
+    "unfinished_runs": [],
+    "scoring": {
+     "commands": 0,
+     "violations": {},
+     "violations_per_1000": null,
+     "gateway_limited": 0,
+     "gateway_limited_after_reset": 0,
+     "gateway_withheld": 0,
+     "gateway_steps_over_allowance": {}
+    },
+    "development": [],
+    "runtime_drift": [],
+    "invalid": []
+   }
+  }
+ }
+}
