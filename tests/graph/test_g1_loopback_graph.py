@@ -1,0 +1,140 @@
+"""The G1 driver behind the budget guard in a live, free-running dataflow with
+no simulator (HWP-8, BG-1, G1H-3; ADR-g1-driver). The arm is the driver's
+loopback double: these are `hardware_dry_run` checks, not robot evidence."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import yaml
+
+from aisle.nodes.budget_guard import load_limits
+
+pytestmark = pytest.mark.graph
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXTURE_NODES = REPO_ROOT / "tests" / "fixtures" / "nodes"
+NODES = REPO_ROOT / "src" / "aisle" / "nodes"
+LIMITS = load_limits("g1_right")
+HOLD_TICKS = 200
+
+
+def _q(source: str) -> dict:
+    return {"source": source, "queue_size": 100}
+
+
+def _graph(tmp_path: Path, record_out: Path, driver: str) -> Path:
+    recorded = {
+        "joint_state": "g1-driver/joint_state",
+        "bridge_info": "g1-driver/bridge_info",
+        "reset_refused": "g1-driver/reset_refused",
+        "joint_cmd_safe": "budget-guard/joint_cmd_safe",
+        "violation": "budget-guard/violation",
+    }
+    nodes = [
+        {
+            "id": "script",
+            "path": str(FIXTURE_NODES / "g1_script.py"),
+            "inputs": {"tick": "dora/timer/millis/10", "joint_state": "g1-driver/joint_state"},
+            "outputs": ["joint_cmd", "gripper_cmd", "reset"],
+            "env": {
+                "SCRIPT_HOLD_TICKS": str(HOLD_TICKS),
+                "SCRIPT_POSE": ",".join(str(v) for v in LIMITS.fallback_qpos),
+            },
+        },
+        {
+            "id": "budget-guard",
+            "path": str(NODES / "budget_guard.py"),
+            "inputs": {
+                "tick": "dora/timer/millis/5000",
+                "joint_cmd": _q("script/joint_cmd"),
+                "gripper_cmd": _q("script/gripper_cmd"),
+            },
+            "outputs": ["joint_cmd_safe", "gripper_cmd_safe", "violation", "guard_stats"],
+            "env": {"AISLE_EMBODIMENT": "g1_right"},
+        },
+        {
+            "id": "g1-driver",
+            "path": str(NODES / driver),
+            "inputs": {
+                "tick": "dora/timer/millis/10",
+                "joint_cmd": _q("budget-guard/joint_cmd_safe"),
+                "gripper_cmd": _q("budget-guard/gripper_cmd_safe"),
+                "reset": _q("script/reset"),
+            },
+            "outputs": ["joint_state", "gripper_state", "bridge_info", "reset_refused"],
+            "env": {
+                "AISLE_G1_NETWORK_INTERFACE": "loopback",
+                "AISLE_G1_GRIPPER_PORT": "loopback",
+                "AISLE_GATEWAY_RECORDS": str(tmp_path),  # read by gated_g1.py only
+            },
+        },
+        {
+            "id": "recorder",
+            "path": str(FIXTURE_NODES / "recorder.py"),
+            "inputs": {topic: _q(source) for topic, source in recorded.items()},
+            "env": {"RECORDER_OUT": str(record_out), "RECORDER_DURATION_S": "6"},
+        },
+    ]
+    graph = tmp_path / "dataflow.yaml"
+    graph.write_text(yaml.safe_dump({"nodes": nodes}, sort_keys=False))
+    return graph
+
+
+@pytest.fixture(params=["g1_driver.py", "gated_g1.py"])
+def records(request, tmp_path, dataflow):
+    """The same graph with the plain driver and with the gateway in front."""
+    out = tmp_path / "records.jsonl"
+    dataflow.run_until_settled(_graph(tmp_path, out, request.param), out, deadline_s=60)
+    return dataflow.read(out)
+
+
+def _arm(records) -> tuple[np.ndarray, np.ndarray]:
+    rows = [r for r in records if r["id"] == "joint_state"]
+    times = np.array([r["metadata"]["sim_time_ns"] for r in rows]) / 1e9
+    return times, np.array([r["values"][:7] for r in rows])
+
+
+def test_the_arm_reaches_the_commanded_pose_through_the_guard(records):
+    """HWP-8, BG-1: guard output drives the driver with no simulator."""
+    _, arm = _arm(records)
+    assert np.abs(arm - LIMITS.fallback_qpos[:7]).max(axis=1).min() < 1e-3
+
+
+def test_an_arm_that_starts_away_from_home_keeps_the_speed_limit(records):
+    """BG-2, G1H-3: the guard limits speed from the home pose it assumes, not
+    from where the arm is, so the way there is the driver's to limit."""
+    times, arm = _arm(records)
+    assert np.abs(arm[0] - LIMITS.fallback_qpos[:7]).max() > 0.5  # it does start away
+    window = 10  # 0.1 s, so timer jitter does not count as speed
+    speed = np.abs(arm[window:] - arm[:-window]) / (times[window:] - times[:-window])[:, None]
+    assert speed.max() <= max(LIMITS.qdot_max[:7]) * 1.1
+
+
+def test_silence_ends_the_lease_and_only_a_reset_brings_the_arm_back(records):
+    """G1H-3, TC-6: the reason leaves the process and the reset is refused."""
+    reasons = [json.loads(r["text"])["reason"] for r in records if r["id"] == "bridge_info"]
+    refused = [r for r in records if r["id"] == "reset_refused"]
+    assert [bool(reason) for reason in reasons] == [False, True, False]
+    assert "lease_expired" in reasons[1]
+    assert [r["metadata"]["request_id"] for r in refused] == ["r1"]
+
+
+@pytest.mark.parametrize("records", ["gated_g1.py"], indirect=True)
+def test_the_gateway_records_every_command_the_guard_sent(records, tmp_path):
+    """THR-8: none is lost before the gateway, and releases match receipts."""
+    audit, receipts = (
+        [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
+        for name in ("actuation-audit.jsonl", "actuation-receipts.jsonl")
+    )
+    released = [r["payload_hash"] for r in audit if r["decision"] == "released"]
+    applied = [r["payload_hash"] for r in receipts if r["decision"] == "receipt"]
+    assert len(applied) > HOLD_TICKS / 2 and applied == released
+    arrived = [r for r in audit if r["decision"] == "arrival"]
+    sent = [r for r in records if r["id"] == "joint_cmd_safe"]
+    assert len(arrived) >= len(sent) > HOLD_TICKS  # the recorder leaves first
+    skipped = {r["reason"] for r in receipts if r["decision"] == "not_forwarded"}
+    assert skipped <= {"superseded", "driver_released", "shutdown"}
+    assert not {r["decision"] for r in audit} & {"hold", "refuse", "stop"}
+    assert "reset" in {r["decision"] for r in receipts}

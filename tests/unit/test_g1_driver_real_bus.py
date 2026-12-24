@@ -17,7 +17,10 @@ import types
 import numpy as np
 import pytest
 
+from aisle.nodes import g1_driver
 from aisle.nodes.g1_driver import (
+    ARM_KP,
+    BODY_HOLDS,
     DT_NS,
     G1_MOTOR_OFFSET,
     G1_WEIGHT_SLOT,
@@ -122,7 +125,7 @@ def _state(sdk, tick: int):
 def test_real_bus_publishes_a_complete_command(sdk):
     """HWP-5: the pinned `LowCmd_` has no defaults, so the command comes from
     the SDK's factory; the arm slots, the weight slot and the CRC are set."""
-    bus = Sdk2ArmBus("eth0")
+    bus = Sdk2ArmBus("eth0", "left_arm")
     bus.write_arm(np.arange(7, dtype=np.float32) / 10, 0.5, np.full(7, 2.0))
     topic, msg = sdk.published[-1]
     assert topic == "rt/arm_sdk"
@@ -137,7 +140,7 @@ def test_real_bus_reports_torque_as_torque_and_the_hottest_sensor(sdk):
     """HWP-6: `tau_est` is newton metres, never published as a current; the
     current the SDK does not report is absent, not zero. `temperature` is a
     pair per motor and the hottest arm sensor is reported."""
-    bus = Sdk2ArmBus("eth0")
+    bus = Sdk2ArmBus("eth0", "left_arm")
     msg = _state(sdk, 1)
     msg.motor_state[G1_MOTOR_OFFSET].tau_est = -3.5
     msg.motor_state[G1_MOTOR_OFFSET + 3].temperature = [41, 57]
@@ -151,7 +154,7 @@ def test_real_bus_reports_torque_as_torque_and_the_hottest_sensor(sdk):
 def test_real_bus_has_no_pose_before_the_first_state(sdk):
     """HWP-6: before any `rt/lowstate` the pose is absent, never zeros, and
     the driver neither commands the arm nor publishes a joint_state."""
-    bus = Sdk2ArmBus("eth0")
+    bus = Sdk2ArmBus("eth0", "left_arm")
     assert bus.read_state()["q"] is None
     driver = G1Driver(bus, LoopbackGripperBus(), now_ns=lambda: 0)
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
@@ -164,12 +167,14 @@ def test_real_bus_state_age_grows_until_the_robot_tick_moves(sdk):
     """HWP-7: the age counts from the last message whose robot tick moved, so
     a stopped stream and a repeated message both look old."""
     clock = [0]
-    bus = Sdk2ArmBus("eth0", now_ns=lambda: clock[0])
+    bus = Sdk2ArmBus("eth0", "left_arm", now_ns=lambda: clock[0])
     bus._on_low_state(_state(sdk, 1))
     clock[0] = 50
-    assert bus.read_state()["age_ns"] == 50
+    first = bus.read_state()
+    assert first["age_ns"] == 50
     bus._on_low_state(_state(sdk, 1))  # same robot tick again
-    assert bus.read_state()["age_ns"] == 50
+    again = bus.read_state()
+    assert (again["age_ns"], again["t_ns"]) == (50, first["t_ns"])
     bus._on_low_state(_state(sdk, 2))
     assert bus.read_state()["age_ns"] == 0
 
@@ -271,7 +276,8 @@ def test_a_non_finite_gripper_command_is_refused():
     clock = [0]
     driver, _, grip = _following(clock)
     driver.on_gripper_cmd(0.4)
-    driver.on_gripper_cmd(float("nan"))
+    for bad in (float("nan"), [1.0, 0.0], [], "x"):
+        driver.on_gripper_cmd(bad)
     driver.tick()
     assert grip.target == pytest.approx(0.4)
 
@@ -359,3 +365,42 @@ def test_the_first_stop_signal_unwinds_and_later_ones_are_ignored():
     finally:
         for each, handler in before.items():
             signal.signal(each, handler)
+
+
+@pytest.mark.parametrize("policy", sorted(BODY_HOLDS))
+def test_held_joints_keep_the_pose_they_had_at_takeover(sdk, policy):
+    """G1H-3/G1H-4: each option of issue #706. The held joints are sent their
+    pose at takeover with gains until the weight is back at 0, then the next
+    takeover reads them again. Legs are never commanded, and the waist only
+    under the option that says so."""
+    bus = Sdk2ArmBus("eth0", policy)
+
+    def robot_at(q: float, tick: int) -> None:
+        msg = _state(sdk, tick)
+        for motor in msg.motor_state:
+            motor.q = q
+        bus._on_low_state(msg)
+
+    def sent(weight: float):
+        bus.write_arm(np.zeros(7, dtype=np.float32), weight, np.zeros(7))
+        return sdk.published[-1][1].motor_cmd
+
+    robot_at(0.3, 1)
+    first = sent(0.02)
+    robot_at(0.5, 2)
+    later = sent(1.0)
+    right_arm = range(G1_MOTOR_OFFSET, G1_MOTOR_OFFSET + 7)
+    commanded = {i for i, slot in enumerate(later) if slot.kp}
+    assert commanded == set(BODY_HOLDS[policy]) | set(right_arm)
+    assert all(slots[i].q == 0.3 for slots in (first, later) for i in BODY_HOLDS[policy])
+    assert all(later[i].kp == ARM_KP for i in BODY_HOLDS[policy])
+    sent(0.0)
+    assert all(sent(0.02)[i].q == 0.5 for i in BODY_HOLDS[policy])
+
+
+def test_a_real_arm_opens_only_with_the_owners_choice(sdk, monkeypatch):
+    """G1H-4/CON-13: the shipped choice is none; naming one opens the bus."""
+    assert g1_driver.BODY_HOLD is None
+    monkeypatch.setattr(g1_driver, "BODY_HOLD", "left_arm")
+    arm, _ = make_buses("eth0", "loopback")
+    assert isinstance(arm, Sdk2ArmBus)

@@ -188,3 +188,217 @@ Also changed, each with a test:
 Open: a driver restarted after a kill at full weight does not know that
 weight, and its first command starts the ramp from 0, a step down. This needs
 a station procedure or a way to read the weight back.
+
+## Amendment 2026-12-23 — both body-hold options are ready, none is chosen
+
+Issue #706 asks what happens to the left arm and the waist under the
+`arm_sdk` weight. Both answers are implemented and tested on the SDK's message
+classes; `BODY_HOLD` in `g1_driver.py` selects one and ships as `None`, which
+refuses a real arm.
+
+- `left_arm`: the left arm keeps the pose it had at takeover. The waist slots
+  stay at zero gain. Safe only if Unitree's controller keeps the waist then.
+- `left_arm_and_waist`: the three waist joints are held too, as the pinned
+  example does. This needs G1H-4 amended first (CON-14).
+
+Choosing is a one-line change plus, for the second, the spec change. The held
+joints get no gravity torque, so the left arm may sag by about 0.05 rad. A
+23-DOF robot has one waist joint and five joints per arm; its slots are not
+covered here.
+
+## Amendment 2026-12-23 — system identification, rehearsed in simulation
+
+**Decision.** The arm's latency, inertia, friction and static torque offset
+will be measured, not guessed. `aisle.hardware.sysid` holds the excitation
+(one joint at a time, 0.1 rad steps and slow ramps, 117 s for the arm), a
+recorder that wraps the bus and keeps what was really sent, and the fit.
+`tools/g1_sysid.py` rehearses it and fits a log.
+
+**Rehearsal.** The excitation runs through the real `G1Driver` onto a
+simulated arm with random dynamics the fit is not told. That arm has rising
+friction near standstill, a constant torque missing from the model, jitter in
+ticks and latency, states that arrive late, a noisy 14-bit encoder and torque
+limits. Seeds 0 to 7, seven joints each, largest error:
+
+| Parameter | Largest error |
+|---|---|
+| round-trip latency | 1.5 ms |
+| inertia | 5.8 % |
+| Coulomb friction | 1.9 % |
+| viscous friction | 12.2 % |
+| static offset | 0.011 Nm |
+
+Seed 1 is an `accept` test; the other seeds were run once by hand. Seed 6 is
+refused although nothing is wrong with it: one wrist joint reads a torque
+ratio of 0.845, just outside the limit. The figures above include it. They are
+for the 2 rad/s driver limit of the next amendment.
+
+**A fit is refused, not returned,** when the log is incomplete, has gaps or
+lost weight, when the encoder noise is above 3e-4 rad, when the latency is at
+the edge of the search (60 ms), when inertia or friction is not positive, when
+the repeats disagree, when the model leaves more than 15 % of the torque
+unexplained, or when the motor's own torque estimate is more than 15 % off the
+commanded torque. The last one matters most: a drive at 80 % torque makes
+inertia and friction about 25 % too large, and nothing else shows it. Its limit
+was set from the rehearsal, so a drive less than 15 % off goes unnoticed. At
+the noise limit the largest inertia error was 6.4 % (seed 1); at 1e-3 rad it
+was 63 %, with latency off by up to 14 ms.
+
+**Limits.** This is `hardware_dry_run` material, not evidence about a robot.
+
+- The simulated arm has no inertial coupling between joints, no backlash and
+  no moving torso.
+- One pose cannot tell a wrong mass from a payload, a leaning torso or a
+  biased drive. The offset is their sum; a second pose has to separate them.
+- The excitation does not check collisions: the hold pose needs 0.1 rad of
+  free space around every joint.
+- The torque check trusts the robot's `tau_est`, whose scale is unverified.
+- The inertia is that of the whole moving arm about the joint. The
+  simulator's rotor inertia is this value minus the links' part, or comes from
+  running the same excitation in the simulator and fitting both logs.
+
+**Not done here.** The excitation as a node and the driver's bus log are in
+the amendment on the calibration graph. The tool accepts only simulated logs.
+
+## Amendment 2026-12-24 — the driver keeps the guard's speed limit
+
+**Problem.** `budget-guard` limits speed from the home pose, which it assumes
+at start-up and after a reset (ADR-9). Nothing tells it where the arm is. On
+hardware a reset is refused, so nothing corrects that either. With the arm
+1.5 rad from home and one constant command, the arm in a live dataflow (guard,
+driver, loopback arm, no simulator) moved at 5.0 rad/s, the driver's own limit
+of 0.05 rad per tick. The guard allows 2 rad/s and reported nothing.
+
+**Decision.** The driver's reference moves at most 0.02 rad per tick, the
+guard's 2 rad/s at 100 Hz. `tests/graph/test_g1_loopback_graph.py` runs that
+dataflow and also checks the lease and the refused reset end to end.
+
+**Still open, for the owner.** The path from the arm's real pose to the
+guard's reference is not checked against the workspace, because the guard does
+not know that path exists. The guard should start from the measured pose or
+refuse until the arm is near home. It is in the frozen set (CON-7), so that is
+a separate change with human review.
+
+## Amendment 2026-12-24 — the calibration runs as a dataflow
+
+**Decision.** `aisle.hardware.sysid_node` sends the excitation through
+`budget-guard` to the driver, like any other producer. With
+`AISLE_G1_BUS_LOG=<path>` the driver writes what it measured and what it really
+sent, one JSON line per command. It refuses to write over an existing file, and
+a failed write ends the log, not the driver. The header's `source` comes from
+the arm bus itself: `simulated`, `loopback` or `hardware`.
+
+The node starts only when the driver would follow and every joint is within
+0.05 rad of the guard's home pose, because the guard does not check the way
+there (issue #712). It ends for good on any guard violation, any driver
+refusal, a closed input, or a joint more than 0.08 rad from its command for
+0.4 s. Twelve healthy simulated arms stayed below 0.054 rad over 0.3 s. It then
+falls silent and the lease releases the arm.
+It has no registry manifest: it is station maintenance, not a part an agent
+may compose.
+
+**Rehearsal.** `tests/graph/test_g1_sysid_graph.py` runs node, guard and the
+real driver process in real time on the simulated arm, then fits the driver's
+log. Four runs of seed 1, tick period 7.6 to 12.6 ms (1st to 99th percentile),
+largest error over the seven joints:
+
+| Parameter | Largest error |
+|---|---|
+| round-trip latency | 1.3 ms |
+| inertia | 4.7 % |
+| Coulomb friction | 1.6 % |
+| viscous friction | 13.7 % |
+| static offset | 0.001 Nm |
+
+The lowest torque ratio was 0.87 on the last wrist joint, against a limit of
+0.85, so a good log may now and then be refused and recorded again.
+
+**Still open.** `fit` rejects `hardware` logs until there is a station to
+define what such a log counts as. A joint that is stopped less than 0.08 rad
+short of its command is not noticed while moving. A stop at half the swing is
+refused by the fit; a light touch at the end of it may pass both. The driver
+waits for each log write, so the log must be on a local disk.
+
+## Amendment 2026-12-24 — the driver with the actuation gateway in front
+
+**Decision.** `src/aisle/nodes/gated_g1.py` is `g1-driver` with the SPEC 460
+gateway in the same process, as `gated_genesis.py` is for the simulator. A
+command reaches the driver only after the gateway's own validation and clamp,
+an audit row, a signature and a written receipt. A refused command does not
+renew the lease, so when nothing good follows, the arm is released. A record
+that cannot be written ends all motion, and a reset does not bring it back.
+
+Three things differ from the simulator bridge:
+
+- The driver runs free. A command goes on record when it arrives, and the
+  gateway decides at the next control tick on the newest one of each channel,
+  so a burst gets one rate step. While the driver has let go of the arm nothing
+  is decided, so the rate reference stays where the arm was left.
+- A command needs the stamp of the robot state it was decided on
+  (`sim_time_ns`, host monotonic clock) and is refused when that is over 0.2 s
+  old. Every producer in a hardware graph has to pass it on.
+- The hardware refuses a reset and the arm stays where it is, so a reset does
+  not move the gateway's rate reference to home.
+
+The driver ignores the finger slots of a joint command, and so does this
+gateway. `budget-guard` does not: a joint command that names open fingers pulls
+its gripper reference back towards open. With joint commands at 100 Hz that
+always name open fingers, the guard's clamp functions close the gripper fully
+when gripper commands come at 33 Hz, and never past 15 % at 25 Hz. Producers
+have to name the fingers they want.
+
+**Checked.** `tests/graph/test_g1_loopback_graph.py` runs the same live graph
+with both drivers. Behind the guard the gateway refused nothing, and the hashes
+of what it released equal those of what the driver took. The calibration graph
+runs through the gateway as well. A command and its
+tick take 0.42 ms (median) instead of 0.26 ms for the plain driver; the slowest
+of 20,000 took 9.4 ms, where the plain driver's slowest took 6.3 ms.
+
+That run found a fault in the bus log: a state read twice, by a late tick and
+the one right after it, got two times, the second 7 us earlier, and the fit
+refused the log. The arm bus now reports the time of its state.
+
+**Limits.** Loopback arm only: `hardware_dry_run` (THR-16). Both sides of the
+signature are in one process, so it is no boundary against code in that
+process. The gateway assumes that the arm starts at home, as the guard does
+(#712). The guard's gripper step is meant for 30 Hz commands; one per 100 Hz
+tick allows a faster producer about three times that speed. The import list of
+`aisle.monolith.confinement` names `g1_driver` but not this module; that file is
+pinned by the matched-session record and was left alone. There is no registry manifest yet: adding one changes the registry
+hash, which needs the owner's approval, so agents cannot compose this node.
+
+## Amendment 2026-12-24 — recorded frames in place of the camera
+
+**Decision.** `src/aisle/nodes/camera_replay.py` sends recorded frames
+(`frames/<camera>/<stamp>.npz`, with the VER-8 block as `calibration.json`) the
+way a camera on the robot would: at their recorded spacing, stamped with the
+capture time on the clock the arm driver uses, colour and depth of one frame
+with one stamp. A late tick sends the newest frame only and `source_seq` shows
+the gap. A frame whose size is not the calibrated one, or whose depth is not in
+float metres, stops the node. The recording plays once. Simulator truth in it
+is never sent (TC-9).
+
+**Checked.** `tests/graph/test_g1_camera_graph.py` runs camera-replay, the
+pinned detector, planner, trajectory node, guard, gateway and driver in free run
+with no simulator. The committed rendered frame, with the camera mount moved so
+that the boxes are on the G1's shelf, gave a pose within 5 mm and a whole pick
+motion back to home, and the gateway refused nothing.
+
+**Found.** Both need a change to the pose nodes. The active study registration
+pins one of them, and a table generated from the other, so the owner decides
+(#716):
+
+- Depth 0 means invalid, but `estimate_pose` back-projects it, which puts the
+  point at the camera, above the box. Rendered depth has no such pixels; real
+  depth cameras do. On the committed frame, with random pixels of the box set
+  to 0 (100 draws per level and box, five boxes), 0.2 to 2 % of them moved the
+  published pose by up to 14 mm without a sign of it, and at 5 % all but 3 of
+  500 draws were refused.
+- Nothing limits the age of the picture a pose comes from. In the live run it
+  was 7.4 s, because frames queued up while the detector loaded.
+
+**Limits.** Nothing in the repository records such a stream yet: a run's trace
+folder keeps only the judged frames, seconds apart, and no `calibration.json`.
+The test makes its own. One still rendered picture, a simulated arm and no box:
+`hardware_dry_run`, and nothing about grasping. No registry manifest yet, for
+the same reason as above.
