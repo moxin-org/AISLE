@@ -24,7 +24,9 @@ import yaml
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
-GRAPHS = sorted((ROOT / "graphs").glob("*.yaml"))
+#: Graphs for a robot have no episode boundary: its driver refuses every reset (ADR-34).
+HARDWARE_GRAPHS = {"g1_calibration.yaml": "gated_g1.py"}
+GRAPHS = sorted(p for p in (ROOT / "graphs").glob("*.yaml") if p.name not in HARDWARE_GRAPHS)
 
 #: The node that owns the boundary. It is the ONLY legitimate consumer of
 #: the bridge's reset_done: it relays that reply onto its own output.
@@ -62,6 +64,15 @@ def test_the_corpus_is_not_empty():
     # every graph, not "at least ten": a deleted graph must change this
     # count rather than slip under a floor
     assert len(found) == len(GRAPHS), sorted({p.name for p in GRAPHS} - {p.name for p, _ in found})
+
+
+@pytest.mark.parametrize(("name", "driver"), HARDWARE_GRAPHS.items())
+def test_only_a_graph_on_a_robots_driver_goes_without_a_boundary(name, driver):
+    """TC-6, ADR-34: the exemption is for graphs that cannot reset, and for no other."""
+    nodes = yaml.safe_load((ROOT / "graphs" / name).read_text())["nodes"]
+    paths = {Path(node["path"]).name for node in nodes}
+    assert driver in paths and not paths & {"dora_genesis.py", "gated_genesis.py"}
+    assert not _consumers(ROOT / "graphs" / name)
 
 
 @pytest.mark.parametrize("path", GRAPHS, ids=lambda p: p.name)
