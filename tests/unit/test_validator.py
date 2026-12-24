@@ -145,13 +145,13 @@ def test_every_shipped_graph_validates(graph):
     mobile = {"expert_s1", "eval_s1_driver_v2", "eval_s3_driver_v1", "agent_campaign"}
     # the SPEC vendor-node graphs drive the SO-101 adapter, whose manifest is so101-only
     so101 = {"spec_so101_pick", "spec_so101_smoke", "pick_at_so101_pick"}
-    extra = (
-        ["--embodiment", "mobile"]
-        if graph.stem in mobile
-        else ["--embodiment", "so101"]
-        if graph.stem in so101
-        else []
-    )
+    embodiments = {
+        **dict.fromkeys(mobile, "mobile"),
+        **dict.fromkeys(so101, "so101"),
+        "g1_calibration": "g1_right",
+    }
+    embodiment = embodiments.get(graph.stem)
+    extra = ["--embodiment", embodiment] if embodiment else []
     code, report = run_validate(graph, *extra)
     assert code == 0, report
     assert report["ok"] is True and report["errors"] == [], report["errors"]

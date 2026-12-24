@@ -1,0 +1,24 @@
+# Recorded frames in place of the camera driver (HWP-8, ADR-g1-driver): capture
+# spacing and stamps on the host clock, the VER-8 calibration in bridge_info,
+# and no simulator ground truth (TC-9). What it sends is hardware_dry_run.
+id: camera-replay
+kind: node
+provides: [rgb_stream, depth_stream]
+requires: []
+inputs:
+  tick: {schema: timer_tick, rate_hz: 200}
+outputs:
+  bridge_info: {schema: json_utf8, latency_class: best_effort}
+  rgb_overhead: {schema: rgb8_image, latency_class: soft_rt}
+  rgb_wrist: {schema: rgb8_image, latency_class: soft_rt}
+  depth_overhead: {schema: depth_f32, latency_class: soft_rt}
+embodiment:
+  arm: [franka, so101, g1_right]
+  gripper: any
+safety_class: perception
+eval:
+  suite: tests/unit/test_camera_replay.py, tests/graph/test_g1_camera_graph.py (hardware_dry_run)
+  pass_rate: 1.0
+  last_run: '2026-12-24'
+origin: agent-authored
+source: src/aisle/nodes/camera_replay.py
