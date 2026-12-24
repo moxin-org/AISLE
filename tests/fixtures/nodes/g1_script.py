@@ -14,11 +14,13 @@ POSE = np.array([float(v) for v in os.environ["SCRIPT_POSE"].split(",")], dtype=
 node = Node()
 tick = 0
 started = False
+state_ns = 0
 for event in node:
     if event["type"] != "INPUT":
         continue
     if event["id"] == "joint_state":
         started = True  # the driver is up: nothing is lost before this
+        state_ns = event["metadata"]["sim_time_ns"]
         continue
     if not started:
         continue
@@ -26,4 +28,4 @@ for event in node:
     if tick == HOLD_TICKS + SILENT_TICKS:
         node.send_output("reset", pa.array(np.array([0], dtype=np.uint32)), {"request_id": "r1"})
     if tick <= HOLD_TICKS or tick > HOLD_TICKS + 2 * SILENT_TICKS:
-        node.send_output("joint_cmd", pa.array(POSE), {"env_id": 0})
+        node.send_output("joint_cmd", pa.array(POSE), {"env_id": 0, "sim_time_ns": state_ns})

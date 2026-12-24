@@ -318,3 +318,39 @@ define what such a log counts as. A joint that is stopped less than 0.08 rad
 short of its command is not noticed while moving. A stop at half the swing is
 refused by the fit; a light touch at the end of it may pass both. The driver
 waits for each log write, so the log must be on a local disk.
+
+## Amendment 2026-12-24 — the driver with the actuation gateway in front
+
+**Decision.** `src/aisle/nodes/gated_g1.py` is `g1-driver` with the SPEC 460
+gateway in the same process, as `gated_genesis.py` is for the simulator. A
+command reaches the driver only after the gateway's own validation and clamp,
+an audit row, a signature and a written receipt. A refused command does not
+renew the lease, so when nothing good follows, the arm is released. A record
+that cannot be written ends all motion, and a reset does not bring it back.
+
+Three things differ from the simulator bridge:
+
+- The driver runs free, so the gateway decides when a command arrives.
+- A command needs the stamp of the robot state it was decided on
+  (`sim_time_ns`, host monotonic clock) and is refused when that is over 0.2 s
+  old. Every producer in a hardware graph has to pass it on.
+- The hardware refuses a reset and the arm stays where it is, so a reset does
+  not move the gateway's rate reference to home.
+
+The driver ignores the finger slots of a joint command, and so does this
+gateway. `budget-guard` does not: a joint command that names open fingers pulls
+its gripper reference back towards open. With joint commands at 100 Hz that
+always name open fingers, the guard's clamp functions close the gripper fully
+when gripper commands come at 33 Hz, and never past 15 % at 25 Hz. Producers
+have to name the fingers they want.
+
+**Checked.** `tests/graph/test_g1_loopback_graph.py` runs the same live graph
+with both drivers. Behind the guard the gateway refused nothing, and the hashes
+of what it released equal those of what the driver took. It adds 0.16 ms per
+command (median; 99th percentile 0.18 ms, one write in 20,000 took 8.8 ms).
+
+**Limits.** Loopback arm only: `hardware_dry_run` (THR-16). Both sides of the
+signature are in one process, so it is no boundary against code in that
+process. The gateway assumes that the arm starts at home, as the guard does
+(#712). There is no registry manifest yet: adding one changes the registry
+hash, which needs the owner's approval, so agents cannot compose this node.

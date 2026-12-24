@@ -388,7 +388,7 @@ class G1Driver:
         self._sent_reason: str | None = "not sent yet"
 
     # -- inputs -----------------------------------------------------------
-    def on_joint_cmd(self, wire: np.ndarray) -> None:
+    def on_joint_cmd(self, wire: np.ndarray, _stamp_ns=None) -> None:
         """joint_cmd takes the FIRST 7 wire slots (arm only; fingers ride
         gripper_cmd). A short or non-finite command is refused and does not
         renew the lease; nor does one that arrives after the lease ran out."""
@@ -400,7 +400,7 @@ class G1Driver:
         self.target = q.copy()
         self.last_cmd_ns = self._now_ns()
 
-    def on_gripper_cmd(self, grip: float) -> None:
+    def on_gripper_cmd(self, grip: float, _stamp_ns=None) -> None:
         """Never renews the lease: the lease is about the arm's producer."""
         if not np.isfinite(grip):
             self.rejected += 1
@@ -560,7 +560,7 @@ def stop_on_signals() -> None:
         signal.signal(each, stop)
 
 
-def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
+def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, exercised on hardware
     import json
 
     import pyarrow as pa
@@ -583,7 +583,7 @@ def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
         f"gripper={'loopback' if gripper_port == 'loopback' else gripper_port}",
         file=sys.stderr,
     )
-    driver = G1Driver(
+    driver = make_driver(
         arm, gripper, lease_s=lease_s, takeover_s=takeover_s, state_timeout_s=state_timeout_s
     )
 
@@ -603,10 +603,10 @@ def main() -> None:  # pragma: no cover — dora runtime, exercised on hardware
             metadata = event.get("metadata") or {}
             if eid == "joint_cmd":
                 cmd = np.asarray(event["value"].to_numpy(zero_copy_only=False), dtype=np.float32)
-                driver.on_joint_cmd(cmd)
+                driver.on_joint_cmd(cmd, metadata.get("sim_time_ns"))
             elif eid == "gripper_cmd":
                 raw = np.asarray(event["value"].to_numpy(zero_copy_only=False)).reshape(-1)[0]
-                driver.on_gripper_cmd(float(raw))  # normalized 0..1
+                driver.on_gripper_cmd(float(raw), metadata.get("sim_time_ns"))  # 0..1
             elif eid == "reset":
                 payload, meta = driver.on_reset(metadata.get("request_id", ""))
                 send(

@@ -115,13 +115,18 @@ def main() -> int:  # pragma: no cover — dora runtime, tests/graph/test_g1_sys
 
     motion = Excitation(load_limits("g1_right"))
     node = Node()
+    state_ns = 0  # commands carry the stamp of the state they follow (TC-2)
     for event in node:
         if event["type"] == "INPUT_CLOSED":
             motion.on_input_closed(event["id"])
         elif event["type"] == "INPUT":
+            if event["id"] == "joint_state":
+                state_ns = event["metadata"]["sim_time_ns"]
             command = motion.on_input(event["id"], event["value"])
             if command is not None:
-                node.send_output("joint_cmd", pa.array(command), {"env_id": 0})
+                node.send_output(
+                    "joint_cmd", pa.array(command), {"env_id": 0, "sim_time_ns": state_ns}
+                )
         if motion.result is not None:
             break
     result = motion.result or {"ok": False, "reason": "the dataflow stopped"}
