@@ -205,3 +205,55 @@ Choosing is a one-line change plus, for the second, the spec change. The held
 joints get no gravity torque, so the left arm may sag by about 0.05 rad. A
 23-DOF robot has one waist joint and five joints per arm; its slots are not
 covered here.
+
+## Amendment 2026-12-23 — system identification, rehearsed in simulation
+
+**Decision.** The arm's latency, inertia, friction and static torque offset
+will be measured, not guessed. `aisle.hardware.sysid` holds the excitation
+(one joint at a time, 0.1 rad steps and slow ramps, 117 s for the arm), a
+recorder that wraps the bus and keeps what was really sent, and the fit.
+`tools/g1_sysid.py` rehearses it and fits a log.
+
+**Rehearsal.** The excitation runs through the real `G1Driver` onto a
+simulated arm with random dynamics the fit is not told. That arm has rising
+friction near standstill, a constant torque missing from the model, jitter in
+ticks and latency, states that arrive late, a noisy 14-bit encoder and torque
+limits. Seeds 0 to 7, seven joints each, largest error:
+
+| Parameter | Largest error |
+|---|---|
+| round-trip latency | 1.3 ms |
+| inertia | 4.7 % |
+| Coulomb friction | 1.6 % |
+| viscous friction | 10.2 % |
+| static offset | 0.011 Nm |
+
+Seed 1 is a unit test; the other seeds were run once by hand.
+
+**A fit is refused, not returned,** when the log is incomplete, has gaps or
+lost weight, when the encoder noise is above 3e-4 rad, when the latency is at
+the edge of the search (60 ms), when inertia or friction is not positive, when
+the repeats disagree, when the model leaves more than 15 % of the torque
+unexplained, or when the motor's own torque estimate is more than 15 % off the
+commanded torque. The last one matters most: a drive at 80 % torque makes
+inertia and friction about 25 % too large, and nothing else shows it. Its limit
+was set from the rehearsal, so a drive less than 15 % off goes unnoticed. At
+the noise limit the largest inertia error was 3.0 % (seed 1); at 1e-3 rad it
+was 24 %, with latency off by up to 14 ms.
+
+**Limits.** This is `hardware_dry_run` material, not evidence about a robot.
+
+- The simulated arm has no inertial coupling between joints, no backlash and
+  no moving torso.
+- One pose cannot tell a wrong mass from a payload, a leaning torso or a
+  biased drive. The offset is their sum; a second pose has to separate them.
+- The excitation does not check collisions: the hold pose needs 0.1 rad of
+  free space around every joint.
+- The torque check trusts the robot's `tau_est`, whose scale is unverified.
+- The inertia is that of the whole moving arm about the joint. The
+  simulator's rotor inertia is this value minus the links' part, or comes from
+  running the same excitation in the simulator and fitting both logs.
+
+**Not done.** Nothing here can move a robot. The excitation must reach the
+driver through the guard, which needs the hardware graph, and the driver does
+not write a bus log yet. The tool accepts only simulated logs until then.
