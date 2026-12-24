@@ -366,3 +366,34 @@ tick allows a faster producer about three times that speed. The import list of
 `aisle.monolith.confinement` names `g1_driver` but not this module; that file is
 pinned by the matched-session record and was left alone. There is no registry manifest yet: adding one changes the registry
 hash, which needs the owner's approval, so agents cannot compose this node.
+
+## Amendment 2026-12-24 — recorded frames in place of the camera
+
+**Decision.** `src/aisle/nodes/camera_replay.py` sends a run's captured frames
+(`frames/<camera>/<stamp>.npz`, with the VER-8 block as `calibration.json`) the
+way a camera on the robot would: at their recorded spacing, stamped with the
+capture time on the clock the arm driver uses, colour and depth of one frame
+with one stamp. A late tick sends the newest frame only and `source_seq` shows
+the gap. A frame whose size is not the calibrated one stops the node. The
+recording plays once. Simulator truth in it is never sent (TC-9).
+
+**Checked.** `tests/graph/test_g1_camera_graph.py` runs camera-replay, the
+pinned detector, planner, trajectory node, guard, gateway and driver in free run
+with no simulator. The committed rendered frame, with the camera mount moved so
+that the boxes are on the G1's shelf, gave a pose within 5 mm and a whole pick
+motion back to home, and the gateway refused nothing.
+
+**Found.** Both need a change to the pose nodes, whose sources the study
+records pin, so neither is part of this change:
+
+- Depth 0 means invalid, but `estimate_pose` back-projects it, which puts the
+  point at the camera, above the box. Rendered depth has no such pixels; real
+  depth cameras do. On the committed frame, with random pixels of the box set
+  to 0 (100 draws per level), 0.2 to 2 % of them moved the published pose by up
+  to 14 mm without a sign of it, and at 5 % all but 3 of 500 draws were refused.
+- Nothing limits the age of the picture a pose comes from. In the live run it
+  was 7.4 s, because frames queued up while the detector loaded.
+
+**Limits.** One still rendered picture, a simulated arm and no box:
+`hardware_dry_run`, and nothing about grasping. No registry manifest yet, for
+the same reason as above.
