@@ -401,3 +401,10 @@ BND v25 supersedes v24 after three agent-authored manifests entered the registry
 (owner approval 2026-12-24): `gated-g1`, `g1-sysid` and `camera-replay`. Only
 identity, predecessor lineage and the registry hash move. Every pending gate is
 unchanged and the record authorizes no collection.
+
+BND v26, CSE v45, pilot v31, FLT v11, SEM v5 and SFE v8 supersede their
+predecessors after the guard's start check (BG-6, issue #712): on hardware the
+budget-guard passes no arm or gripper command until the arm is measured near home.
+The guard, its registry entry, SPEC 080 and the env hash moved. Simulated graphs do
+not set the switch. Only identity, predecessor lineage and those bindings move.
+Every pending gate is unchanged and the records authorize no collection.

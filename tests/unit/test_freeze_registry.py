@@ -126,6 +126,16 @@ G1_REGISTRY_SUCCESSORS = {
     "bnd-task-band-calibration-v24": "bnd-task-band-calibration-v25",
 }
 
+# The guard's start check (issue #712) moved the guard, SPEC 080 and the env hash
+GUARD_START_SUCCESSORS = {
+    "bnd-task-band-calibration-v25": "bnd-task-band-calibration-v26",
+    "cse-causal-study-v44": "cse-causal-study-v45",
+    "cse-causal-study-pilot-v30": "cse-causal-study-pilot-v31",
+    "flt-bank-calibration-v10": "flt-bank-calibration-v11",
+    "sem-held-plan-adversarial-v4": "sem-held-plan-adversarial-v5",
+    "sfe-held-command-ablation-v7": "sfe-held-command-ablation-v8",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -140,6 +150,7 @@ POST_DORA_1_2_STEPS = (
     RECORDER_DELIVERY_SUCCESSORS,
     DEPTH_HOLE_SUCCESSORS,
     G1_REGISTRY_SUCCESSORS,
+    GUARD_START_SUCCESSORS,
 )
 
 
@@ -201,6 +212,8 @@ def _assert_g1_successor_current(previous_id):
             successor = final
     if successor["campaign_id"] in DORA_1_2_SUCCESSORS:
         successor = _current_after_dora_1_2(successor["campaign_id"])
+    else:
+        successor = _latest(successor["campaign_id"])
     assert check_manifest(REPO_ROOT, successor, require_seed_sources=False)["ok"] is True
 
 
@@ -591,7 +604,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 121
+    assert len(manifests) == 127
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -671,7 +684,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v25/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v26/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1221,7 +1234,7 @@ def test_spec_approval_successors_move_only_the_spec_bytes(previous_id, current_
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved - {"seed_commitment_predecessor"} == {"spec"}
-    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+    assert check_manifest(REPO_ROOT, _latest(current_id), require_seed_sources=False)["ok"] is True
 
 
 @pytest.mark.parametrize(("previous_id", "current_id"), sorted(SPEC_460_TABLE_SUCCESSORS.items()))
@@ -1546,6 +1559,48 @@ def test_depth_hole_successors_move_only_the_t1_treatment_table(previous_id, cur
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(GUARD_START_SUCCESSORS.items()))
+def test_guard_start_successors_move_only_the_guard_and_what_carries_its_hash(
+    previous_id, current_id
+):
+    """BG-6, CON-7, CSE-15, FLT-9, SFE-9, SEM-9, BND-12: the guard's start check changes
+    the frozen set, so each registration that bound it has a successor. It changes
+    identity and lineage only, keeps the seed commitment and every pending gate, and
+    stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    if "inherited_from" in old["seed_commitment"]:
+        expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    if "seed_commitment_predecessor" in old["artifacts"]:
+        expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    for key in ("seed_commitment", "pending_gates", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for kind in ("artifact_hashes", "gate_record_hashes")
+        for name, value in current[kind].items()
+        if previous[kind].get(name) != value
+    }
+    allowed = {
+        "budget_guard",
+        "matched_source:src/aisle/nodes/budget_guard.py",
+        "registry",
+        "seed_commitment_predecessor",
+        "CON-7 frozen set",
+        *TREATMENT_TABLE_KEYS,
+    }
+    assert moved and moved <= allowed, moved - allowed
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
 def test_spec_450_approval_successor_corrects_three_gate_entries_only():
     """FLT-9, CON-14: the owner's acceptance of SPEC 450 changes the spec's status line,
     so FLT v10 succeeds v9. Beyond identity, lineage and the spec bytes it corrects three
@@ -1606,4 +1661,4 @@ def test_spec_450_approval_successor_corrects_three_gate_entries_only():
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved == {"spec", "seed_commitment_predecessor"}
-    assert check_manifest(REPO_ROOT, current, require_seed_sources=False)["ok"] is True
+    assert check_manifest(REPO_ROOT, _latest(current_id), require_seed_sources=False)["ok"] is True
