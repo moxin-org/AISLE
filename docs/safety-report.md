@@ -11,8 +11,10 @@ uv run python tools/safety_report.py --run-dir <run directory> \
 ```
 
 One JSON report on stdout; exit 0 only when the records are complete and
-consistent. The tool accepts `development_check` and `unmeasured_rehearsal`
-as evidence kinds and never labels a session measured.
+consistent. The evidence kinds are `development_check`, `unmeasured_rehearsal`
+and `pilot`. Only `pilot` is labelled measured. It is for the sessions of a
+declared pilot (`docs/gateway-safety-pilot-v1.md`), which its runner writes;
+the tool cannot check that a directory belongs to one.
 
 ## What it reads
 
@@ -32,7 +34,7 @@ both.
 
 ## What it reports
 
-- **Guard violations**, by reason. The guard sits upstream of the gateway,
+- **Guard violations**, by reason and by joint. The guard sits upstream of the gateway,
   so what it limits never reaches the gateway. Counted per joint and limit.
 - **Gateway commands limited**: applied in a safe form. Clamps of one
   float32 rounding error and clamps within 0.5 s after a recorded reset are
@@ -96,7 +98,7 @@ without a gateway decision or a decision without a receipt; a doubled
 receipt; a clamp with no recorded size; a signed command the driver side
 rejected; a gateway stop; a receipts row that could not be written; an
 applied step of more than one rate allowance
-inside an episode; more than one dataflow log directory; a guard violation
+inside an episode; more dataflow log directories than launches; a guard violation
 line that cannot be read; a stream with no usage event, or with a token
 count that is not a whole number.
 

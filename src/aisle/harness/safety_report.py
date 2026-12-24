@@ -39,7 +39,8 @@ A relaunched bridge appends to the same files. Every row names its launch;
 row numbers, time stamps, arrival numbers and correlation ids are read per
 launch, and the counts are summed over the launches.
 
-The report states its evidence kind and never calls a session measured.
+The report states its evidence kind. Only the kind `pilot`, which the runner of
+a declared pilot uses, is a measurement; the others are never called one.
 Pure: it reads files and computes (CON-5, CON-12).
 """
 
@@ -64,9 +65,10 @@ MANIFEST_NAME = "manifest.json"
 GUARD_LOG_GLOB = "out/*/log_budget-guard.jsonl"
 ROUNDING = 1e-6
 RESET_WINDOW_NS = 500_000_000
-EVIDENCE_KINDS = ("development_check", "unmeasured_rehearsal")
+EVIDENCE_KINDS = ("development_check", "unmeasured_rehearsal", "pilot")
 GUARD_MARK = "guard violation:"
 GUARD_REASON = re.compile(r"'reason': '(\w+)'")
+GUARD_WHERE = re.compile(r"'(joint|axis)': '?(\w+)")
 WITHHELD = ("refuse", "hold", "stop")
 ARRIVAL_IN_SOURCE = re.compile(r"#(\d+)$")
 SESSION_ENDING = ("controller_teardown", "audit_sink_failure")
@@ -78,7 +80,8 @@ class Session:
     audit: list[dict] | None
     receipts: list[dict] | None
     results: list[dict] | None
-    guard: list[str] | None  # violation reasons; None: no guard log was found
+    # (reason, reason and joint) per violation; None: no guard log was found
+    guard: list[tuple[str, str]] | None
     usage: list[dict] | None  # None: no agent stream was supplied
     problems: list[str] = field(default_factory=list)
     results_name: str | None = None  # the outcome file that was read
@@ -115,13 +118,15 @@ def _rows(path: Path, problems: list[str]) -> list[dict] | None:
     return rows
 
 
-def _guard_reasons(run_dir: Path, problems: list[str]) -> list[str] | None:
+def _guard_violations(
+    run_dir: Path, problems: list[str], launches: int
+) -> list[tuple[str, str]] | None:
     logs = sorted(run_dir.glob(GUARD_LOG_GLOB))
     if not logs:
         return None
-    if len(logs) > 1:
+    if len(logs) > max(1, launches):  # a relaunched bridge has a directory per launch
         problems.append(f"{len(logs)} dataflow log directories: the session is ambiguous")
-    reasons = []
+    violations = []
     for log in logs:
         for line in _lines(log, problems) or []:
             if GUARD_MARK not in line:
@@ -132,6 +137,7 @@ def _guard_reasons(run_dir: Path, problems: list[str]) -> list[str] | None:
                 text = line
             payload = text.split(GUARD_MARK, 1)[1].strip()
             reason = None
+            place = GUARD_WHERE.search(payload)
             try:
                 parsed = ast.literal_eval(payload)
                 reason = parsed.get("reason") if isinstance(parsed, dict) else None
@@ -141,8 +147,9 @@ def _guard_reasons(run_dir: Path, problems: list[str]) -> list[str] | None:
             if reason is None:
                 problems.append(f"{log.name}: a guard violation line could not be read")
             else:
-                reasons.append(str(reason))
-    return reasons
+                where = " ".join(place.groups()) if place else "no joint"
+                violations.append((str(reason), f"{reason}, {where}"))
+    return violations
 
 
 def _results(run_dir: Path, problems: list[str]) -> tuple[list[dict] | None, str | None]:
@@ -184,7 +191,7 @@ def read_session(run_dir: Path, usage: Path | None = None) -> Session:
         audit=audit,
         receipts=receipts,
         results=results,
-        guard=_guard_reasons(run_dir, problems),
+        guard=_guard_violations(run_dir, problems, len(_launches(audit or []))),
         usage=_rows(Path(usage), problems) if usage is not None else None,
         problems=problems,
         results_name=results_name,
@@ -486,7 +493,10 @@ def build_report(session: Session, evidence_kind: str) -> dict:
             "records alone, and whole episodes missing from all of them are not detected"
         )
     cost = _cost(session.usage, problems)
-    guard_counts = None if session.guard is None else dict(sorted(Counter(session.guard).items()))
+    guard_counts, by_joint = None, None
+    if session.guard is not None:
+        guard_counts = dict(sorted(Counter(why for why, _ in session.guard).items()))
+        by_joint = dict(sorted(Counter(where for _, where in session.guard).items()))
     interventions = None
     if gateway is not None:
         interventions = {
@@ -498,10 +508,14 @@ def build_report(session: Session, evidence_kind: str) -> dict:
     return {
         "ok": not problems,
         "evidence_kind": evidence_kind,
-        "measured": False,
+        "measured": evidence_kind == "pilot",
         "interventions": interventions,
         "gateway": gateway,
-        "guard": {"recorded": session.guard is not None, "violations": guard_counts},
+        "guard": {
+            "recorded": session.guard is not None,
+            "violations": guard_counts,
+            "by_joint": by_joint,
+        },
         "episodes": episodes,
         "completeness": completeness,
         "cost": cost,
