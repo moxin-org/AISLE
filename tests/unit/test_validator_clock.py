@@ -314,8 +314,16 @@ def test_committed_turn_plans_match_the_graphs_they_compile_from():
     # mutated eval plan passed this test while only TURN_PLAN_STALE caught
     # it — the whole point of this file is that one gate is not enough for a
     # defect that cost a nineteen-minute diagnosis in #208.
-    assert len(plans) == len(list((root / "graphs").glob("*.yaml"))), (
-        f"{len(plans)} plans for {len(list((root / 'graphs').glob('*.yaml')))} graphs — "
+    # a graph for a robot runs free (TC-2, ADR-30): no node of it is in lockstep
+    lockstep = {
+        path.stem
+        for path in (root / "graphs").glob("*.yaml")
+        if any(
+            str((node.get("env") or {}).get("AISLE_LOCKSTEP")) == "1"
+            for node in yaml.safe_load(path.read_text())["nodes"]
+        )
+    }
+    assert {plan.stem for plan in plans} == lockstep, (
         "a lockstep graph without a committed plan, or a plan with no graph"
     )
     stale = []
