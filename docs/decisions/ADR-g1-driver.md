@@ -222,13 +222,16 @@ limits. Seeds 0 to 7, seven joints each, largest error:
 
 | Parameter | Largest error |
 |---|---|
-| round-trip latency | 1.3 ms |
-| inertia | 4.7 % |
-| Coulomb friction | 1.6 % |
-| viscous friction | 10.2 % |
+| round-trip latency | 1.5 ms |
+| inertia | 5.8 % |
+| Coulomb friction | 1.9 % |
+| viscous friction | 12.2 % |
 | static offset | 0.011 Nm |
 
-Seed 1 is a unit test; the other seeds were run once by hand.
+Seed 1 is an `accept` test; the other seeds were run once by hand. Seed 6 is
+refused although nothing is wrong with it: one wrist joint reads a torque
+ratio of 0.845, just outside the limit. The figures above include it. They are
+for the 2 rad/s driver limit of the next amendment.
 
 **A fit is refused, not returned,** when the log is incomplete, has gaps or
 lost weight, when the encoder noise is above 3e-4 rad, when the latency is at
@@ -238,8 +241,8 @@ unexplained, or when the motor's own torque estimate is more than 15 % off the
 commanded torque. The last one matters most: a drive at 80 % torque makes
 inertia and friction about 25 % too large, and nothing else shows it. Its limit
 was set from the rehearsal, so a drive less than 15 % off goes unnoticed. At
-the noise limit the largest inertia error was 3.0 % (seed 1); at 1e-3 rad it
-was 24 %, with latency off by up to 14 ms.
+the noise limit the largest inertia error was 6.4 % (seed 1); at 1e-3 rad it
+was 63 %, with latency off by up to 14 ms.
 
 **Limits.** This is `hardware_dry_run` material, not evidence about a robot.
 
@@ -257,3 +260,22 @@ was 24 %, with latency off by up to 14 ms.
 **Not done.** Nothing here can move a robot. The excitation must reach the
 driver through the guard, which needs the hardware graph, and the driver does
 not write a bus log yet. The tool accepts only simulated logs until then.
+
+## Amendment 2026-12-24 — the driver keeps the guard's speed limit
+
+**Problem.** `budget-guard` limits speed from the home pose, which it assumes
+at start-up and after a reset (ADR-9). Nothing tells it where the arm is. On
+hardware a reset is refused, so nothing corrects that either. With the arm
+1.5 rad from home and one constant command, the arm in a live dataflow (guard,
+driver, loopback arm, no simulator) moved at 5.0 rad/s, the driver's own limit
+of 0.05 rad per tick. The guard allows 2 rad/s and reported nothing.
+
+**Decision.** The driver's reference moves at most 0.02 rad per tick, the
+guard's 2 rad/s at 100 Hz. `tests/graph/test_g1_loopback_graph.py` runs that
+dataflow and also checks the lease and the refused reset end to end.
+
+**Still open, for the owner.** The path from the arm's real pose to the
+guard's reference is not checked against the workspace, because the guard does
+not know that path exists. The guard should start from the measured pose or
+refuse until the arm is near home. It is in the frozen set (CON-7), so that is
+a separate change with human review.

@@ -1,5 +1,6 @@
 """System identification of the G1 arm, rehearsed on a simulated one (HWP-8;
-ADR-g1-driver amendment on system identification)."""
+ADR-g1-driver amendment on system identification). What needs the simulated arm takes seconds and is
+`accept`; the rest is `unit` (CON-12)."""
 
 import dataclasses
 import json
@@ -21,8 +22,6 @@ from aisle.hardware.sysid import (
 )
 from aisle.hardware.sysid_rehearsal import arm_limits, random_truth, record
 from aisle.nodes.g1_driver import ARM_KD, ARM_KP
-
-pytestmark = pytest.mark.unit
 
 TOOL = Path(__file__).resolve().parents[2] / "tools" / "g1_sysid.py"
 HOME = np.array([-1.2, -0.1, 0.0, 0.3, 0.0, 1.5, 0.0])
@@ -54,6 +53,7 @@ def _refusal(records) -> str:
     return str(refused.value)
 
 
+@pytest.mark.accept
 def test_fit_recovers_the_dynamics_it_was_not_told(truth, joints):
     """HWP-8: every parameter of every joint."""
     offset = truth.offset + (truth.gravity_scale - 1) * right_arm_gravity(HOME)
@@ -67,6 +67,7 @@ def test_fit_recovers_the_dynamics_it_was_not_told(truth, joints):
         assert [j[name] for j in joints] == pytest.approx(real.tolist(), **tolerance), name
 
 
+@pytest.mark.accept
 def test_a_weak_drive_is_refused(truth):
     """HWP-8: at 80 % torque the inertia is a quarter too large while the
     motion is still explained well, so only the torque check can tell."""
@@ -77,30 +78,35 @@ def test_a_weak_drive_is_refused(truth):
     assert _refusal(weak).count("did not deliver the commanded torque") == 7
 
 
+@pytest.mark.accept
 def test_a_joint_that_does_not_follow_is_refused(records):
     """HWP-8: a stuck joint yields an error, not parameters."""
     stuck = [{**r, "q": [HOME[0], *r["q"][1:]]} for r in records]
     assert "joint 0" in _refusal(stuck)
 
 
+@pytest.mark.accept
 def test_a_joint_that_hits_something_is_refused(records):
     """HWP-8: a stop inside the swing breaks the model, not the parameters."""
     wall = HOME + np.array([0.05, *[1.0] * 6])
     assert "joint 0" in _refusal(_with(records, "q", lambda q: np.minimum(q, wall)))
 
 
+@pytest.mark.accept
 def test_a_latency_beyond_the_search_is_refused(records):
     """HWP-8: the edge of the search is not a measurement."""
     late = [{**r, "t_ns": r["t_ns"] + 60_000_000} for r in records]
     assert "edge of the search" in _refusal(late)
 
 
+@pytest.mark.accept
 def test_a_noisy_encoder_is_refused(records):
     """HWP-8: at 1e-3 rad inertia is off by up to a quarter."""
     rng = np.random.default_rng(0)
     assert "encoder noise" in _refusal(_with(records, "q", lambda q: q + rng.normal(0, 1e-3, 7)))
 
 
+@pytest.mark.accept
 def test_broken_logs_are_refused(records):
     """HWP-7: missing, repeated, reversed or malformed records."""
     assert "gap" in _refusal(records[:2000] + records[2100:])
@@ -119,6 +125,7 @@ def test_broken_logs_are_refused(records):
     assert "gap" in _refusal(frozen)  # commands went on, the robot's state did not
 
 
+@pytest.mark.unit
 def test_excitation_moves_one_joint_at_a_time_inside_the_limits():
     lower, upper = arm_limits()
     targets = excitation(HOME, 0.1, lower, upper)
@@ -128,12 +135,14 @@ def test_excitation_moves_one_joint_at_a_time_inside_the_limits():
     assert len(targets) == 100 + 7 * REPEATS * len(_joint_profile(0.1))
 
 
+@pytest.mark.unit
 def test_excitation_refuses_a_pose_too_close_to_a_limit():
     lower, upper = arm_limits()
     with pytest.raises(ValueError, match="limits"):
         excitation(upper - 0.05, 0.1, lower, upper)
 
 
+@pytest.mark.unit
 def test_recorder_keeps_what_was_sent_and_dates_the_state_by_its_age():
     """HWP-7: a state is as old as it is, not as fresh as the read."""
 
@@ -166,6 +175,7 @@ def _cli_fit(path: Path, rows: list) -> tuple[int, dict]:
     return run.returncode, json.loads(run.stdout)
 
 
+@pytest.mark.accept
 def test_cli_fits_a_log_and_labels_it_a_dry_run(records, joints, tmp_path):
     """CON-8, HWP-8: a simulated log never passes as hardware evidence."""
     code, result = _cli_fit(tmp_path / "log.jsonl", [HEADER, *records])
@@ -173,6 +183,7 @@ def test_cli_fits_a_log_and_labels_it_a_dry_run(records, joints, tmp_path):
     assert (result["source"], result["evidence"]) == ("simulated", "hardware_dry_run")
 
 
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "rows",
     [
