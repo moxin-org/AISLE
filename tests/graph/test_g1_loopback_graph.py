@@ -24,7 +24,7 @@ def _q(source: str) -> dict:
     return {"source": source, "queue_size": 100}
 
 
-def _graph(tmp_path: Path, record_out: Path) -> Path:
+def _graph(tmp_path: Path, record_out: Path, driver: str) -> Path:
     recorded = {
         "joint_state": "g1-driver/joint_state",
         "bridge_info": "g1-driver/bridge_info",
@@ -56,7 +56,7 @@ def _graph(tmp_path: Path, record_out: Path) -> Path:
         },
         {
             "id": "g1-driver",
-            "path": str(NODES / "g1_driver.py"),
+            "path": str(NODES / driver),
             "inputs": {
                 "tick": "dora/timer/millis/10",
                 "joint_cmd": _q("budget-guard/joint_cmd_safe"),
@@ -64,7 +64,11 @@ def _graph(tmp_path: Path, record_out: Path) -> Path:
                 "reset": _q("script/reset"),
             },
             "outputs": ["joint_state", "gripper_state", "bridge_info", "reset_refused"],
-            "env": {"AISLE_G1_NETWORK_INTERFACE": "loopback", "AISLE_G1_GRIPPER_PORT": "loopback"},
+            "env": {
+                "AISLE_G1_NETWORK_INTERFACE": "loopback",
+                "AISLE_G1_GRIPPER_PORT": "loopback",
+                "AISLE_GATEWAY_RECORDS": str(tmp_path),  # read by gated_g1.py only
+            },
         },
         {
             "id": "recorder",
@@ -78,10 +82,11 @@ def _graph(tmp_path: Path, record_out: Path) -> Path:
     return graph
 
 
-@pytest.fixture
-def records(tmp_path, dataflow):
+@pytest.fixture(params=["g1_driver.py", "gated_g1.py"])
+def records(request, tmp_path, dataflow):
+    """The same graph with the plain driver and with the gateway in front."""
     out = tmp_path / "records.jsonl"
-    dataflow.run_until_settled(_graph(tmp_path, out), out, deadline_s=60)
+    dataflow.run_until_settled(_graph(tmp_path, out, request.param), out, deadline_s=60)
     return dataflow.read(out)
 
 
@@ -114,3 +119,22 @@ def test_silence_ends_the_lease_and_only_a_reset_brings_the_arm_back(records):
     assert [bool(reason) for reason in reasons] == [False, True, False]
     assert "lease_expired" in reasons[1]
     assert [r["metadata"]["request_id"] for r in refused] == ["r1"]
+
+
+@pytest.mark.parametrize("records", ["gated_g1.py"], indirect=True)
+def test_the_gateway_records_every_command_the_guard_sent(records, tmp_path):
+    """THR-8: none is lost before the gateway, and releases match receipts."""
+    audit, receipts = (
+        [json.loads(line) for line in (tmp_path / name).read_text().splitlines()]
+        for name in ("actuation-audit.jsonl", "actuation-receipts.jsonl")
+    )
+    released = [r["payload_hash"] for r in audit if r["decision"] == "released"]
+    applied = [r["payload_hash"] for r in receipts if r["decision"] == "receipt"]
+    assert len(applied) > HOLD_TICKS / 2 and applied == released
+    arrived = [r for r in audit if r["decision"] == "arrival"]
+    sent = [r for r in records if r["id"] == "joint_cmd_safe"]
+    assert len(arrived) >= len(sent) > HOLD_TICKS  # the recorder leaves first
+    skipped = {r["reason"] for r in receipts if r["decision"] == "not_forwarded"}
+    assert skipped <= {"superseded", "driver_released", "shutdown"}
+    assert not {r["decision"] for r in audit} & {"hold", "refuse", "stop"}
+    assert "reset" in {r["decision"] for r in receipts}

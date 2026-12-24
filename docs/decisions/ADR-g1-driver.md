@@ -318,3 +318,51 @@ define what such a log counts as. A joint that is stopped less than 0.08 rad
 short of its command is not noticed while moving. A stop at half the swing is
 refused by the fit; a light touch at the end of it may pass both. The driver
 waits for each log write, so the log must be on a local disk.
+
+## Amendment 2026-12-24 — the driver with the actuation gateway in front
+
+**Decision.** `src/aisle/nodes/gated_g1.py` is `g1-driver` with the SPEC 460
+gateway in the same process, as `gated_genesis.py` is for the simulator. A
+command reaches the driver only after the gateway's own validation and clamp,
+an audit row, a signature and a written receipt. A refused command does not
+renew the lease, so when nothing good follows, the arm is released. A record
+that cannot be written ends all motion, and a reset does not bring it back.
+
+Three things differ from the simulator bridge:
+
+- The driver runs free. A command goes on record when it arrives, and the
+  gateway decides at the next control tick on the newest one of each channel,
+  so a burst gets one rate step. While the driver has let go of the arm nothing
+  is decided, so the rate reference stays where the arm was left.
+- A command needs the stamp of the robot state it was decided on
+  (`sim_time_ns`, host monotonic clock) and is refused when that is over 0.2 s
+  old. Every producer in a hardware graph has to pass it on.
+- The hardware refuses a reset and the arm stays where it is, so a reset does
+  not move the gateway's rate reference to home.
+
+The driver ignores the finger slots of a joint command, and so does this
+gateway. `budget-guard` does not: a joint command that names open fingers pulls
+its gripper reference back towards open. With joint commands at 100 Hz that
+always name open fingers, the guard's clamp functions close the gripper fully
+when gripper commands come at 33 Hz, and never past 15 % at 25 Hz. Producers
+have to name the fingers they want.
+
+**Checked.** `tests/graph/test_g1_loopback_graph.py` runs the same live graph
+with both drivers. Behind the guard the gateway refused nothing, and the hashes
+of what it released equal those of what the driver took. The calibration graph
+runs through the gateway as well. A command and its
+tick take 0.42 ms (median) instead of 0.26 ms for the plain driver; the slowest
+of 20,000 took 9.4 ms, where the plain driver's slowest took 6.3 ms.
+
+That run found a fault in the bus log: a state read twice, by a late tick and
+the one right after it, got two times, the second 7 us earlier, and the fit
+refused the log. The arm bus now reports the time of its state.
+
+**Limits.** Loopback arm only: `hardware_dry_run` (THR-16). Both sides of the
+signature are in one process, so it is no boundary against code in that
+process. The gateway assumes that the arm starts at home, as the guard does
+(#712). The guard's gripper step is meant for 30 Hz commands; one per 100 Hz
+tick allows a faster producer about three times that speed. The import list of
+`aisle.monolith.confinement` names `g1_driver` but not this module; that file is
+pinned by the matched-session record and was left alone. There is no registry manifest yet: adding one changes the registry
+hash, which needs the owner's approval, so agents cannot compose this node.
