@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:0cb6d2b28401c80a42fa6bb912eacf4534bc60f7416afa17c3ea3e229004d980",
+  "immutable_id": "sha256:278cd26f23ec87dc90c022577d9f27b03b3153d525a09feedabdebd4ddd9b414",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -8,7 +8,7 @@
       "justification": "this is the treatment: bundled typed-dataflow engineering surface versus one ordinary module",
       "monolithic": "experts/monolithic/expert_t1.py#sha256:e917cc9b8dd1a323d633e5d96a9af5f485dff2b594e5b2c75ebb8c853a81f25e",
       "surface": "agent deliverable",
-      "typed": "graphs/expert_t1.yaml#sha256:266845318912fb2e2afee5f9959f1f04b84826d401687a91da589251e2694413"
+      "typed": "graphs/expert_t1.yaml#sha256:76ef40a19660adeae3c069337fe0cc75fbde366746112a00e8684e5ba6a73792"
     },
     {
       "analysis": "recorded as treatment property; check/run attempt and error events compared descriptively",
@@ -44,7 +44,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "src/aisle/monolith/primitives.py#sha256:b408cf09cb4a2dc76a43bee63f0b61a46e247361cad307ec71f182e3d797a06d",
       "surface": "robot primitives (pose, grasp, trajectory, executor)",
-      "typed": "src/aisle/nodes/segmented_pose.py#sha256:41df11598f749d4d4edf7ee2745c22c4c2ef3cd737586a5d68cefdcd5641bb30"
+      "typed": "src/aisle/nodes/segmented_pose.py#sha256:83248ab8db27246a47a4fedcf06dd4bc56edee2ad635eff71b4dddb388675c4a"
     },
     {
       "analysis": "held fixed; exactness checked by harness monolith interface",

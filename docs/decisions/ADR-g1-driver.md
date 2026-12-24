@@ -384,11 +384,10 @@ with no simulator. The committed rendered frame, with the camera mount moved so
 that the boxes are on the G1's shelf, gave a pose within 5 mm and a whole pick
 motion back to home, and the gateway refused nothing.
 
-**Found.** Both need a change to the pose nodes. The active study registration
-pins one of them, and a table generated from the other, so the owner decides
-(#716):
+**Found.** Both are in the pose nodes (#716). The first is fixed since: pixels
+with depth 0 are left out. The second is open:
 
-- Depth 0 means invalid, but `estimate_pose` back-projects it, which puts the
+- Depth 0 means invalid, but `estimate_pose` back-projected it, which put the
   point at the camera, above the box. Rendered depth has no such pixels; real
   depth cameras do. On the committed frame, with random pixels of the box set
   to 0 (100 draws per level and box, five boxes), 0.2 to 2 % of them moved the

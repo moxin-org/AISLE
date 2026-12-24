@@ -93,7 +93,9 @@ def estimate_pose(
     enables the upright check that keeps a tipped box from being reported 20 mm
     low. Returns {pos, mask_pixels, top_surface_z_m} — the mask size travels
     with the estimate so a consumer can weigh it (TC-9)."""
-    mask = np.isin(seg, ids)
+    # depth 0 is "no measurement" (SPEC 010), not a point at the camera, which
+    # sits above every box and would pass for its top surface (#716)
+    mask = np.isin(seg, ids) & (np.asarray(depth) != 0)
     pixels = int(mask.sum())
     if pixels < min_mask_pixels:
         raise PoseRefused(

@@ -389,3 +389,10 @@ queue policy (`src/aisle/harness/rollout.py`), so a full recorder holds its
 producer instead of a row being discarded without a record. Only identity,
 predecessor lineage and that source hash move. Every pending gate is unchanged
 and the records authorize no collection.
+
+CSE v44 and pilot v30 supersede v43 and pilot v29 after the depth-hole fix for
+issue #716: the pose estimate that both arms share no longer uses pixels whose
+depth is 0, which SPEC 010 defines as invalid
+(`src/aisle/nodes/segmented_pose.py`). Rendered depth has no such pixels. Only
+identity, predecessor lineage and the regenerated T1 treatment table move. Every
+pending gate is unchanged and the records authorize no collection.
