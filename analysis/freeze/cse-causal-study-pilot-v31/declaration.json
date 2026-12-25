@@ -393,5 +393,5 @@
     "seeds_source": "~/aisle-private/freeze/cse-causal-study-pilot-v8/seeds.json"
   },
   "spec": "500",
-  "superseded": "cse-causal-study-pilot-v30 (Guard start check for issue #712 (owner approval 2026-12-24): on hardware the budget-guard passes no arm or gripper command until the arm is measured near its home pose. src/aisle/nodes/budget_guard.py and specs/080-budget-guard.md (BG-6) changed, so the env hash moved, with the registry entry of the guard and the MON-1 treatment tables where they are bound. Simulated graphs do not set the switch and behave as before. Bind current bytes and predecessor lineage only. Study protocol, instruments, budgets, seed commitment, analysis and every pending gate remain unchanged. No collection authorization or new measured outcomes.)"
+  "superseded": "cse-causal-study-pilot-v30 (Token-count fix for issue #723: tools/campaign.py counted a Claude message once per stream row and now counts it once per message, so a session reaches its token ceiling later than before. Bind current bytes and predecessor lineage only. Study protocol, instruments, declared budgets, seed commitment, analysis and every pending gate remain unchanged. No collection authorization or new measured outcomes.)"
 }

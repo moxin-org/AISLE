@@ -397,12 +397,25 @@ depth is 0, which SPEC 010 defines as invalid
 identity, predecessor lineage and the regenerated T1 treatment table move. Every
 pending gate is unchanged and the records authorize no collection.
 
+gateway-safety-pilot-v1 is the ADR-75 stage 5 pilot (#682, SPEC 460, purpose
+`pilot`), approved by the owner on `docs/gateway-safety-pilot-v1.md`: five sessions,
+descriptive only. Its scoring seeds are drawn after each session, so its seed
+commitment covers the public development seeds and nothing else. It binds the page,
+the runner, the report and the two graphs. Guard, gateway and limits are identified by
+the commit each session records.
+
 BND v25 supersedes v24 after three agent-authored manifests entered the registry
 (owner approval 2026-12-24): `gated-g1`, `g1-sysid` and `camera-replay`. Only
 identity, predecessor lineage and the registry hash move. Every pending gate is
 unchanged and the record authorizes no collection.
 
-BND v26, CSE v45, pilot v31, FLT v11, SEM v5 and SFE v8 supersede their
+CSE v45 and pilot v31 supersede v44 and pilot v30 after the token-count fix for issue
+#723: `tools/campaign.py` counted a Claude message once per stream row. The declared
+budgets are unchanged, but a session now reaches its token ceiling later. Only
+identity, predecessor lineage and that source hash move. Every pending gate is
+unchanged and the records authorize no collection.
+
+BND v26, CSE v46, pilot v32, FLT v11, SEM v5 and SFE v8 supersede their
 predecessors after the guard's start check (BG-6, issue #712): on hardware the
 budget-guard passes no arm or gripper command until the arm is measured near home.
 The guard, its registry entry, SPEC 080 and the env hash moved. Simulated graphs do

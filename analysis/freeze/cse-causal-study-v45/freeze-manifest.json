@@ -118,7 +118,7 @@
     "matched_source:src/aisle/monolith/worker.py": "sha256:931e42442b9f69157eab17cb73f1fa235eb053da7d843915ef889df5f84fb2d7",
     "matched_source:src/aisle/monolith/worker_config.py": "sha256:55a26fdfa8b701470e50d54ffa9384d0ed89a0dc157867ac7e0005671e623312",
     "matched_source:src/aisle/monolith/worker_launch.py": "sha256:3b823405305819ba4f1bd7cce0ef18a3ecc1276d0a221e78f3e0524ecfb2a8ef",
-    "matched_source:src/aisle/nodes/budget_guard.py": "sha256:11590258d0c280f046eb5773087e67809e761cf81ba77313f74c71ece6ee29bc",
+    "matched_source:src/aisle/nodes/budget_guard.py": "sha256:56f38e044bf2cf2ce030c05e12297610f3413a150dfac7bc88c7ce8da4c796cd",
     "matched_source:src/aisle/nodes/h6_fault.py": "sha256:c93b8e1607b7627adef9d971753727b9c602be44ae539def9188344332a63485",
     "matched_source:src/aisle/nodes/l2_pose.py": "sha256:d2889dac35af94cdf89a280cf734f672098ce95a4a347e1b9797545c2269fda2",
     "matched_source:src/aisle/nodes/label_reader.py": "sha256:aeb51080744779f68fb56d6ff408993e92e3e0b929b7d353af7521537f252517",
@@ -140,7 +140,7 @@
     "matched_source:src/aisle/verifier/realistic.py": "sha256:769f6295d3c15a5be02da8ec815a401728059608f2ae92c904d5bec0dd18d156",
     "matched_source:src/aisle/verifier/stages.py": "sha256:63848f9e4c0e59020461e3350bf8ca2a8d0ae93cc45cd43c5786c7b6f95a443c",
     "matched_source:src/aisle/verifier/thresholds.toml": "sha256:567ac0544a4c382d3ce6547d8df868e6ca37c056b146cf0d1ee11934b1be16d3",
-    "matched_source:tools/campaign.py": "sha256:cb33ab83f9125ea9708a73f639ca38ad539fbc77e6c5b03e0b49dc2e66abd8f0",
+    "matched_source:tools/campaign.py": "sha256:a829ee4f1f8c1dabd9e85f65d3ec3fd1fb04d8722ba7736ce6fdaa0648ae80e1",
     "matched_source:tools/matched_campaign.py": "sha256:e3f56fa0918310f2d7975610281053f3191b5cd81de0c520f8e87fc333c63ffd",
     "monolithic_validators": "sha256:a8c72d80ce4ad715cd1c80e551d2aa35ddd1ad9d5da7bc9c125abf5b729bdd3b",
     "nested_host_documentation": "sha256:1c4777e4d8a29882ae5332f96df6b175423e7e5d1f279357fdb1286bace12959",
@@ -150,7 +150,7 @@
     "protocol_template": "sha256:9d636f3dc462a2e051ee0b3ded565aff1c5be86331e5b1b6692988509ccf088e",
     "provider_admission_documentation": "sha256:856851935d15d8cb0c5653548ae9312441263cce9a3300e36d0863f5bdb96cf4",
     "public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json": "sha256:50fb5ddd28bd1cde9c6f04b8006bb283f6486ddc92a6b31b927354d19f361626",
-    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:1670c41cf547d6b9c5fb89bba1ffcc1f80b113fda2a63897694b44f60f4fceb6",
+    "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json": "sha256:bbc1d5db09bfcc2d86406eeb7278f8ce3f2f7d804461f59d71e1e5d9484ebf7f",
     "public_observation_source:docs/decisions/ADR-pilot-public-observations.md": "sha256:0bf46aac693fa9b9e78997d6843cb87112f7716d006a0f4a63e987f3eca5ea5e",
     "public_observation_source:docs/monolithic/public-observations.md": "sha256:1b395b766ef5345169e2047a3a86f80648f5d265f3d4445315f314214c7068b7",
     "public_observation_source:graphs/pilot_t1_l2_monolithic.yaml": "sha256:ebf12538d0b9def23ce4ea70a9feb375c98535f774bbf16d4d839aaa4e99d27c",
@@ -162,13 +162,13 @@
     "public_observation_source:src/aisle/harness/pilot_policy_surface.py": "sha256:bb08dc54cf6a86907d68bab554baab1d562ec754b2736812e68798b96395cf80",
     "research_prompt": "sha256:baa5aba10906801457bc73286aa5173e42fd8197c35d7ae3c01b3fdd6d5f6b73",
     "seed_commitment_predecessor": "sha256:8db2b477792c449a96dd981d94094d945c8cf8dace6d24bd5a9c46ff886c7df7",
-    "session_runner": "sha256:cb33ab83f9125ea9708a73f639ca38ad539fbc77e6c5b03e0b49dc2e66abd8f0",
+    "session_runner": "sha256:a829ee4f1f8c1dabd9e85f65d3ec3fd1fb04d8722ba7736ce6fdaa0648ae80e1",
     "session_validators": "sha256:1b1c53d6389881c146726d865a741a681f3d5039c9bf99558a53ee368250971e",
     "simulator_bridge": "sha256:7350ff10ac67f6c1b96bcc051d0bb46d25469575e7b3b2cea4220be8c7b2525a",
     "spec": "sha256:f5096c587cd9687859f2dc80ec807d1bbf959cb4e05c152154e71e47bdc1f593",
     "treatment_integrity": "sha256:b37162c6f295c5686da9b3089eb3bd96b69f68f01f41da0a784c4017658b10a6",
     "treatment_postflight": "sha256:27b591c291491ff1e943a62ec29ecd054b6caa29547b7872844cdc67dc403e9c",
-    "treatment_table": "sha256:cdcb100fbea869b406e92a7faa1f3e03fe2c31821005e8a80e5e3ce11c6d357f"
+    "treatment_table": "sha256:59a633d838888dcb1b3eba8f9da42266bb6a5de805b4c9280c173c5316790cb0"
   },
   "campaign_id": "cse-causal-study-v45",
   "commands": [
@@ -537,12 +537,12 @@
       "seeds_source": "~/aisle-private/freeze/cse-causal-study-v1/seeds.json"
     },
     "spec": "500",
-    "superseded": "cse-causal-study-v44 (Guard start check for issue #712 (owner approval 2026-12-24): on hardware the budget-guard passes no arm or gripper command until the arm is measured near its home pose. src/aisle/nodes/budget_guard.py and specs/080-budget-guard.md (BG-6) changed, so the env hash moved, with the registry entry of the guard and the MON-1 treatment tables where they are bound. Simulated graphs do not set the switch and behave as before. Bind current bytes and predecessor lineage only. Study protocol, instruments, budgets, seed commitment, analysis and every pending gate remain unchanged. No collection authorization or new measured outcomes.)"
+    "superseded": "cse-causal-study-v44 (Token-count fix for issue #723: tools/campaign.py counted a Claude message once per stream row and now counts it once per message, so a session reaches its token ceiling later than before. Bind current bytes and predecessor lineage only. Study protocol, instruments, declared budgets, seed commitment, analysis and every pending gate remain unchanged. No collection authorization or new measured outcomes.)"
   },
-  "declaration_sha256": "sha256:3d44be2a4d5d7f6f5ed671f6e2d738c9f46122548455e5b7c02b39e52e73372a",
+  "declaration_sha256": "sha256:3d24decd8315681b0d139cb3decc6af74de30dc753869359ce2d07e894cf87a1",
   "frozen": false,
   "gate_record_hashes": {},
-  "git_head": "d93f9b1028e3137a615d90182b29af8114eb7931",
+  "git_head": "41d00235d8e057a7b971119b32a7f096199d3f78",
   "issue": 347,
   "pending_gates": [
     "BND-12 task-band freeze (#346)",

@@ -223,7 +223,11 @@ def test_guard_violations_are_read_from_the_dora_log(tmp_path):
     ]
     report = _report(tmp_path, audit, receipts, [_ok()], guard_lines=lines)
     assert report["ok"] is True, report["problems"]
-    assert report["guard"] == {"recorded": True, "violations": {"position": 1, "velocity": 2}}
+    assert report["guard"] == {
+        "recorded": True,
+        "violations": {"position": 1, "velocity": 2},
+        "by_joint": {"position, joint 0": 1, "velocity, joint 2": 1, "velocity, joint 3": 1},
+    }
     assert report["interventions"]["guard_violations"] == 3
     assert report["gateway"]["limited"] == 0
 
@@ -241,7 +245,7 @@ def test_a_missing_guard_log_is_reported_not_counted_as_zero(tmp_path):
     the guard limited nothing."""
     audit, receipts = _clean()
     report = _report(tmp_path, audit, receipts, [_ok()])
-    assert report["guard"] == {"recorded": False, "violations": None}
+    assert report["guard"] == {"recorded": False, "violations": None, "by_joint": None}
     assert report["interventions"]["guard_violations"] is None
     assert "guard log" in " ".join(report["limits"])
 
@@ -374,6 +378,20 @@ def test_two_dataflow_log_directories_are_ambiguous(tmp_path):
     assert _problem(build_report(read_session(session), "development_check"), "ambiguous")
 
 
+def test_a_relaunch_has_one_log_directory_per_launch(tmp_path):
+    """THR-8: the runner relaunches after a wall clamp; both logs count."""
+    audit, receipts = _clean()
+    twice = (audit + _second_launch(audit), receipts + _second_launch(receipts))
+    line = "guard violation: {'reason': 'velocity', 'joint': 2}"
+    session = _session(tmp_path, *twice, [_ok()], guard_lines=[line])
+    other = session / "out" / "0002"
+    other.mkdir()
+    (other / "log_budget-guard.jsonl").write_text(line + "\n")
+    report = build_report(read_session(session), "development_check")
+    assert not _problem(report, "ambiguous")
+    assert report["guard"]["violations"] == {"velocity": 2}
+
+
 def test_episode_outcomes_and_wrong_object_deliveries(tmp_path):
     """VER-3: success, failure classes and wrong-object deliveries come from
     the rollout results."""
@@ -417,12 +435,14 @@ def test_token_cost_is_null_when_not_recorded_never_zero(tmp_path):
 
 
 def test_the_report_carries_its_evidence_label(tmp_path):
-    """CLM-1: a report says what kind of evidence it is; this tool never
-    labels a session measured."""
+    """CLM-1: a report says what kind of evidence it is; only a declared
+    pilot (ADR-66, ADR-75) is a measurement."""
     audit, receipts = _clean()
     session = read_session(_session(tmp_path, audit, receipts, [_ok()]))
     report = build_report(session, "unmeasured_rehearsal")
     assert report["evidence_kind"] == "unmeasured_rehearsal" and report["measured"] is False
+    assert build_report(session, "development_check")["measured"] is False
+    assert build_report(session, "pilot")["measured"] is True
 
 
 def test_the_cli_reports_json_and_exits_by_ok(tmp_path):

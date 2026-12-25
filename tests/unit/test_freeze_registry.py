@@ -126,11 +126,17 @@ G1_REGISTRY_SUCCESSORS = {
     "bnd-task-band-calibration-v24": "bnd-task-band-calibration-v25",
 }
 
+# The token-count fix (issue #723) moved the campaign runner
+TOKEN_COUNT_SUCCESSORS = {
+    "cse-causal-study-v44": "cse-causal-study-v45",
+    "cse-causal-study-pilot-v30": "cse-causal-study-pilot-v31",
+}
+
 # The guard's start check (issue #712) moved the guard, SPEC 080 and the env hash
 GUARD_START_SUCCESSORS = {
     "bnd-task-band-calibration-v25": "bnd-task-band-calibration-v26",
-    "cse-causal-study-v44": "cse-causal-study-v45",
-    "cse-causal-study-pilot-v30": "cse-causal-study-pilot-v31",
+    "cse-causal-study-v45": "cse-causal-study-v46",
+    "cse-causal-study-pilot-v31": "cse-causal-study-pilot-v32",
     "flt-bank-calibration-v10": "flt-bank-calibration-v11",
     "sem-held-plan-adversarial-v4": "sem-held-plan-adversarial-v5",
     "sfe-held-command-ablation-v7": "sfe-held-command-ablation-v8",
@@ -150,6 +156,7 @@ POST_DORA_1_2_STEPS = (
     RECORDER_DELIVERY_SUCCESSORS,
     DEPTH_HOLE_SUCCESSORS,
     G1_REGISTRY_SUCCESSORS,
+    TOKEN_COUNT_SUCCESSORS,
     GUARD_START_SUCCESSORS,
 )
 
@@ -604,7 +611,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 127
+    assert len(manifests) == 130
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -1041,6 +1048,9 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.dependency_declaration",
         "artifact_hashes.dependency_lock",
         "artifact_hashes.dora_runtime_selection",
+        # moved by the token-count fix (#723); bound again by v45 and pilot v31
+        "artifact_hashes.matched_source:tools/campaign.py",
+        "artifact_hashes.session_runner",
         # moved by the process-cleanup fix; bound again by v39 and pilot v25
         "artifact_hashes.matched_source:src/aisle/harness/code_mode_runner.py",
         "artifact_hashes.matched_source:src/aisle/harness/frontend_app_server.py",
@@ -1554,6 +1564,41 @@ def test_depth_hole_successors_move_only_the_t1_treatment_table(previous_id, cur
         if previous["artifact_hashes"].get(name) != value
     }
     assert moved == {"treatment_table", "seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(TOKEN_COUNT_SUCCESSORS.items()))
+def test_token_count_successors_move_only_the_campaign_runner(previous_id, current_id):
+    """CSE-15, CON-7, HAR-5: the campaign runner counts a Claude message once. The
+    registrations bind the runner. They change identity and lineage only, keep the seed
+    commitment and every pending gate, and stay unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    assert moved == {
+        "matched_source:tools/campaign.py",
+        "session_runner",
+        "seed_commitment_predecessor",
+    }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
