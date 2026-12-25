@@ -408,3 +408,9 @@ BND v25 supersedes v24 after three agent-authored manifests entered the registry
 (owner approval 2026-12-24): `gated-g1`, `g1-sysid` and `camera-replay`. Only
 identity, predecessor lineage and the registry hash move. Every pending gate is
 unchanged and the record authorizes no collection.
+
+CSE v45 and pilot v31 supersede v44 and pilot v30 after the token-count fix for issue
+#723: `tools/campaign.py` counted a Claude message once per stream row. The declared
+budgets are unchanged, but a session now reaches its token ceiling later. Only
+identity, predecessor lineage and that source hash move. Every pending gate is
+unchanged and the records authorize no collection.

@@ -79,27 +79,36 @@ def _tok(usage: dict, field: str) -> int:
         return 0
 
 
+def _claude_message(line: str) -> tuple[str | None, dict]:
+    """(message id, usage) of an assistant row; (None, {}) for any other row."""
+    try:
+        event = json.loads(line)
+    except json.JSONDecodeError:
+        return None, {}
+    if not isinstance(event, dict) or event.get("type") != "assistant":
+        return None, {}
+    message = event.get("message") or {}
+    return message.get("id"), message.get("usage") or {}
+
+
+def _claude_spend(lines: list[str], fields: tuple[str, ...]) -> int:
+    """Claude Code sends one row per content block and repeats the message's
+    usage on each, so a message counts once, at the most it reports (#723)."""
+    spent: dict = {}
+    for index, line in enumerate(lines):
+        message_id, usage = _claude_message(line)
+        key = message_id or index  # a row without an id stands for itself
+        spent[key] = max(spent.get(key, 0), sum(_tok(usage, field) for field in fields))
+    return sum(spent.values())
+
+
 def parse_usage_claude(lines: list[str]) -> int:
     """Cumulative NEW-token spend from claude stream-json (HAR-5, budget
     semantics decided at the dry run — numbers in ADR-h2 limitations):
     input + cache_creation + output, EXCLUDING cache re-reads — each
     token counts once when first processed ("unique context
     throughput")."""
-    total = 0
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(event, dict) or event.get("type") != "assistant":
-            continue
-        usage = (event.get("message") or {}).get("usage") or {}
-        total += (
-            _tok(usage, "input_tokens")
-            + _tok(usage, "cache_creation_input_tokens")
-            + _tok(usage, "output_tokens")
-        )
-    return total
+    return _claude_spend(lines, ("input_tokens", "cache_creation_input_tokens", "output_tokens"))
 
 
 def parse_usage_codex(lines: list[str]) -> int:
@@ -127,16 +136,7 @@ def parse_usage_codex(lines: list[str]) -> int:
 
 def parse_generated_claude(lines: list[str]) -> int:
     """OUTPUT tokens only (ADR-43): the cross-arm comparison unit."""
-    total = 0
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(event, dict) or event.get("type") != "assistant":
-            continue
-        total += _tok((event.get("message") or {}).get("usage") or {}, "output_tokens")
-    return total
+    return _claude_spend(lines, ("output_tokens",))
 
 
 def parse_generated_codex(lines: list[str]) -> int:
@@ -177,10 +177,19 @@ class UsageCounter:
         self._parse_generated = PARSE_GENERATED[agent]
         self.total = 0
         self.generated = 0  # ADR-43 cross-arm unit, counted alongside
+        self._seen: dict[str, tuple[int, int]] = {}  # Claude message id -> counted
 
     def feed(self, line: str) -> None:
-        self.total += self._parse([line])
-        self.generated += self._parse_generated([line])
+        new, generated = self._parse([line]), self._parse_generated([line])
+        message_id, _ = _claude_message(line)  # None for every Codex row
+        if message_id:
+            counted = self._seen.get(message_id, (0, 0))
+            self._seen[message_id] = (max(new, counted[0]), max(generated, counted[1]))
+            new, generated = (
+                max(now - was, 0) for now, was in zip((new, generated), counted, strict=True)
+            )
+        self.total += new
+        self.generated += generated
 
 
 def budget_stop(
