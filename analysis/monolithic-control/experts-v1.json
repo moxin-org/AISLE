@@ -5,7 +5,7 @@
       "author": "AISLE maintainers (typed graph developed with full repository access; predates SPEC 440)",
       "blind": false,
       "path": "graphs/expert_t1.yaml",
-      "sha256": "bb3670a0f632f3870b0a013757ffed54d7a26f6d63d0fb55563cb34d73d0d8a6"
+      "sha256": "01a644fcb20ef5a567abc25f91d44b50153a799d77aae840b6f6e851bd95e2bd"
     },
     {
       "arm": "monolithic",

@@ -152,6 +152,12 @@ FINGER_ALLOWANCE_SUCCESSORS = {
     "sfe-held-command-ablation-v8": "sfe-held-command-ablation-v9",
 }
 
+# The takeover hold (issue #722) moved ik_trajectory.py, which the treatment tables carry
+TAKEOVER_HOLD_SUCCESSORS = {
+    "cse-causal-study-v47": "cse-causal-study-v48",
+    "cse-causal-study-pilot-v33": "cse-causal-study-pilot-v34",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -169,6 +175,7 @@ POST_DORA_1_2_STEPS = (
     TOKEN_COUNT_SUCCESSORS,
     GUARD_START_SUCCESSORS,
     FINGER_ALLOWANCE_SUCCESSORS,
+    TAKEOVER_HOLD_SUCCESSORS,
 )
 
 
@@ -622,7 +629,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 136
+    assert len(manifests) == 138
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -1719,3 +1726,35 @@ def test_spec_450_approval_successor_corrects_three_gate_entries_only():
     }
     assert moved == {"spec", "seed_commitment_predecessor"}
     assert check_manifest(REPO_ROOT, _latest(current_id), require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(TAKEOVER_HOLD_SUCCESSORS.items()))
+def test_takeover_hold_successors_move_only_the_treatment_tables(previous_id, current_id):
+    """CSE-15, CON-7, G1H-3: the motion node both arms share can hold still at the start.
+    The registrations bind it through the treatment tables. They change identity and
+    lineage only, keep the seed commitment and every pending gate, and stay unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    experts = "public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json"
+    assert moved == {*TREATMENT_TABLE_KEYS, experts, "seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
