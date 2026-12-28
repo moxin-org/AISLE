@@ -1056,6 +1056,20 @@ def executor_max_vel(environ, profile: dict) -> float:
     return float(profile.get("executor_max_joint_vel_rad_s", 1.0))
 
 
+def takeover_hold_ticks(environ, dt: float) -> int:
+    """How many joint_state ticks every motion holds still at its start
+    (AISLE_TAKEOVER_HOLD_S, default 0). A hardware graph sets it longer than
+    the driver's takeover, during which the arm does not follow yet (#722)."""
+    text = environ.get("AISLE_TAKEOVER_HOLD_S", "0")
+    try:
+        hold_s = float(text)
+    except ValueError:
+        hold_s = math.nan
+    if not (math.isfinite(hold_s) and hold_s >= 0.0):
+        raise ValueError(f"AISLE_TAKEOVER_HOLD_S must be a time in seconds, got {text!r}")
+    return math.ceil(round(hold_s / dt, 6))
+
+
 def interpolate_step(
     current: np.ndarray, target: np.ndarray, max_vel: float, dt: float
 ) -> np.ndarray:
@@ -2035,7 +2049,10 @@ class StageStreamer:
         integ_cap: float = 0.15,
         embodiment: str = "franka",
         max_waypoints: int | None = None,
+        hold_ticks: int = 0,
     ) -> None:
+        # #722: repeat the pose measured at the start this many times first
+        self.hold_ticks = hold_ticks
         # H6 F3 (ADR-h6-operation-protocol): with a cap, the executor
         # holds pose after marching that many waypoints and never
         # finishes; None (the default) is byte-identical pre-H6 behavior
@@ -2073,7 +2090,10 @@ class StageStreamer:
         qpos = np.asarray(qpos, dtype=np.float32).reshape(-1)
         if self.current_cmd is None:
             self.current_cmd = qpos[: self.n_arm].copy()
-        if self.max_waypoints is not None and self.marched >= self.max_waypoints:
+        holding = self.hold_ticks > 0
+        if holding:
+            self.hold_ticks -= 1
+        if holding or (self.max_waypoints is not None and self.marched >= self.max_waypoints):
             fingers = gripper_to_fingers(self.current_grip, self.limits).astype(np.float32)
             arm = np.clip(self.current_cmd + self.integ, self.q_min, self.q_max)
             return np.concatenate([arm, fingers]).astype(np.float32), None, []
@@ -2174,6 +2194,7 @@ def main() -> None:
     home = np.asarray(physics["embodiment"][embodiment]["home_qpos"], dtype=np.float32)
     max_vel = executor_max_vel(os.environ, physics["embodiment"][embodiment])
     dt = 0.01  # joint_state contract cadence (TC-4)
+    hold_ticks = takeover_hold_ticks(os.environ, dt)
     mount = wrist_mount_transform(physics["cameras"], physics["embodiment"][embodiment]).astype(
         np.float64
     )
@@ -2223,7 +2244,9 @@ def main() -> None:
             Stage(name="read-stage", path=(q_far.astype(np.float32),), gripper=0.0, settle_s=0.1),
             Stage(name="read", path=(q_read.astype(np.float32),), gripper=0.0, settle_s=0.4),
         ]
-        streamer = StageStreamer(stages, home, dt, max_vel, embodiment=embodiment)
+        streamer = StageStreamer(
+            stages, home, dt, max_vel, embodiment=embodiment, hold_ticks=hold_ticks
+        )
 
     for event in node:
         if event["type"] != "INPUT":
@@ -2361,6 +2384,7 @@ def main() -> None:
                 max_vel,
                 embodiment=embodiment,
                 max_waypoints=plan_waypoint_cap(stages) if h6_fault == "traj_short" else None,
+                hold_ticks=hold_ticks,
             )
             grasp_identity = {
                 key: metadata[key] for key in ("goal_id", "request_id") if key in metadata

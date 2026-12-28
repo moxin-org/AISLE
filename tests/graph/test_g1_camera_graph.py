@@ -104,6 +104,7 @@ def _graph(tmp_path: Path, recording: Path, out: Path) -> Path:
             },
             ["joint_cmd", "gripper_cmd", "plan_done"],
             AISLE_TURN_OUTPUTS="plan_done",  # what makes it say so when done
+            AISLE_TAKEOVER_HOLD_S="0.6",  # longer than the driver's takeover
         ),
         _node(
             "budget-guard",

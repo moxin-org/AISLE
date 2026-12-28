@@ -155,3 +155,24 @@ def test_every_hardware_graph_switches_the_check_on():
                 source = state["source"] if isinstance(state, dict) else state
                 assert source.split("/")[0] in drivers, path.name
     assert checked
+
+
+def _moves_during_the_takeover(nodes: list[dict]) -> bool:
+    """A motion node in front of a driver that takes the arm over gradually."""
+    env = {Path(n.get("path", "")).name: n.get("env", {}) for n in nodes}
+    drivers = env.keys() & {"g1_driver.py", "gated_g1.py"}
+    if not drivers or "ik_trajectory.py" not in env:
+        return False
+    takeover = max(float(env[d].get("AISLE_G1_TAKEOVER_S", 0.5)) for d in drivers)
+    return float(env["ik_trajectory.py"].get("AISLE_TAKEOVER_HOLD_S", 0)) <= takeover
+
+
+def test_every_hardware_graph_holds_still_during_the_takeover():
+    """G1H-3 (#722): a motion that starts before the driver has the arm leaves
+    the arm behind. No committed graph has both nodes yet; this waits for it."""
+    pair = [{"path": "a/g1_driver.py"}, {"path": "a/ik_trajectory.py"}]
+    assert _moves_during_the_takeover(pair)
+    pair[1]["env"] = {"AISLE_TAKEOVER_HOLD_S": "0.6"}
+    assert not _moves_during_the_takeover(pair)
+    for path in GRAPHS.glob("*.yaml"):
+        assert not _moves_during_the_takeover(yaml.safe_load(path.read_text())["nodes"]), path.name

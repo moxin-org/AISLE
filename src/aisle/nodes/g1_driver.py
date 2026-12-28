@@ -61,6 +61,10 @@ ARM_KP, ARM_KD = 60.0, 1.5  # g1_arm7_sdk_dds_example.py:74-75@814556d1
 #: how far the reference may lead the measured arm. Bounds the PD torque at
 #: ARM_KP * MAX_LEAD_RAD = 9 Nm, which is what a blocked arm pushes with.
 MAX_LEAD_RAD = 0.15
+#: the arm is let go when the command gets this much further from it than it has
+#: been since the takeover, for more than FOLLOW_TICKS ticks in a row (#722)
+FOLLOW_LIMIT_RAD = 0.3
+FOLLOW_TICKS = 5
 #: joint effort limits of the vendored URDF, wire order
 ARM_EFFORT_NM = np.array([25.0, 25.0, 25.0, 25.0, 25.0, 13.4, 13.4])
 N_ARM = len(G1_RIGHT_ARM_JOINTS)
@@ -388,6 +392,8 @@ class G1Driver:
         self.target: np.ndarray | None = None
         self.ref: np.ndarray | None = None  # what the bus was last told to hold
         self.engaged = False  # has this process ever taken the arm?
+        self._closest = np.inf  # smallest command-to-arm distance since the takeover
+        self._runaway_ticks = 0
         self.grip_target: float | None = None
         self.last_cmd_ns: int | None = None
         self.last_tick_ns: int | None = None
@@ -430,6 +436,25 @@ class G1Driver:
             )
             self.armed = False
 
+    def _check_following(self, q7: np.ndarray) -> None:
+        """Latch a command that runs away from the arm. The driver follows the
+        newest target and not the path to it, so an arm left behind would take
+        another way than the planned one (#722). The guard cannot see this: the
+        command is legal, it is the arm that is somewhere else. A distance the
+        takeover began with is not a runaway; the driver closes it."""
+        if not self.armed or self.target is None:
+            return
+        distance = float(np.abs(self.target - q7).max())
+        self._closest = min(self._closest, distance)
+        away = distance > self._closest + FOLLOW_LIMIT_RAD
+        self._runaway_ticks = self._runaway_ticks + 1 if away else 0
+        if self._runaway_ticks > FOLLOW_TICKS:
+            self.reason = (
+                f"not_following: the command is {distance:.2f} rad from the arm; "
+                "weight ramped to 0, explicit reset required to re-arm"
+            )
+            self.armed = False
+
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
         """TC-6: hardware has no teleport — always refuse; the refusal is
         the explicit re-arm after a lease expiry (ADR-g1-driver).
@@ -443,6 +468,7 @@ class G1Driver:
         self.grip_target = None
         self.last_cmd_ns = None
         self.reason = None
+        self._closest, self._runaway_ticks = np.inf, 0
         payload = {
             "refused": True,
             "reason": "hardware has no teleport (G1): behavioral reset only; lease re-armed",
@@ -478,6 +504,8 @@ class G1Driver:
             self.armed = False
         else:
             self._check_lease()
+            if mode_ok:
+                self._check_following(state["q"])
         if mode is None and self.armed:
             # not latched: the first valid state follows
             self.reason = "awaiting_state: no rt/lowstate yet; not following, not refused"
