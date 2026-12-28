@@ -59,8 +59,10 @@ import numpy as np
 
 from aisle.harness.actuation_gateway import ActuationGateway, AuditStream, canonical, sha256
 from aisle.nodes.budget_guard import (
+    FingerAllowance,
     GuardLimits,
     clamp_gripper_cmd,
+    finger_travel,
     fingers_to_gripper,
     gripper_to_fingers,
 )
@@ -240,11 +242,15 @@ class LiveGateway:
         guard does; the robot is at home after a reset."""
         home = np.asarray(self.limits.fallback_qpos, dtype=np.float32)
         self._base: tuple[np.ndarray, float] = (home, 0.0)
+        self._fingers = FingerAllowance(self.limits)
         self._turn = self._base
 
     def end_turn(self) -> None:
         """The bridge stepped physics: what this turn released is now the
-        target the next turn's commands are limited against."""
+        target the next turn's commands are limited against. The fingers'
+        travel comes off their allowance once, whichever channels asked
+        (BG-7)."""
+        self._fingers.spend(finger_travel(self._base[0], self._turn[0], self.limits))
         self._base = self._turn
 
     def reference(self) -> tuple[np.ndarray, float]:
@@ -298,6 +304,7 @@ class LiveGateway:
             request = {**request, "data": None, "rejected_length": len(data)}
         self.gateway.last_safe = self._base[0].copy()
         self.gateway.last_gripper = self._base[1] if last_gripper is None else last_gripper
+        self.gateway.finger_allowance = self._fingers.at(now_ns)
         result = self.gateway.request(request, now_ns=now_ns, source=source)
         command = self._outbox.take()
         if command is not None and self.gateway.teardown:
@@ -411,7 +418,8 @@ class LiveGateway:
                 "gripper_cmd", values, stamp, now_ns, source, last_gripper=far
             )
             if command is not None:
-                each = [clamp_gripper_cmd(want, s, self.limits, False)[0] for s in stood]
+                left = self._fingers.at(now_ns)
+                each = [clamp_gripper_cmd(want, s, self.limits, False, left)[0] for s in stood]
                 joints = joints.copy()
                 joints[n:] = [gripper_to_fingers(g, self.limits)[i] for i, g in enumerate(each)]
                 delta = max(abs(g - want) for g in each)

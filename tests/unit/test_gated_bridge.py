@@ -53,6 +53,12 @@ HOME = np.asarray(LIMITS.fallback_qpos, dtype=np.float32)
 NOW = 1_000_000_000
 
 
+def _at(turn_id):
+    """When a turn happens: 40 ms apart, slow enough for a full gripper step
+    in each (BG-7)."""
+    return NOW + turn_id * 40_000_000
+
+
 class FakeNode:
     def __init__(self, events):
         self.events = events
@@ -666,7 +672,7 @@ def test_a_turn_with_both_channels_moves_the_fingers_one_allowance(tmp_path):
     node, _ = _node(tmp_path, [])
     reached = []
     for turn_id in (5, 6):
-        stamp = TurnStamp(1, turn_id, NOW)
+        stamp = TurnStamp(1, turn_id, _at(turn_id))
         turn = BridgeTurn(stamp)
         for topic, values in (("gripper_cmd", [1.0]), ("joint_cmd", _closing(1.0))):
             event = node.admit(_turn_event(topic, values, 1, stamp))
@@ -690,7 +696,7 @@ def _run_turn(node, turn_id, inputs, commit_first=False):
     the wrapper, what the wrapper hands on goes to the real `BridgeTurn`,
     the turn's actions are read in order, and the next turn opens. Returns
     [(kind, values)]."""
-    stamp = TurnStamp(1, turn_id, NOW)
+    stamp = TurnStamp(1, turn_id, _at(turn_id))
     turn, counts, raw = BridgeTurn(stamp), {}, []
     for topic, values in inputs:
         counts[topic] = counts.get(topic, 0) + 1
@@ -870,7 +876,7 @@ def test_a_gripper_command_kept_from_the_bridge_is_still_checked_against_the_tur
     command stamped for another turn stops the bridge."""
     node, _ = _node(tmp_path, [])
     _, turn_id = _spread(node, turns=2)
-    stamp, other = TurnStamp(1, turn_id, NOW), TurnStamp(1, turn_id + 7, NOW)
+    stamp, other = TurnStamp(1, turn_id, _at(turn_id)), TurnStamp(1, turn_id + 7, _at(turn_id + 7))
     assert node.route(node.admit(_turn_event("gripper_cmd", [0.0], 1, other))) == []
     commit = {
         "type": "INPUT",
@@ -1044,7 +1050,7 @@ def test_a_malformed_commit_in_a_turn_with_the_fingers_apart_stops_the_bridge(
     node, _ = _node(tmp_path, [])
     _, turn_id = _spread(node, turns=2)
     with pytest.raises(ProtocolError):
-        node.route(node.admit(_fold_commit(TurnStamp(1, turn_id, NOW), names, counts)))
+        node.route(node.admit(_fold_commit(TurnStamp(1, turn_id, _at(turn_id)), names, counts)))
 
 
 @pytest.mark.parametrize("late", ["gripper_cmd", "turn_commit", "joint_cmd"])
@@ -1054,7 +1060,7 @@ def test_nothing_is_accepted_after_a_folded_turn_is_complete(tmp_path, late):
     does in the bridge's own turn."""
     node, _ = _node(tmp_path, [])
     _, turn_id = _spread(node, turns=2)
-    stamp = TurnStamp(1, turn_id, NOW)
+    stamp = TurnStamp(1, turn_id, _at(turn_id))
     assert node.route(node.admit(_turn_event("gripper_cmd", [0.0], 1, stamp))) == []
     handed = node.route(node.admit(_fold_commit(stamp, ["gripper_cmd"], [1])))
     assert [event["id"] for event in handed] == ["joint_cmd", "turn_commit"]
@@ -1084,7 +1090,7 @@ def test_a_gripper_command_kept_from_the_bridge_has_its_environment_checked_as_t
         BridgeTurn(stamp).accept("gripper_cmd", reference, reference["metadata"])
     node, _ = _node(tmp_path, [])
     stood, turn_id = _spread(node, turns=2)
-    stamp = TurnStamp(1, turn_id, NOW)
+    stamp = TurnStamp(1, turn_id, _at(turn_id))
     gripper = _turn_event("gripper_cmd", [0.0], 1, stamp)
     gripper["metadata"]["env_id"] = env_id
     node.route(node.admit(gripper))
@@ -1100,7 +1106,7 @@ def test_a_gripper_command_kept_from_the_bridge_may_name_environment_zero(tmp_pa
     """THR-7: the plain integer 0 is the one environment there is."""
     node, _ = _node(tmp_path, [])
     _, turn_id = _spread(node, turns=2)
-    stamp = TurnStamp(1, turn_id, NOW)
+    stamp = TurnStamp(1, turn_id, _at(turn_id))
     gripper = _turn_event("gripper_cmd", [0.0], 1, stamp)
     gripper["metadata"]["env_id"] = 0
     node.route(node.admit(gripper))
