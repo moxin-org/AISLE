@@ -421,3 +421,10 @@ budget-guard passes no arm or gripper command until the arm is measured near hom
 The guard, its registry entry, SPEC 080 and the env hash moved. Simulated graphs do
 not set the switch. Only identity, predecessor lineage and those bindings move.
 Every pending gate is unchanged and the records authorize no collection.
+
+BND v27, CSE v47, pilot v33, FLT v12, SEM v6 and SFE v9 supersede their
+predecessors after the finger motion allowance (BG-7, issue #726): the guard and the
+actuation gateway limit the fingers over time, whichever command moves them. The
+guard, SPEC 080 and the env hash moved. Only identity, predecessor lineage and those
+bindings move. Every pending gate is unchanged and the records authorize no
+collection.
