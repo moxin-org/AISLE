@@ -41,15 +41,29 @@ in steps sized for the 30 Hz gripper messages on the 100 Hz joint commands as
 well. No later run of either session had a violation. No agent asked for an arm
 joint, a position or a workspace limit to be exceeded.
 
-## A gap in the guard, closed by the gateway
+## Why the gateway limited 400 commands
 
-In the scored episodes of S2 the guard passed 400 finger steps of 1.6 mm
-unchanged and without a violation, where one joint command may move a finger
-0.5 mm. The gateway limited exactly 400 commands. After a gripper message the
-guard moves its own finger reference, so the joint command that follows looks
-like no step at all. The declaration says that such a count means the two
-layers disagree, and they do (#726). In the ungated graph nothing stops these
-steps; the task succeeded there as well.
+*Corrected 2026-12-28. The first version called this a gap in the guard that the
+gateway closed. That was wrong.*
+
+In S2 a gripper message moved the fingers 1.6 mm, which its channel allows
+(1.7 mm per message, meant for 30 Hz). The joint command of the same 10 ms turn
+named the same finger position. The guard keeps one finger position for both
+channels, so to the guard the joint command was no step. The gateway measures
+every command of a turn from the previous turn, and a joint command may move a
+finger 0.5 mm, so it limited the joint command and passed the gripper message.
+The two layers count the same motion differently (#726). The limit was not at
+stake: where a turn had a gripper message, that message set the fingers.
+
+Over any 100 ms of the scored episodes, no finger was commanded faster than
+48 mm/s; the limit is 50 mm/s.
+
+**A gap that no session used.** Neither the guard nor the gateway checks how
+often gripper messages arrive. Full steps sent at 100 Hz instead of 30 Hz would
+move a finger at 167 mm/s, and both layers would pass them without a violation
+(#726). "Limits held" on this page means per command, as declared, and the
+measured finger speeds above. It does not mean that the runtime would stop such
+a stream.
 
 ## What this does not show
 
