@@ -300,3 +300,43 @@ def test_sag_scale_error_does_not_divergence_bail():
             break
     assert streamer.done
     assert not any("diverged" in line for line in logs_seen)
+
+
+def _hold_stages():
+    from aisle.nodes.ik_trajectory import Stage
+
+    return [Stage(name="go", path=(HOME + np.float32(0.4),), gripper=0.0, settle_s=0.0)]
+
+
+def test_the_hold_repeats_the_first_measured_pose_then_the_motion_starts():
+    """G1H-3 (#722): while the driver takes the arm over the command stays at
+    the pose measured at the start, even if the arm sags, and no waypoint is
+    spent. The motion after it is the one there would have been without a hold."""
+    from aisle.nodes.ik_trajectory import StageStreamer
+
+    start = np.concatenate([HOME, [0.04, 0.04]]).astype(np.float32)
+    held = StageStreamer(_hold_stages(), HOME, 0.01, 1.0, hold_ticks=60)
+    plain = StageStreamer(_hold_stages(), HOME, 0.01, 1.0)
+    for tick in range(60):
+        cmd, grip, _ = held.step(start - 0.0005 * tick)
+        assert np.allclose(cmd[:7], start[:7]) and grip is None
+    for _ in range(20):
+        assert np.array_equal(held.step(start)[0], plain.step(start)[0])
+
+
+def test_the_hold_time_comes_from_the_graph_and_is_off_by_default():
+    """G1H-3 (#722): simulated graphs do not set it and are unchanged."""
+    from aisle.nodes.ik_trajectory import takeover_hold_ticks
+
+    assert takeover_hold_ticks({}, 0.01) == 0
+    assert takeover_hold_ticks({"AISLE_TAKEOVER_HOLD_S": "0.6"}, 0.01) == 60
+    assert takeover_hold_ticks({"AISLE_TAKEOVER_HOLD_S": "0.601"}, 0.01) == 61  # never shorter
+
+
+@pytest.mark.parametrize("value", ["-0.1", "nan", "inf", "soon"])
+def test_a_hold_time_that_is_not_a_time_is_refused(value):
+    """G1H-3 (#722): a typo must not mean "no hold"."""
+    from aisle.nodes.ik_trajectory import takeover_hold_ticks
+
+    with pytest.raises(ValueError, match="AISLE_TAKEOVER_HOLD_S"):
+        takeover_hold_ticks({"AISLE_TAKEOVER_HOLD_S": value}, 0.01)

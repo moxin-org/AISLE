@@ -14,6 +14,8 @@ from aisle.nodes.g1_driver import (
     ARM_EFFORT_NM,
     ARM_KP,
     DT_NS,
+    FOLLOW_LIMIT_RAD,
+    FOLLOW_TICKS,
     MAX_LEAD_RAD,
     MAX_STEP_RAD,
     MODE_MACHINE_REQUIRED,
@@ -102,11 +104,13 @@ def test_the_arm_reaches_a_target_with_a_wrong_mass_model():
 def test_a_blocked_arm_pushes_with_a_bounded_torque():
     """HWP-5: the reference may lead the arm by MAX_LEAD_RAD only, so an arm
     held by a contact pushes with at most that much PD torque and never past
-    the joint's effort limit, however long the command stands."""
+    the joint's effort limit, however long the command stands. (Further than
+    FOLLOW_LIMIT_RAD the driver lets go instead.)"""
     arm = SaggingArm(HOME)
     driver, clock = _run(arm, HOME, 100)
     arm.blocked = True
-    _run(arm, HOME + 1.0, 500, clock, driver)
+    _run(arm, HOME + (MAX_LEAD_RAD + FOLLOW_LIMIT_RAD) / 2, 500, clock, driver)
+    assert driver.armed
     pushing = arm.torque() - right_arm_gravity(arm.q)
     assert np.abs(pushing).max() <= ARM_KP * MAX_LEAD_RAD + 1e-3
     assert np.all(np.abs(arm.torque()) <= ARM_EFFORT_NM)
@@ -162,3 +166,53 @@ def test_the_driver_never_asks_for_more_speed_than_the_guard_allows():
     an arm that starts elsewhere has only this one."""
     limits = load_limits("g1_right")
     assert MAX_STEP_RAD / (DT_NS / 1e9) <= min(limits.qdot_max[: limits.n_arm_dof]) + 1e-9
+
+
+def test_the_driver_lets_go_when_the_command_runs_away_from_the_arm():
+    """G1H-3, HWP-6 (#722): the driver follows the newest target, not the path
+    to it. An arm that is left behind would cut the corner, so it is let go,
+    gradually, with the reason, and only a reset brings it back."""
+    arm = SaggingArm(HOME)
+    driver, clock = _run(arm, HOME, 100)
+    arm.blocked = True
+    _run(arm, HOME + FOLLOW_LIMIT_RAD + 0.05, FOLLOW_TICKS, clock, driver)
+    assert driver.armed and driver.weight == 1.0
+    _run(arm, HOME + FOLLOW_LIMIT_RAD + 0.05, 1, clock, driver)
+    assert driver.reason.startswith("not_following") and 0.9 < driver.weight < 1.0
+    arm.blocked = False
+    _run(arm, HOME, 100, clock, driver)
+    assert driver.weight == 0.0
+    driver.on_reset()
+    _run(arm, HOME, 100, clock, driver)
+    assert driver.reason is None and driver.weight == 1.0
+
+
+def test_a_short_jump_of_the_command_is_not_a_runaway():
+    """G1H-3 (#722): the count starts again when the arm is close again."""
+    arm = SaggingArm(HOME)
+    driver, clock = _run(arm, HOME, 100)
+    arm.blocked = True
+    for _ in range(5):
+        _run(arm, HOME + FOLLOW_LIMIT_RAD + 0.05, FOLLOW_TICKS, clock, driver)
+        _run(arm, HOME, 1, clock, driver)
+    assert driver.armed
+
+
+def test_an_arm_that_starts_far_away_is_still_brought_in():
+    """G1H-3 (#722): what counts is the distance growing, not a distance the
+    takeover began with; the driver closes that at its own speed."""
+    arm = SaggingArm(HOME + 3 * FOLLOW_LIMIT_RAD)
+    driver, _ = _run(arm, HOME, 800)
+    assert driver.armed and np.abs(arm.q - HOME).max() < 0.05
+
+
+def test_the_runaway_check_works_during_the_takeover():
+    """G1H-3 (#722): the fault itself. The command leaves at full speed while
+    the weight is still rising and the arm has not moved yet."""
+    arm = SaggingArm(HOME)
+    arm.blocked = True
+    clock = [0]
+    driver = None
+    for tick in range(50):
+        driver, _ = _run(arm, HOME + 0.02 * tick, 1, clock, driver)
+    assert driver.reason.startswith("not_following")

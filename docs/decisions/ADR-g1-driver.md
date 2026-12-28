@@ -421,3 +421,39 @@ wants to move it by hand.
 **Consequences.** Someone has to bring the arm home before every motion, and after
 every stop on the way. Every graph with a hardware driver has to set the switch;
 `tests/unit/test_guard_measured_start.py` checks the committed ones.
+
+## Amendment 2026-12-28 — nothing moves until the driver has the arm
+
+**Fault.** (#722) The driver's weight rises over 0.5 s, but the motion node sent
+waypoints from the first tick. The command ran 0.57 rad ahead, and the arm then cut
+the corner instead of following the planned path, into the shelf.
+
+**Decision.** `ik-trajectory` repeats the pose measured at the start of every motion
+for `AISLE_TAKEOVER_HOLD_S`. A graph with the G1 driver sets it longer than
+`AISLE_G1_TAKEOVER_S`; the camera graph uses 0.6 s. It counts `joint_state`
+messages, because the driver sends one per tick and raises the weight by at most one
+step per tick. Unset means no hold, so simulated graphs are unchanged.
+
+The driver also lets go when the command gets more than 0.3 rad further from the arm
+than it has been since the takeover, for more than 5 ticks in a row. It reports
+`not_following` and needs a reset. An arm that starts far away is still brought in.
+An arm held by a contact is now let go once the command is that far ahead; before,
+the driver pushed with at most 9 Nm for as long as the command stood.
+
+**Checked.** Simulation only: the driver class in front of the simulated arm, T0
+expert, seeds 0 to 4, no carry latch, kp 60 and kd 1.5, true gravity.
+
+| variant | picks | largest distance that lasted 6 ticks |
+|---|---|---|
+| hold | 5 of 5 | 0.14 rad |
+| hold, commands 50 ms late | 5 of 5 | 0.14 rad |
+| hold, friction 0.5, boxes 3 times heavier, 50 ms late | 3 of 5, 2 timeouts | 0.14 rad |
+| no hold, driver check on | 0 of 5, let go about 0.5 s in every time | not measured |
+
+The first three ran with the driver check off, to measure what it must allow. The
+limit is twice that. In the last row the arm was let go before the point where it
+collided without the check (1.2 s).
+
+**Limits.** In these runs the weight blends the driver's command with a hold at
+home. What the robot's own controller does with the arm in that half second is
+unknown and has to be measured.

@@ -428,3 +428,9 @@ actuation gateway limit the fingers over time, whichever command moves them. The
 guard, SPEC 080 and the env hash moved. Only identity, predecessor lineage and those
 bindings move. Every pending gate is unchanged and the records authorize no
 collection.
+
+CSE v48 and pilot v34 supersede v47 and pilot v33 after the takeover hold (issue
+#722): `src/aisle/nodes/ik_trajectory.py` can hold the measured pose at the start of
+a motion. Only hardware graphs switch it on. The treatment tables carry that file's
+hash. Only identity, predecessor lineage and those bindings move. Every pending gate
+is unchanged and the records authorize no collection.
