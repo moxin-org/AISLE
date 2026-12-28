@@ -88,6 +88,7 @@ def _graph(tmp_path: Path, recording: Path, out: Path) -> Path:
                 "target_request": _q("request/target_request"),
             },
             ["target_pose"],
+            AISLE_MAX_PICTURE_AGE_S="0.5",
         ),
         _node(
             "grasp-planner",
@@ -161,6 +162,10 @@ def test_a_camera_frame_becomes_a_whole_pick_motion(run, tmp_path):
     rows = {name: [r for r in records if r["id"] == name] for name in {r["id"] for r in records}}
     found = np.array(rows["target_pose"][0]["values"][:3])
     assert np.abs(found - truth).max() < 0.005
+    # the picture was fresh when the detector took it (#716): without the limit it was 7 to
+    # 11 s old, because pictures queue while the model loads. Detection itself takes 0.7 s
+    pose = rows["target_pose"][0]
+    assert pose["wall_t"] - pose["metadata"]["sim_time_ns"] / 1e9 < 4.0
     assert "violation" not in rows
     let_go = [r["wall_t"] for r in rows["driver_info"] if json.loads(r["text"])["reason"]]
     assert all(t > rows["joint_cmd_safe"][-1]["wall_t"] for t in let_go)  # only once it is over

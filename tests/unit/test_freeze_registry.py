@@ -158,6 +158,12 @@ TAKEOVER_HOLD_SUCCESSORS = {
     "cse-causal-study-pilot-v33": "cse-causal-study-pilot-v34",
 }
 
+# The picture age limit (issue #716) moved l2_pose.py, bound directly and by a table
+PICTURE_AGE_SUCCESSORS = {
+    "cse-causal-study-v48": "cse-causal-study-v49",
+    "cse-causal-study-pilot-v34": "cse-causal-study-pilot-v35",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -176,6 +182,7 @@ POST_DORA_1_2_STEPS = (
     GUARD_START_SUCCESSORS,
     FINGER_ALLOWANCE_SUCCESSORS,
     TAKEOVER_HOLD_SUCCESSORS,
+    PICTURE_AGE_SUCCESSORS,
 )
 
 
@@ -629,7 +636,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 138
+    assert len(manifests) == 140
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -1059,6 +1066,8 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.matched_source:src/aisle/scenes/physics.toml",
         "artifact_hashes.research_prompt",
         "artifact_hashes.simulator_bridge",
+        # moved by the picture age limit (#716); bound again by v49 and pilot v35
+        "artifact_hashes.matched_source:src/aisle/nodes/l2_pose.py",
         # moved by the issue #519 helper removal; bound again by v37 and pilot v23
         "artifact_hashes.matched_source:src/aisle/harness/monolithic.py",
         "artifact_hashes.monolithic_validators",
@@ -1755,6 +1764,43 @@ def test_takeover_hold_successors_move_only_the_treatment_tables(previous_id, cu
     }
     experts = "public_observation_source:analysis/monolithic-control/experts-t1-l2-v1.json"
     assert moved == {*TREATMENT_TABLE_KEYS, experts, "seed_commitment_predecessor"}
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(PICTURE_AGE_SUCCESSORS.items()))
+def test_picture_age_successors_move_only_the_pose_node_and_its_table(previous_id, current_id):
+    """CSE-15, CON-7, HWP-7: the L2 pose node can skip old pictures. The registrations
+    bind it directly and through the L2 treatment table. They change identity and lineage
+    only, keep the seed commitment and every pending gate, and stay unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    assert new == {
+        **old,
+        "campaign_id": current_id,
+        "superseded": new["superseded"],
+        "seed_commitment": {**old["seed_commitment"], "inherited_from": lineage},
+        "artifacts": {**old["artifacts"], "seed_commitment_predecessor": lineage},
+    }
+    for key in ("seed_commitment", "pending_gates", "gate_record_hashes", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for name, value in current["artifact_hashes"].items()
+        if previous["artifact_hashes"].get(name) != value
+    }
+    tables = "public_observation_source:analysis/monolithic-control/"
+    assert moved == {
+        "matched_source:src/aisle/nodes/l2_pose.py",
+        f"{tables}experts-t1-l2-v1.json",
+        f"{tables}treatment-table-t1-l2-v1.json",
+        "seed_commitment_predecessor",
+    }
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True

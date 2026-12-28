@@ -31,6 +31,7 @@ review-hardened perception_session.FramePairSession.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -216,9 +217,34 @@ def pinned_backprojector() -> Callable[[dict], Callable]:
     )
 
 
+def max_picture_age_ns(environ) -> int | None:
+    """How old a picture may be when the detector takes it, from
+    AISLE_MAX_PICTURE_AGE_S. Unset means no limit. For hardware graphs only:
+    the age is measured on the host's monotonic clock, which stamps nothing in
+    a simulated graph, so there every picture would be skipped."""
+    text = environ.get("AISLE_MAX_PICTURE_AGE_S")
+    if text is None:
+        return None
+    try:
+        age_s = float(text)
+    except ValueError:
+        age_s = math.nan
+    if not (math.isfinite(age_s) and age_s > 0.0):
+        raise ValueError(f"AISLE_MAX_PICTURE_AGE_S must be a time in seconds, got {text!r}")
+    return int(age_s * 1e9)
+
+
+def too_old(stamp_ns: int, now_ns: int, limit_ns: int | None) -> bool:
+    """Pictures queue while the model loads or a detection runs; a pose from one
+    of them sends the arm to where the box was (#716)."""
+    return limit_ns is not None and now_ns - stamp_ns > limit_ns
+
+
 def main() -> None:  # pragma: no cover — dora runtime
     import json
+    import os
     import sys
+    import time
 
     import pyarrow as pa
 
@@ -226,6 +252,8 @@ def main() -> None:  # pragma: no cover — dora runtime
     from aisle.topics import make_sender
     from aisle.turn_node import Node
 
+    max_age_ns = max_picture_age_ns(os.environ)
+    skipped = 0
     node = Node()
     send = make_sender(node)
     session = L2Session(
@@ -255,6 +283,12 @@ def main() -> None:  # pragma: no cover — dora runtime
                 print(f"{topic} frame skipped: h={h} w={w}", file=sys.stderr)
                 continue
             stamp = int(metadata.get("sim_time_ns", -1))
+            if too_old(stamp, time.monotonic_ns(), max_age_ns):
+                skipped += 1  # the request stays pending; a newer picture follows
+                continue
+            if skipped:
+                print(f"skipped {skipped} pictures that were too old", file=sys.stderr)
+                skipped = 0
             frame = np.asarray(event["value"].to_numpy(zero_copy_only=False))
             try:
                 if topic == "depth_overhead":
