@@ -26,8 +26,10 @@ nodes:
   path: ../src/aisle/nodes/budget_guard.py
   env:
     AISLE_EMBODIMENT: g1_right
+    AISLE_GUARD_START: measured
   inputs:
     tick: dora/timer/millis/5000
+    joint_state: gated-g1/joint_state
     joint_cmd:
       source: g1-sysid/joint_cmd
       queue_size: 100

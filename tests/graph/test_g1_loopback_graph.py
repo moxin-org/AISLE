@@ -24,7 +24,7 @@ def _q(source: str) -> dict:
     return {"source": source, "queue_size": 100}
 
 
-def _graph(tmp_path: Path, record_out: Path, driver: str) -> Path:
+def _graph(tmp_path: Path, record_out: Path, driver: str, start: str = "") -> Path:
     recorded = {
         "joint_state": "g1-driver/joint_state",
         "bridge_info": "g1-driver/bridge_info",
@@ -50,9 +50,10 @@ def _graph(tmp_path: Path, record_out: Path, driver: str) -> Path:
                 "tick": "dora/timer/millis/5000",
                 "joint_cmd": _q("script/joint_cmd"),
                 "gripper_cmd": _q("script/gripper_cmd"),
+                "joint_state": "g1-driver/joint_state",
             },
             "outputs": ["joint_cmd_safe", "gripper_cmd_safe", "violation", "guard_stats"],
-            "env": {"AISLE_EMBODIMENT": "g1_right"},
+            "env": {"AISLE_EMBODIMENT": "g1_right", "AISLE_GUARD_START": start},
         },
         {
             "id": "g1-driver",
@@ -103,8 +104,8 @@ def test_the_arm_reaches_the_commanded_pose_through_the_guard(records):
 
 
 def test_an_arm_that_starts_away_from_home_keeps_the_speed_limit(records):
-    """BG-2, G1H-3: the guard limits speed from the home pose it assumes, not
-    from where the arm is, so the way there is the driver's to limit."""
+    """BG-2, G1H-3: without BG-6 the guard limits speed from the home pose it
+    assumes, not from where the arm is. The driver limits the way there anyway."""
     times, arm = _arm(records)
     assert np.abs(arm[0] - LIMITS.fallback_qpos[:7]).max() > 0.5  # it does start away
     window = 10  # 0.1 s, so timer jitter does not count as speed
@@ -138,3 +139,16 @@ def test_the_gateway_records_every_command_the_guard_sent(records, tmp_path):
     assert skipped <= {"superseded", "driver_released", "shutdown"}
     assert not {r["decision"] for r in audit} & {"hold", "refuse", "stop"}
     assert "reset" in {r["decision"] for r in receipts}
+
+
+def test_the_guard_lets_nothing_through_to_an_arm_away_from_home(tmp_path, dataflow):
+    """BG-6 (#712): as a hardware graph runs it. The arm is never taken."""
+    out = tmp_path / "records.jsonl"
+    graph = _graph(tmp_path, out, "gated_g1.py", start="measured")
+    dataflow.run_until_settled(graph, out, deadline_s=60)
+    records = dataflow.read(out)
+    assert not [r for r in records if r["id"] == "joint_cmd_safe"]
+    refusals = [json.loads(r["text"])["reason"] for r in records if r["id"] == "violation"]
+    assert refusals == ["not_at_home"]
+    _, arm = _arm(records)
+    assert np.abs(arm - arm[0]).max() < 1e-6

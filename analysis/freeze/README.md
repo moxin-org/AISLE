@@ -414,3 +414,10 @@ CSE v45 and pilot v31 supersede v44 and pilot v30 after the token-count fix for 
 budgets are unchanged, but a session now reaches its token ceiling later. Only
 identity, predecessor lineage and that source hash move. Every pending gate is
 unchanged and the records authorize no collection.
+
+BND v26, CSE v46, pilot v32, FLT v11, SEM v5 and SFE v8 supersede their
+predecessors after the guard's start check (BG-6, issue #712): on hardware the
+budget-guard passes no arm or gripper command until the arm is measured near home.
+The guard, its registry entry, SPEC 080 and the env hash moved. Simulated graphs do
+not set the switch. Only identity, predecessor lineage and those bindings move.
+Every pending gate is unchanged and the records authorize no collection.

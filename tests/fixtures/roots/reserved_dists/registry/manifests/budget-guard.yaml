@@ -14,6 +14,9 @@ inputs:
   # AND the stale-command watchdog's clock (ADR-29): a stale/timed-out base
   # is stopped within base_staleness_s of SIM time, checked per pose
   base_pose: {schema: base_pose3d_f32, rate_hz: 50}
+  # BG-6, hardware graphs only (AISLE_GUARD_START=measured): where the arm is,
+  # because nothing puts it at home before the first command
+  joint_state: {schema: jointvec_f32, rate_hz: 100}
   # the authoritative episode boundary: restarts the wall timer and
   # re-references velocity/hold state to home (ADR-9)
   reset_done: {schema: reset_done_u32, rate_hz: 1}

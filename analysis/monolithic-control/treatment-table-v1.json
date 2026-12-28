@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:278cd26f23ec87dc90c022577d9f27b03b3153d525a09feedabdebd4ddd9b414",
+  "immutable_id": "sha256:4fe392c4c5e974af4c7299ca6c55584e8f724b4aed7ad7b04a2d26753f384ec3",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -71,7 +71,7 @@
       "justification": "none needed: same artifact",
       "monolithic": "graphs/monolithic_t1.yaml#sha256:eaa2a37d76a1795f23702f87eb51bbb42a0432c2d10150a5e9ba544d6a1a53a7",
       "surface": "guard route and limits",
-      "typed": "src/aisle/nodes/budget_guard.py#sha256:9423e941ad0f31a38d944009f4d1d595926207f55854842d372c0a62ce9b9428"
+      "typed": "src/aisle/nodes/budget_guard.py#sha256:59041d2b83bfc4a57a7587dfe520db251af61b2bfae43cb6003b3204298a8a9b"
     },
     {
       "analysis": "held fixed; graphs differ only inside the agent region (tests/graph/test_monolithic_graph.py)",

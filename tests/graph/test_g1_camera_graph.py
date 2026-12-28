@@ -110,10 +110,12 @@ def _graph(tmp_path: Path, recording: Path, out: Path) -> Path:
             NODES / "budget_guard.py",
             {
                 "tick": "dora/timer/millis/5000",
+                "joint_state": "g1-driver/joint_state",
                 "joint_cmd": _q("ik-trajectory/joint_cmd"),
                 "gripper_cmd": _q("ik-trajectory/gripper_cmd"),
             },
             ["joint_cmd_safe", "gripper_cmd_safe", "violation", "guard_stats"],
+            AISLE_GUARD_START="measured",
         ),
         _node(
             "g1-driver",
