@@ -205,6 +205,7 @@ class ActuationGateway:
     teardown: bool = False
     last_safe: np.ndarray | None = None
     last_gripper: float = 0.0
+    finger_allowance: float | None = None  # BG-7: set by the owner of the clock
     _correlation: int = 0
     policy_hash: str = field(default="")
     limits_hash: str = field(default="")
@@ -324,13 +325,17 @@ class ActuationGateway:
                 return "hold", "stale_stamp", None, None
             if channel == "joint_cmd":
                 cmd = np.asarray(request.get("data"), dtype=np.float32).reshape(-1)
-                safe, violations = clamp_joint_cmd(cmd, self.last_safe, self.limits, False)
+                safe, violations = clamp_joint_cmd(
+                    cmd, self.last_safe, self.limits, False, self.finger_allowance
+                )
                 reasons = {v["reason"] for v in violations}
                 if "malformed" in reasons or "wall_timeout" in reasons:
                     return "hold", "malformed_request", None, None
                 return ("clamp" if violations else "pass"), "ok", safe, self.last_gripper
             value = float(np.asarray(request.get("data"), dtype=np.float32).reshape(-1)[0])
-            safe_g, violations = clamp_gripper_cmd(value, self.last_gripper, self.limits, False)
+            safe_g, violations = clamp_gripper_cmd(
+                value, self.last_gripper, self.limits, False, self.finger_allowance
+            )
             if any(v["reason"] == "malformed" for v in violations):
                 return "hold", "malformed_request", None, None
             return ("clamp" if violations else "pass"), "ok", self.last_safe, safe_g

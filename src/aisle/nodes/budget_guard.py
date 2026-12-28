@@ -181,6 +181,54 @@ def fingers_to_gripper(q: np.ndarray, limits: GuardLimits) -> float:
     return float(np.mean((open_pos - physical) / (open_pos - closed_pos)))
 
 
+# rounding room of the finger allowance, as a fraction of the gripper range:
+# a ramp at exactly the limit must not be cut for a float32 error
+FINGER_SLACK = 1e-5
+
+
+def finger_travel(before: np.ndarray, after: np.ndarray, limits: GuardLimits) -> float:
+    """How far the fingers move between two joint targets, as a fraction of
+    the gripper range; for a pair, the finger that moves further."""
+    n = limits.n_arm_dof
+    reach = np.abs(limits.q_max_arr[n:] - limits.q_min_arr[n:]).astype(np.float64)
+    moved = np.abs(np.asarray(after, np.float64)[n:] - np.asarray(before, np.float64)[n:])
+    return float(np.max(moved / reach))
+
+
+class FingerAllowance:
+    """BG-7: the motion the fingers may still make, shared by the two
+    channels that move them. It refills with time at the finger speed limit
+    and holds at most one gripper step. The clamps below limit one command
+    against a FIXED step, which is a speed limit only if commands arrive no
+    faster than that step assumes; nothing else checks that they do."""
+
+    def __init__(self, limits: GuardLimits) -> None:
+        self._rate = limits.gripper_rate_max
+        self._full = limits.gripper_rate_max * limits.gripper_dt_s
+        self._left = self._full
+        self._last_ns: int | None = None
+        self._stamped = False
+
+    def at(self, now_ns: int, *, stamped: bool = True) -> float:
+        """The travel allowed at this time. Time that stands still or runs
+        backwards adds nothing. `stamped` tells simulated time from a node's
+        own clock, which has another origin: from the first stamp on, only
+        stamps count."""
+        if self._last_ns is None or (stamped and not self._stamped):
+            self._last_ns = now_ns
+        elif self._stamped and not stamped:
+            now_ns = self._last_ns
+        self._stamped = self._stamped or stamped
+        elapsed = max(0, now_ns - self._last_ns)
+        self._last_ns = max(self._last_ns, now_ns)
+        self._left = min(self._full, self._left + self._rate * elapsed * 1e-9)
+        return max(0.0, self._left + FINGER_SLACK)
+
+    def spend(self, travel: float) -> None:
+        # may go below zero by the slack, which the next refill pays back
+        self._left -= travel
+
+
 def _inside(ee: np.ndarray, limits: GuardLimits) -> bool:
     return all(limits.workspace_min[i] <= ee[i] <= limits.workspace_max[i] for i in range(3))
 
@@ -197,9 +245,14 @@ def _viol(
 
 
 def clamp_joint_cmd(
-    cmd: np.ndarray, last_safe: np.ndarray, limits: GuardLimits, timed_out: bool
+    cmd: np.ndarray,
+    last_safe: np.ndarray,
+    limits: GuardLimits,
+    timed_out: bool,
+    finger_allowance: float | None = None,
 ) -> tuple[np.ndarray, list[dict]]:
     """BG-3: pure clamp — always returns a legal command, never raises.
+    `finger_allowance` (BG-7) narrows the step of the finger joints.
 
     Order: wall timeout (hold) -> malformed screen (hold bad entries) ->
     position -> velocity (vs last safe + contract dt) -> workspace (FK on
@@ -231,7 +284,13 @@ def clamp_joint_cmd(
     if _inside(commanded_ee, limits):
         commanded_ee = None
 
-    stepped = np.clip(safe, last - limits.max_step_arr, last + limits.max_step_arr)
+    max_step = limits.max_step_arr
+    if finger_allowance is not None:
+        arm = limits.n_arm_dof
+        reach = np.abs(limits.q_max_arr[arm:] - limits.q_min_arr[arm:])
+        fingers = np.minimum(max_step[arm:], finger_allowance * reach)
+        max_step = np.concatenate([max_step[:arm], fingers]).astype(np.float32)
+    stepped = np.clip(safe, last - max_step, last + max_step)
     for i in np.flatnonzero(stepped != safe):
         violations.append(_viol("velocity", float(safe[i]), float(stepped[i]), joint=int(i)))
     velocity_clamped = stepped is not safe and bool(np.any(stepped != safe))
@@ -286,12 +345,17 @@ def clamp_joint_cmd(
 
 
 def clamp_gripper_cmd(
-    value: float, last_safe: float, limits: GuardLimits, timed_out: bool
+    value: float,
+    last_safe: float,
+    limits: GuardLimits,
+    timed_out: bool,
+    finger_allowance: float | None = None,
 ) -> tuple[float, list[dict]]:
     """BG-1/BG-3: scalar gripper command under the SAME regime as joints —
     wall timeout holds it, NaN holds it at the last safe value, then range
     and rate (vs last safe + contract dt) clamps (PR review: the gripper
-    must not bypass timeout or velocity enforcement)."""
+    must not bypass timeout or velocity enforcement). `finger_allowance`
+    (BG-7) narrows the step."""
     if timed_out:
         return last_safe, [_viol("wall_timeout", None, None, axis="gripper")]
     if not math.isfinite(value):
@@ -301,6 +365,8 @@ def clamp_gripper_cmd(
     if clamped != value:
         violations.append(_viol("position", value, clamped, axis="gripper"))
     max_step = limits.gripper_rate_max * limits.gripper_dt_s
+    if finger_allowance is not None:
+        max_step = min(max_step, finger_allowance)
     stepped = min(max(clamped, last_safe - max_step), last_safe + max_step)
     if stepped != clamped:
         violations.append(_viol("velocity", clamped, stepped, axis="gripper"))
@@ -448,6 +514,7 @@ def main(clock=None) -> None:
         return {
             "last_safe": fallback,
             "last_gripper": 0.0,
+            "fingers": FingerAllowance(limits),  # BG-7
             # MOB-3 mutex: the base is held at creep until this deadline; a
             # commanded arm-target change pushes it out, silence lets it pass
             "arm_motion_deadline_ns": None,
@@ -479,6 +546,14 @@ def main(clock=None) -> None:
             "last_base_safe": [0.0, 0.0],  # last emitted safe base cmd
             "timer": EpisodeTimer(),
         }
+
+    def finger_allowance(state: dict, metadata: dict, now: float) -> float:
+        # BG-7: by the command's simulated stamp, or this node's clock in a
+        # graph that does not stamp
+        stamp_ns = parse_sim_stamp(metadata)
+        if stamp_ns is None:
+            return state["fingers"].at(int(now * 1e9), stamped=False)
+        return state["fingers"].at(stamp_ns)
 
     def next_seq(topic: str) -> int:
         seq[topic] = seq.get(topic, 0) + 1
@@ -621,7 +696,9 @@ def main(clock=None) -> None:
                 state["last_safe"],
                 limits,
                 timed_out=timed_out,
+                finger_allowance=finger_allowance(state, metadata, now),
             )
+            state["fingers"].spend(finger_travel(state["last_safe"], safe, limits))
             # MOB-3 mutex: a commanded arm-target CHANGE (re)opens a hold
             # window of base_limits.arm_motion_hold_s. The window PERSISTS
             # while the arm travels even if the same target repeats, and
@@ -779,8 +856,13 @@ def main(clock=None) -> None:
             raw = event["value"].to_numpy(zero_copy_only=False)
             value = float(raw[0]) if len(raw) else float("nan")
             safe_g, violations = clamp_gripper_cmd(
-                value, state["last_gripper"], limits, timed_out=timed_out
+                value,
+                state["last_gripper"],
+                limits,
+                timed_out=timed_out,
+                finger_allowance=finger_allowance(state, metadata, now),
             )
+            state["fingers"].spend(abs(safe_g - state["last_gripper"]))
             state["last_gripper"] = safe_g
             updated = np.array(state["last_safe"], dtype=np.float32)
             updated[limits.n_arm_dof :] = gripper_to_fingers(safe_g, limits)
@@ -830,6 +912,7 @@ def main(clock=None) -> None:
                 state["timer"].on_reset(now)
                 state["last_safe"] = fallback
                 state["last_gripper"] = 0.0
+                state["fingers"] = FingerAllowance(limits)
                 state["arm_motion_deadline_ns"] = None
                 state["last_arm_cmd_sim_ns"] = None
                 state["arm_motion_stamp_trusted"] = True

@@ -184,7 +184,7 @@
       "status": "passed"
     }
   ],
-  "manifest_sha256": "351f3bd6b19c143c98882e3ab1ceadd22f097fd224624ad8839c3a894630994c",
+  "manifest_sha256": "badecc8f200473246c4ecc640cfc854bb77f7c43dfc2f9bd7383f6833e39f485",
   "release_ready": false,
   "schema_version": "aisle.benchmark.release-audit.v1",
   "wording": "#357 stays open until every applicable criterion has reviewable evidence; internal dry runs never pass the external criteria"

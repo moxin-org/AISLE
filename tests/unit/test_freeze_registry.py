@@ -142,6 +142,16 @@ GUARD_START_SUCCESSORS = {
     "sfe-held-command-ablation-v7": "sfe-held-command-ablation-v8",
 }
 
+# The finger allowance (issue #726) moved the guard, SPEC 080 and the env hash
+FINGER_ALLOWANCE_SUCCESSORS = {
+    "bnd-task-band-calibration-v26": "bnd-task-band-calibration-v27",
+    "cse-causal-study-v46": "cse-causal-study-v47",
+    "cse-causal-study-pilot-v32": "cse-causal-study-pilot-v33",
+    "flt-bank-calibration-v11": "flt-bank-calibration-v12",
+    "sem-held-plan-adversarial-v5": "sem-held-plan-adversarial-v6",
+    "sfe-held-command-ablation-v8": "sfe-held-command-ablation-v9",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -158,6 +168,7 @@ POST_DORA_1_2_STEPS = (
     G1_REGISTRY_SUCCESSORS,
     TOKEN_COUNT_SUCCESSORS,
     GUARD_START_SUCCESSORS,
+    FINGER_ALLOWANCE_SUCCESSORS,
 )
 
 
@@ -611,7 +622,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 130
+    assert len(manifests) == 136
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -691,7 +702,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v26/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v27/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1604,14 +1615,15 @@ def test_token_count_successors_move_only_the_campaign_runner(previous_id, curre
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
 
 
-@pytest.mark.parametrize(("previous_id", "current_id"), sorted(GUARD_START_SUCCESSORS.items()))
-def test_guard_start_successors_move_only_the_guard_and_what_carries_its_hash(
-    previous_id, current_id
-):
-    """BG-6, CON-7, CSE-15, FLT-9, SFE-9, SEM-9, BND-12: the guard's start check changes
-    the frozen set, so each registration that bound it has a successor. It changes
-    identity and lineage only, keeps the seed commitment and every pending gate, and
-    stays unfrozen."""
+@pytest.mark.parametrize(
+    ("previous_id", "current_id"),
+    sorted([*GUARD_START_SUCCESSORS.items(), *FINGER_ALLOWANCE_SUCCESSORS.items()]),
+)
+def test_guard_successors_move_only_the_guard_and_what_carries_its_hash(previous_id, current_id):
+    """BG-6, BG-7, CON-7, CSE-15, FLT-9, SFE-9, SEM-9, BND-12: the guard's start check
+    and its finger allowance change the frozen set, so each registration that bound it
+    has a successor. It changes identity and lineage only, keeps the seed commitment and
+    every pending gate, and stays unfrozen."""
     lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
     previous, current = _load_registration(previous_id), _load_registration(current_id)
     old, new = previous["declaration"], current["declaration"]

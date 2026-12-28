@@ -1,6 +1,6 @@
 {
   "benchmark_version": "aisle-benchmark-v1-draft",
-  "manifest_sha256": "351f3bd6b19c143c98882e3ab1ceadd22f097fd224624ad8839c3a894630994c",
+  "manifest_sha256": "badecc8f200473246c4ecc640cfc854bb77f7c43dfc2f9bd7383f6833e39f485",
   "missing_surfaces": [],
   "schema_version": "aisle.benchmark.version-manifest.v1",
   "status": "draft",
@@ -71,7 +71,7 @@
     },
     "safety_boundary_guard": {
       "path": "src/aisle/nodes/budget_guard.py",
-      "sha256": "sha256:11590258d0c280f046eb5773087e67809e761cf81ba77313f74c71ece6ee29bc"
+      "sha256": "sha256:5a9d4b9790e86f452befbd7088c9dbe8075941b13dd05d4e60ace4efba132308"
     },
     "safety_boundary_limits": {
       "path": "env/limits.toml",
