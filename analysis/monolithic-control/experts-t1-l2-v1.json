@@ -5,7 +5,7 @@
       "author": "AISLE maintainers; projected graph derived from the existing typed L2 graph with full repository access",
       "blind": false,
       "path": "graphs/pilot_t1_l2_typed.yaml",
-      "sha256": "c63cb0bb299becd8203c66200d29cef24bc061d8c28529a31e8446375e36e29a"
+      "sha256": "6ba017648fd3b312e5b910046c50741abcc60a798713ca06d49a71d0a60d87ba"
     },
     {
       "arm": "monolithic",

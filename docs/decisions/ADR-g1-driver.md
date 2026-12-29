@@ -457,3 +457,29 @@ collided without the check (1.2 s).
 **Limits.** In these runs the weight blends the driver's command with a hold at
 home. What the robot's own controller does with the arm in that half second is
 unknown and has to be measured.
+
+## Amendment 2026-12-28 — no pose from an old picture
+
+**Fault.** (#716, second part.) Pictures queue while the detector model loads or a
+detection runs, and nothing looked at their age. If a box moves in that time the arm
+goes to where it was.
+
+**Decision.** With `AISLE_MAX_PICTURE_AGE_S` the L2 pose node skips every picture that
+is older than that when the detector would take it. The request stays pending, so a
+newer picture answers it. If none is fresh enough, no pose is sent and the arm stays
+where it is. A graph with a hardware driver sets it; the camera graph uses 0.5 s.
+Unset means no limit. It must not be set in a simulated graph: the age is measured on
+the host's monotonic clock, so every simulated picture would look too old.
+
+**Checked.** The camera graph, live, one run each on this Mac (`hardware_dry_run`),
+time since the picture was taken:
+
+| | no limit | limit 0.5 s |
+|---|---|---|
+| pose sent | 10.5 s | 1.2 s |
+| first arm command | 11.4 s | 2.1 s |
+
+**Limits.** The setting bounds the age when the detector starts, not when the arm
+moves. Detection (about 0.65 s here) and planning (about 0.9 s) come on top, and a
+computer that stalls after the detection is not caught. Camera and node have to share
+one clock, so a camera on another computer needs its stamps translated first.

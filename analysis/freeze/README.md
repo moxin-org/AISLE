@@ -434,3 +434,9 @@ CSE v48 and pilot v34 supersede v47 and pilot v33 after the takeover hold (issue
 a motion. Only hardware graphs switch it on. The treatment tables carry that file's
 hash. Only identity, predecessor lineage and those bindings move. Every pending gate
 is unchanged and the records authorize no collection.
+
+CSE v49 and pilot v35 supersede v48 and pilot v34 after the picture age limit (issue
+#716): `src/aisle/nodes/l2_pose.py` can skip pictures that are too old. Only hardware
+graphs switch it on. The registrations bind the file directly and through the L2
+treatment table. Only identity, predecessor lineage and those bindings move. Every
+pending gate is unchanged and the records authorize no collection.
