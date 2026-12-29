@@ -290,7 +290,10 @@ def build_store(
         material=tray_material,
     )
 
-    robot = scene.add_entity(gs.morphs.MJCF(file=FRANKA_MJCF))
+    robot = scene.add_entity(
+        gs.morphs.MJCF(file=FRANKA_MJCF),
+        material=gs.materials.Rigid(friction=physics["materials"]["robot"]["friction"]),
+    )
 
     box_physics = physics["materials"]["box"]
     items: dict[str, Any] = {}

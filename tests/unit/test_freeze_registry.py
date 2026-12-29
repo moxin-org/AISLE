@@ -164,6 +164,15 @@ PICTURE_AGE_SUCCESSORS = {
     "cse-causal-study-pilot-v34": "cse-causal-study-pilot-v35",
 }
 
+# The robot's friction (issue #721) moved the scene and the env hash
+GRIP_FRICTION_SUCCESSORS = {
+    "bnd-task-band-calibration-v27": "bnd-task-band-calibration-v28",
+    "cse-causal-study-v49": "cse-causal-study-v50",
+    "cse-causal-study-pilot-v35": "cse-causal-study-pilot-v36",
+    "flt-bank-calibration-v12": "flt-bank-calibration-v13",
+    "sfe-held-command-ablation-v9": "sfe-held-command-ablation-v10",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -183,6 +192,7 @@ POST_DORA_1_2_STEPS = (
     FINGER_ALLOWANCE_SUCCESSORS,
     TAKEOVER_HOLD_SUCCESSORS,
     PICTURE_AGE_SUCCESSORS,
+    GRIP_FRICTION_SUCCESSORS,
 )
 
 
@@ -636,7 +646,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 140
+    assert len(manifests) == 145
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -716,7 +726,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v27/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v28/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1066,6 +1076,8 @@ def test_p3_capture_successors_preserve_protocol_and_pending_gates(previous_id, 
         "artifact_hashes.matched_source:src/aisle/scenes/physics.toml",
         "artifact_hashes.research_prompt",
         "artifact_hashes.simulator_bridge",
+        # moved by the robot's friction (#721); bound again by v50 and pilot v36
+        "artifact_hashes.matched_source:src/aisle/scenes/store.py",
         # moved by the picture age limit (#716); bound again by v49 and pilot v35
         "artifact_hashes.matched_source:src/aisle/nodes/l2_pose.py",
         # moved by the issue #519 helper removal; bound again by v37 and pilot v23
@@ -1801,6 +1813,44 @@ def test_picture_age_successors_move_only_the_pose_node_and_its_table(previous_i
         f"{tables}treatment-table-t1-l2-v1.json",
         "seed_commitment_predecessor",
     }
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(GRIP_FRICTION_SUCCESSORS.items()))
+def test_grip_friction_successors_move_only_the_scene_and_the_frozen_set(previous_id, current_id):
+    """SCN-2, SCN-4, CON-7, CSE-15, FLT-9, SFE-9, BND-12: the robot's friction
+    changes the frozen set, so each registration that bound it has a successor. It
+    changes identity and lineage only, keeps the seed commitment and every pending
+    gate, and stays unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    if "inherited_from" in old["seed_commitment"]:
+        expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    if "seed_commitment_predecessor" in old["artifacts"]:
+        expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    for key in ("seed_commitment", "pending_gates", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for kind in ("artifact_hashes", "gate_record_hashes")
+        for name, value in current[kind].items()
+        if previous[kind].get(name) != value
+    }
+    scenes = "matched_source:src/aisle/scenes/"
+    allowed = {
+        *(f"{scenes}{name}" for name in ("pharmacy.py", "physics.toml", "store.py")),
+        "seed_commitment_predecessor",
+        "CON-7 frozen set",
+    }
+    assert moved and moved <= allowed, moved - allowed
     assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
     latest = _latest(current_id)
     assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True

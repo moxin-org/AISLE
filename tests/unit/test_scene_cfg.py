@@ -110,6 +110,17 @@ def test_so101_profile_preserves_canonical_medicine_dimensions():
     assert meds["amoxicillin"]["size"] == [0.060, 0.040, 0.100]
 
 
+def test_the_robot_never_decides_a_contact_friction():
+    """SCN-2, SCN-6 (#721): the simulator takes the higher friction of two touching
+    surfaces, so the robot's stays below every other one, jitter included."""
+    physics = load_physics()
+    materials = physics["materials"]
+    jitter = 1.0 - physics["domain_randomization"]["friction_jitter_frac"] / 2
+    others = [materials["shelf"]["friction"], materials["tray"]["friction"]]
+    lowest = min(materials["box"]["friction"] * jitter, *others)
+    assert 0.0 < materials["robot"]["friction"] < lowest
+
+
 def test_dr_toggles_default_off():
     """SCN-6: every domain-randomization toggle defaults OFF and each is
     independently seedable; DR distribution constants live in physics.toml,

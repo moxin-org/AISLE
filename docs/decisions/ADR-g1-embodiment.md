@@ -352,3 +352,35 @@ with zero failures; worst wall 5.53 s under load (independent probe),
 and the wall-clock test walks the same lattice under the 0.6 x watchdog
 cap. So101 and franka are pinned by the same cap assertion (franka
 measures 2.9-3.7 s; so101 needed the early exit above).
+
+## Amendment 2026-12-29 — the box decides the grip friction
+
+**Fault.** (#721) Genesis takes the higher friction of two touching surfaces. The robot
+had none set, which means 1.0, so the box's 0.80 and its jitter never reached the
+grasp.
+
+**Decision.** `[materials.robot] friction = 0.30`, for every part of every robot. It is
+below the shelf, the tray and the lowest jittered box, so the surface the robot touches
+decides. The number is a way to say that, not a measurement; a contact between two
+robot parts or with the ground plane is the only place where it could count itself.
+`kinematic_carry_latch` stays on for the G1 and the SO-101.
+
+**Why the G1 keeps the latch.** (#718) Switching it off was tried and looked fine at the
+scene's one substep per 10 ms: 10 of 10. At five substeps the same version delivered
+only 4 of 10. One substep is too coarse to judge a contact grasp.
+
+**Checked.** T0 expert graph, teleport reset, oracle verifier, Genesis, seeds from 0.
+
+| arm | substeps | before | robot 0.30, latch as before | robot 0.30, G1 latch off |
+|---|---|---|---|---|
+| G1 | 1 (the scene) | 10 of 10 | 10 of 10 | 10 of 10 |
+| G1 | 5 | 5 of 5 | 10 of 10 | 4 of 10 |
+| Franka (no latch) | 1 (the scene) | 10 of 10 | 10 of 10 | same |
+| Franka (no latch) | 5 | not run | 10 of 10 | same |
+| SO-101 | 1 (the scene) | 10 of 10 | 10 of 10 | same |
+
+**Limits.** With the latch on, a delivered box does not show that the G1's hand can hold
+it. That needs the friction of the real gripper pads on the real cartons; the box's 0.80
+and the width of its jitter are not measured either. Earlier recorded runs used a grip
+friction of 1.0 and are not comparable at this level. The optional engines are unchanged
+by this: they were not run here.
