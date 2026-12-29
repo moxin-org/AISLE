@@ -814,7 +814,10 @@ def build_scene(
 
     # SCN-4: the loader is explicit per embodiment (robot_morph raises on
     # unknown names); franka/mobile share the MJCF arm (ADR-13).
-    robot = scene.add_entity(robot_morph(embodiment, physics))
+    robot = scene.add_entity(
+        robot_morph(embodiment, physics),
+        material=gs.materials.Rigid(friction=physics["materials"]["robot"]["friction"]),
+    )
 
     box_physics = physics["materials"]["box"]
     applied_frictions: dict[str, float] = {}

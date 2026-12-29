@@ -119,6 +119,23 @@ def test_boxes_follow_oracle_order(handle):
     assert list(handle.boxes) == MED_NAMES
 
 
+def _geom_frictions(entity) -> set[float]:
+    return {round(float(geom.friction), 4) for link in entity.links for geom in link.geoms}
+
+
+@pytest.mark.parametrize("embodiment", ["franka", "so101", "g1_right"])
+def test_the_box_decides_the_friction_of_the_grip(embodiment):
+    """SCN-2, SCN-6 (#721): read from the built scene. Genesis takes the higher
+    friction of a touching pair; the robot was at 1.0, so the box setting and its
+    jitter never reached the grasp."""
+    cfg = SceneCfg(friction_jitter=DRToggle(enabled=True, seed=3))
+    scene = build_scene(seed=7, embodiment=embodiment, headless=True, cfg=cfg)
+    robot = max(_geom_frictions(scene.robot))
+    for name, box in scene.boxes.items():
+        grip = max(robot, *_geom_frictions(box))
+        assert grip == pytest.approx(scene.dr_applied["frictions"][name], abs=1e-3), name
+
+
 def test_dr_toggles_are_effective_seeded_and_isolated(handle):
     """SCN-6: an enabled toggle actually changes its axis, the same toggle
     seed reproduces the same values, a different seed differs — and box

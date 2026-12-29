@@ -12,6 +12,12 @@ gravity = [0.0, 0.0, -9.81]
 friction = 0.80
 density_kg_m3 = 250.0
 
+# Genesis takes the higher friction of two touching surfaces. The robot's is set
+# below every other one, so the surface it touches decides: finger on box is the
+# box's friction, with its jitter (#721). Not a measured value.
+[materials.robot]
+friction = 0.30
+
 [materials.shelf]
 friction = 0.60
 

@@ -440,3 +440,9 @@ CSE v49 and pilot v35 supersede v48 and pilot v34 after the picture age limit (i
 graphs switch it on. The registrations bind the file directly and through the L2
 treatment table. Only identity, predecessor lineage and those bindings move. Every
 pending gate is unchanged and the records authorize no collection.
+
+BND v28, CSE v50, pilot v36, FLT v13 and SFE v10 supersede their predecessors after
+the robot got a friction of its own, below every surface it touches (issue #721). The
+scene files and the env hash moved. Only identity, predecessor lineage and those
+bindings move. Every pending gate is unchanged and the records authorize no
+collection. Runs recorded before this change used a grip friction of 1.0.
