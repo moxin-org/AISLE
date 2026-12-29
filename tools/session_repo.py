@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 WHO = ("-c", "user.name=aisle-campaign", "-c", "user.email=campaign@aisle")
@@ -27,17 +28,27 @@ class SessionRepoError(RuntimeError):
     pass
 
 
-def _git(cwd: Path, *args: str, env: dict | None = None) -> str:
+def _env(**extra: str) -> dict[str, str]:
+    """No GIT_* variable from outside, and no user or system configuration."""
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return {**clean, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", **extra}
+
+
+def _run(cwd: Path, *args: str, env: dict | None = None, data: bytes = b"") -> bytes:
     done = subprocess.run(
         ["git", *WHO, "-c", "core.hooksPath=/dev/null", *args],
         cwd=cwd,
+        input=data,
         capture_output=True,
-        text=True,
-        env=env,
+        env=env or _env(),
     )
     if done.returncode != 0:
-        raise SessionRepoError(f"git {args[0]}: {done.stderr.strip()}")
-    return done.stdout.strip()
+        raise SessionRepoError(f"git {args[0]}: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout
+
+
+def _git(cwd: Path, *args: str, env: dict | None = None) -> str:
+    return _run(cwd, *args, env=env).decode().strip()
 
 
 def make(source: Path, oid: str, dest: Path, files: dict[str, bytes], *, origin: str) -> str:
@@ -67,35 +78,56 @@ def make(source: Path, oid: str, dest: Path, files: dict[str, bytes], *, origin:
     return _git(dest, "rev-parse", "HEAD")
 
 
+def _nested_repositories(session: Path, env: dict) -> list[str]:
+    """Folders with their own `.git`, except ignored ones. git would archive such a
+    folder as a bare commit id, without its files."""
+    found = []
+    for folder, names, files in os.walk(session):
+        if Path(folder) != session and ".git" in names + files:
+            found.append(os.path.relpath(folder, session))
+            names.clear()
+        elif ".git" in names:
+            names.remove(".git")
+    if not found:
+        return []
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-z", "--stdin"],
+        cwd=session,
+        input="\0".join(found).encode(),
+        capture_output=True,
+        env=env,
+    )
+    if ignored.returncode not in (0, 1):  # 1: none is ignored
+        raise SessionRepoError(f"git check-ignore: {ignored.stderr.decode().strip()}")
+    return sorted(set(found) - set(ignored.stdout.decode().split("\0")))
+
+
 def collect(session: Path, source: Path, name: str, pin: str) -> str:
-    """Archive the session's files, committed or not, as `refs/campaign/<name>` of
-    the source repository, which has the commit `pin` the session started from. Never
-    replaces a ref that exists."""
-    ref = f"refs/campaign/{name}"
-    index = session / ".git/collect-index"
-    env = {**os.environ, "GIT_INDEX_FILE": str(index)}  # leave the agent's index alone
-    try:
+    """Archive the session's files as one commit on `pin`, `refs/campaign/<name>` of
+    the source repository. Never replaces a ref that exists.
+
+    The agent could write anything into the session's `.git`: a filter that runs a
+    program, another work tree, a link to the source's index, a false history. So that
+    folder is not used at all, and the agent's own commits are not kept, only its files.
+    Files that `.gitignore` names and the pin does not have are left out."""
+    ref, session = f"refs/campaign/{name}", session.resolve()
+    objects = _git(source, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    with tempfile.TemporaryDirectory() as folder:
+        trusted = Path(folder)
+        _git(trusted, "init", "-q", "--bare", ".")
+        # reads the source's objects, writes only its own
+        (trusted / "objects/info/alternates").write_text(objects + "\n")
+        env = _env(GIT_DIR=str(trusted), GIT_WORK_TREE=str(session))
+        _git(session, "read-tree", pin, env=env)
+        if nested := _nested_repositories(session, env):
+            raise SessionRepoError(f"repositories inside the session, not archived: {nested}")
         _git(session, "add", "-A", env=env)
         tree = _git(session, "write-tree", env=env)
-        start = _git(session, "rev-parse", "HEAD")
-        commit = _git(session, "commit-tree", tree, "-p", start, "-m", f"session: {name}")
-    finally:
-        index.unlink(missing_ok=True)
-    # plain objects, not a fetch: a fetch from a shallow repository can make the
-    # source shallow too
-    pack = subprocess.run(
-        ["git", "pack-objects", "--revs", "--stdout", "-q"],
-        cwd=session,
-        input=f"{commit}\n^{pin}\n".encode(),
-        capture_output=True,
-    )
-    if pack.returncode != 0:
-        raise SessionRepoError(f"git pack-objects: {pack.stderr.decode().strip()}")
-    unpack = subprocess.run(
-        ["git", "unpack-objects", "-q"], cwd=source, input=pack.stdout, capture_output=True
-    )
-    if unpack.returncode != 0:
-        raise SessionRepoError(f"git unpack-objects: {unpack.stderr.decode().strip()}")
+        commit = _git(session, "commit-tree", tree, "-p", pin, "-m", f"session: {name}", env=env)
+        # plain objects, not a fetch, which can change more than objects in the source
+        wanted = f"{commit}\n^{pin}\n".encode()
+        pack = _run(trusted, "pack-objects", "--revs", "--stdout", "-q", data=wanted)
+    _run(source, "unpack-objects", "-q", "--strict", data=pack)
     # the all-zero old value means: only if the ref does not exist
     _git(source, "update-ref", ref, commit, "0" * 40)
     return ref
