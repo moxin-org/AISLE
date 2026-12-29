@@ -62,6 +62,34 @@ Below 0.6 the boxes are still lifted but slip in the jaw while they are carried.
 is a setting, not a measurement (#721), so pad and carton friction decide whether this
 works on the robot. With box errors of 20 mm: 24 of 25.
 
+## Camera error and body sway
+
+A camera that is mounted slightly wrong, and a body that sways, both put the hand beside
+the box. 25 picks per row, driver gains, boxes exactly on their slots:
+
+| the hand misses by | on the tray | a neighbour moved more than 5 mm |
+|---|---|---|
+| nothing | 25 | 0 |
+| 10 mm, any horizontal direction | 25 | 0 |
+| 15 mm | 25 | 0 |
+| 20 mm | 23 | 0 |
+| 30 mm | 9 | 5 |
+| 10 or 20 mm too low | 25, 25 | 0, 0 |
+| 10, 20 or 30 mm too high | 25, 24, 22 | 1, 2, 5 |
+| box turned by up to 10 or 20 deg | 25, 25 | 0, 0 |
+| sway of 5, 10 or 20 mm at 0.5 Hz | 25, 25, 24 | 0, 0, 1 |
+| sway of 10 mm at 1 Hz | 24 | 1 |
+| 10 mm sideways, 5 mm high, 3 deg, 5 mm sway, all at once | 25 | 0 |
+
+**What this asks of the robot:** camera calibration, perception, arm tracking and sway
+together must stay within about 15 mm at the box. At a camera distance of 0.7 m, one
+degree of tilt error alone is 12 mm. So the camera's direction has to be known to well
+under one degree, or be corrected near the box.
+
+The miss is the same for the whole pick and affects the tray position too. Sway is a
+sine in one horizontal direction that moves the hand; a real body also tilts and reacts
+to the arm. How much a standing G1 sways has not been measured.
+
 ## Limits
 
 - The boxes tilt by up to 33 degrees while carried: they swing about the pads. They
@@ -89,4 +117,7 @@ uv run python tools/g1_reach.py slots --waist
 uv run python tools/g1_arc_pick.py plan
 uv run --extra sim python tools/g1_arc_pick.py contact --gains driver --rotate 0 \
   --seed 3000 --offset 0.01 --turn 8
+# camera error and sway: --rotate 0 to 4, --seed 7000 + rotate
+uv run --extra sim python tools/g1_arc_pick.py contact --gains driver --rotate 0 \
+  --seed 7000 --miss 0.015 --miss-z 0.0 --sway 0.0
 ```

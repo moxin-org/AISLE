@@ -84,3 +84,16 @@ def test_the_derived_model_drops_only_the_two_wrist_joints():
     base = ET.parse(ROOT / "assets/g1/g1_29dof_mode_15_with_dex1_1.urdf").getroot()
     before = {j.get("name") for j in base.iter("joint") if j.get("type") != "fixed"}
     assert before - moving == {"right_wrist_pitch_joint", "right_wrist_yaw_joint"}
+
+
+def test_a_miss_moves_the_hand_by_that_much_and_nothing_else(paths):
+    """The gap test is only as good as the disturbance it applies."""
+    mount = reach.DEX1_MOUNT_M + arc.GRASP_DEPTH_M
+    q = np.concatenate([p.stages["grasp"] for p in paths])
+    shift = np.array([0.012, -0.009, 0.005])
+    moved = arc.missed(arc.Tracker(mount, arc.DOWN_DEG), q, np.tile(shift, (len(q), 1)))
+    before, axis = reach.forward(np.zeros(len(q)), q[:, :4], mount)
+    after, axis_moved = reach.forward(np.zeros(len(q)), moved[:, :4], mount)
+    assert np.allclose(after - before, shift, atol=1e-3)
+    assert np.allclose(axis_moved[:, 2], axis[:, 2], atol=0.01)
+    assert np.array_equal(moved[:, 4], q[:, 4])

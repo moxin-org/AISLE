@@ -173,6 +173,15 @@ def plan(mount_m: float = reach.DEX1_MOUNT_M, down_deg: float = DOWN_DEG, layout
     return paths
 
 
+def missed(tracker: Tracker, q5: np.ndarray, shift: np.ndarray) -> np.ndarray:
+    """The joints that put the hand `shift` (m, world) off the planned point, at the
+    planned approach angle and wrist roll: what the box sees when the camera pose is
+    wrong or the body has moved since the picture."""
+    point, _ = reach.forward(np.zeros(len(q5)), q5[:, :4], tracker.mount)
+    moved, _ = tracker.solve(q5[:, :4], point + shift, 4)
+    return np.column_stack([moved, q5[:, 4]])
+
+
 def urdf_23dof(mount_m: float) -> str:
     """The vendored G1 without wrist pitch and wrist yaw, Dex1 on the wrist roll."""
     assets = REPO_ROOT / "assets/g1"
@@ -301,12 +310,26 @@ def contact(args) -> list[dict]:
         body.set_quat(np.array([yaw_quat(h) for h in turn]))
 
     peak = np.zeros((n, 5))
+    tracker = Tracker(args.mount + GRASP_DEPTH_M, DOWN_DEG)
+    side, phase = rng.uniform(0, 2 * np.pi, (2, n))
+    miss = args.miss * np.column_stack([np.cos(side), np.sin(side), np.zeros(n)])
+    miss[:, 2] = args.miss_z
+    # the body sways along one horizontal direction, a different one per environment
+    sway_side = rng.uniform(0, 2 * np.pi, n)
+    sway = args.sway * np.column_stack([np.cos(sway_side), np.sin(sway_side), np.zeros(n)])
+    disturbed = bool(args.miss or args.miss_z or args.sway)
+    clock = 0.0
 
     def go(q, finger, speed=0.6, hold=0):
-        nonlocal current, peak
+        nonlocal current, peak, clock
         steps = max(1, math.ceil(np.abs(q - current).max() / (speed * physics["sim"]["dt"])))
         for i in range(1, steps + hold + 1):
-            robot.control_dofs_position(current + (q - current) * min(1.0, i / steps), arm)
+            target = current + (q - current) * min(1.0, i / steps)
+            if disturbed:
+                wave = np.sin(2 * np.pi * args.sway_hz * clock + phase)[:, None]
+                target = missed(tracker, target, miss + sway * wave)
+            robot.control_dofs_position(target, arm)
+            clock += physics["sim"]["dt"]
             robot.control_dofs_position(np.full((n, 2), finger), fingers)
             scene.step()
             peak = np.maximum(peak, np.abs(robot.get_dofs_control_force(arm).cpu().numpy()))
@@ -383,6 +406,15 @@ def main(argv: list[str] | None = None) -> int:
             cmd.add_argument("--rotate", type=int, choices=range(5), default=0)
             cmd.add_argument("--seed", type=int, default=0)
             cmd.add_argument("--offset", type=float, default=0.0, help="box offset, +- metres")
+            cmd.add_argument(
+                "--miss",
+                type=float,
+                default=0.0,
+                help="constant miss, metres, random horizontal direction",
+            )
+            cmd.add_argument("--miss-z", type=float, default=0.0, help="constant miss upwards")
+            cmd.add_argument("--sway", type=float, default=0.0, help="sway amplitude, metres")
+            cmd.add_argument("--sway-hz", type=float, default=0.5)
             cmd.add_argument("--turn", type=float, default=0.0, help="box turn, +- degrees")
     args = parser.parse_args(argv)
     if args.command == "plan":
