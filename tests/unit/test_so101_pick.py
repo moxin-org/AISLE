@@ -56,6 +56,16 @@ def test_the_hand_goes_to_the_box_itself(paths):
         assert abs(frame[2, 0]) < 0.01  # the jaw axis is level
 
 
+def test_the_box_is_turned_to_the_jaws(paths):
+    """A box that stands askew between the jaws would slip for that reason alone."""
+    chain = so101_chain()
+    for _, path in paths.values():
+        yaw, jaw = pick.facing(path), chain.forward(path["meet"][0])[1][:, 0]
+        side = np.array([-math.sin(yaw), math.cos(yaw)])
+        assert abs(side @ jaw[:2]) == pytest.approx(1.0, abs=1e-3)
+        assert abs(yaw) < math.radians(10)
+
+
 def test_the_lift_clears_the_tallest_neighbour(paths):
     chain = so101_chain()
     tallest = max(size[2] for size, _ in paths.values())

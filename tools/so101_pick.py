@@ -122,6 +122,13 @@ def plan(
     }
 
 
+def facing(path: dict) -> float:
+    """The turn of a box whose sides are parallel to the jaws. The hand sits beside the
+    first joint's axis, so this is a few degrees off the slot's own direction."""
+    jaw = so101_chain().forward(path["meet"][0])[1][:, 0]
+    return math.remainder(math.atan2(-jaw[0], jaw[1]), math.pi)
+
+
 def turned(q: np.ndarray, angle) -> np.ndarray:
     """The same posture turned about the vertical; the first joint counts clockwise."""
     out = q.copy()
@@ -194,7 +201,7 @@ def contact(args) -> list[dict]:
     for j, body in enumerate(bodies):
         at = np.tile(spot(azimuth[j], items[j][1][2] / 2 + 0.0005 - args.drop), (n, 1))
         at[:, :2] += rng.uniform(-args.offset, args.offset, (n, 2))
-        turn = azimuth[j] + np.radians(rng.uniform(-args.turn, args.turn, n))
+        turn = azimuth[j] + facing(paths[j]) + np.radians(rng.uniform(-args.turn, args.turn, n))
         body.set_pos(at)
         body.set_quat(np.array([yaw_quat(h) for h in turn]))
     peak = np.zeros((n, 6))

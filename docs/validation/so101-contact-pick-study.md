@@ -3,8 +3,8 @@
 Issue #718. **Simulation only, not hardware evidence.** Nothing in the frozen scene changes.
 
 **Answer: only the narrow ones.** The arm can reach all five boxes from another layout.
-The gripper is the limit: its jaws are not parallel at these widths, so wide boxes slip
-out. With today's box friction it delivers the 30 mm box and none of the others.
+The grip is the limit: wide boxes slip out, most likely because the jaws are not
+parallel at these widths. With today's box friction it delivers the 30 mm box and none of the others.
 
 ## Reach: solved by another layout
 
@@ -21,11 +21,7 @@ paths at 75 degrees: in, close, lift over the neighbours, turn to the tray, set 
 
 ## Grip: the limit
 
-Measured on the official meshes: closed on a 30 mm box the jaws stand about 10 degrees
-apart, on 40 to 45 mm about 25 degrees. The fixed finger touches at its tip, the moving
-one at the top edge of the box. The two forces do not meet, so the box twists and slides.
-
-75 picks. Every box in every slot, box errors up to 5 mm and 5 degrees, 75 degrees,
+75 picks. Every box in every slot, turned to the jaws, box errors up to 5 mm and 5 degrees, 75 degrees,
 45 mm deep, official motor model (2.94 Nm). Delivered, and in brackets lifted by more
 than 60 mm:
 
@@ -36,8 +32,15 @@ than 60 mm:
 | 40 mm (amoxicillin) | 0 (0) of 5 | 0 (5) of 5 | 0 (5) of 5 |
 | 45 mm (omeprazole) | 0 (0) of 5 | 0 (0) of 5 | 0 (4) of 5 |
 
+"Delivered" means upright within 50 mm of a point on the same board; there is no tray.
 Boxes that are lifted and not delivered slip out on the way to the tray. In 20 of the 75
 picks a neighbour moved more than 5 mm.
+
+**Likely cause, not measured by the tool.** A separate calculation on the official meshes
+puts the jaws about 10 degrees apart on a 30 mm box and about 25 degrees on 40 to 45 mm.
+The fixed finger then touches at its tip and the moving one at the top edge of the box, so
+the two forces do not meet and the box twists. The boxes also differ in height, depth and
+mass, so width is not the only difference between the rows.
 
 **How this setup was found.** Before these runs I tried a level grasp, 60, 75 and 90
 degrees, and four depths. None held the 40 and 45 mm boxes to the tray. The table uses
