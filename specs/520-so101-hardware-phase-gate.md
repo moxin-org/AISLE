@@ -177,6 +177,24 @@ those empirical dependencies.
   close/reveal any live-fault cell; (13) reconcile and archive raw evidence; (14)
   regenerate analysis and update #358. No later step may pass when a prerequisite
   failed, and preparatory dry runs MUST NOT mark physical steps complete.
+- HWP-21: The station manifest MUST pin one stop bound per driver: the longest
+  allowed time from receipt of a `halt` (HLT-1) to measured rest, at the limit
+  velocity and the representative payload. The THR-7 deadline of the driver's
+  lease MUST be pinned beside it, with what the arm does when the lease ends.
+  Without both values the station MUST NOT run powered. No simulated or loopback
+  time may be entered as either value.
+- HWP-22: The HWP-10 drills MUST include halts from motion at the limit velocity,
+  with no load and with the representative load in the closed gripper. A drill
+  passes only if every trial reports `held`, comes to rest within the HWP-21
+  bound, and keeps the load. The number of trials MUST be fixed before the first.
+  A drill of the lease end MUST record what the arm and the load do after the
+  release, including on a robot whose own controller takes the arm back (G1).
+- HWP-23: Loopback fixtures (HWP-8) MUST cover a halt in full motion, during the
+  takeover ramp, during a reset, with a malformed payload, twice in one tick,
+  while the robot state is stale, and with the producer dead afterwards. The
+  semantic gateway MUST NOT be credited with a stop (SEM-6, SEM-8) unless the
+  matching `halt_done` says `held` within the bound.
+
 
 ## Required hardware-independent artifacts and limitations
 
