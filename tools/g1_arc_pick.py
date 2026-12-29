@@ -54,6 +54,11 @@ WRIST_ROLL_LIMIT = 1.972222054
 MAX_JOINT_STEP = 0.35
 #: Genesis takes the higher friction of two surfaces, so the box decides (#721)
 ROBOT_FRICTION = 0.30
+#: the left forearm points forward at zero, into the last slot. It hangs instead, and
+#: far enough out not to press on the thigh, which would twist the waist
+LEFT_ARM = {"left_elbow_joint": 1.5, "left_shoulder_roll_joint": 0.35}
+#: the waist must stay where it is, or the plan aims at another place; the pelvis is fixed
+HELD_LIMIT_RAD = 0.02
 GRIP = 0.90  # profile gripper_grasp_cmd
 UP = np.array([0.0, 0.0, 1.0])
 STAGES = ("approach", "grasp", "lift", "back", "transfer", "lower", "leave")
@@ -227,9 +232,7 @@ def contact(args) -> list[dict]:
 
     gs.init(backend=gs.cpu, logging_level="error", seed=0)
     scene = gs.Scene(
-        sim_options=gs.options.SimOptions(
-            dt=physics["sim"]["dt"], substeps=physics["sim"]["substeps"]
-        ),
+        sim_options=gs.options.SimOptions(dt=physics["sim"]["dt"], substeps=args.substeps),
         rigid_options=gs.options.RigidOptions(enable_neutral_collision=True),
         show_viewer=False,
     )
@@ -279,6 +282,7 @@ def contact(args) -> list[dict]:
     arm = [dof(name) for name in profile["arm_joint_names"][:5]]
     fingers = [dof(name) for name in profile["gripper_joint_names"]]
     held = [i for i in range(robot.n_dofs) if i not in arm + fingers]
+    waist = [dof(f"waist_{axis}_joint") for axis in ("yaw", "roll", "pitch")]
     kp = np.full(5, ARM_KP) if driver else np.array(profile["arm_kp"][:5])
     kv = np.full(5, ARM_KD) if driver else np.array(profile["arm_kv"][:5])
     for idx, p_gain, d_gain in (
@@ -297,8 +301,8 @@ def contact(args) -> list[dict]:
     current = stages["approach"][0].copy()
     full = np.zeros((n, robot.n_dofs))
     full[:, arm], full[:, fingers] = current, opened
-    # the left forearm points forward at zero, into the last slot; let it hang
-    full[:, dof("left_elbow_joint")] = 1.5
+    for name, angle in LEFT_ARM.items():
+        full[:, dof(name)] = angle
     robot.set_dofs_position(full)
     robot.control_dofs_position(full[:, held], held)
     rng = np.random.default_rng(args.seed)
@@ -309,7 +313,10 @@ def contact(args) -> list[dict]:
         body.set_pos(at)
         body.set_quat(np.array([yaw_quat(h) for h in turn]))
 
-    peak = np.zeros((n, 5))
+    peak, waist_off = np.zeros((n, 5)), 0.0
+    links = {link.idx: link.name for link in robot.links}
+    moving = {i for i, name in links.items() if re.match("right_(shoulder|elbow|wrist|dex1)", name)}
+    touched = [set() for _ in range(n)]
     tracker = Tracker(args.mount + GRASP_DEPTH_M, DOWN_DEG)
     side, phase = rng.uniform(0, 2 * np.pi, (2, n))
     miss = args.miss * np.column_stack([np.cos(side), np.sin(side), np.zeros(n)])
@@ -321,7 +328,7 @@ def contact(args) -> list[dict]:
     clock = 0.0
 
     def go(q, finger, speed=0.6, hold=0):
-        nonlocal current, peak, clock
+        nonlocal current, peak, clock, waist_off
         steps = max(1, math.ceil(np.abs(q - current).max() / (speed * physics["sim"]["dt"])))
         for i in range(1, steps + hold + 1):
             target = current + (q - current) * min(1.0, i / steps)
@@ -333,6 +340,18 @@ def contact(args) -> list[dict]:
             robot.control_dofs_position(np.full((n, 2), finger), fingers)
             scene.step()
             peak = np.maximum(peak, np.abs(robot.get_dofs_control_force(arm).cpu().numpy()))
+        turned = np.abs(robot.get_dofs_position(waist).cpu().numpy() - full[:, waist]).max()
+        waist_off = max(waist_off, float(turned))
+        if waist_off > HELD_LIMIT_RAD:
+            raise ValueError(f"the waist moved {waist_off:.3f} rad; the plan needs it still")
+        found = robot.get_contacts(with_entity=robot)
+        pairs = zip(
+            *(found[k].cpu().numpy() for k in ("link_a", "link_b", "valid_mask")), strict=True
+        )
+        for k, (a, b, valid) in enumerate(pairs):
+            for x, y, real in zip(a, b, valid, strict=True):
+                if real and (x in moving) != (y in moving):
+                    touched[k].add("/".join(sorted((links[x], links[y]))))
         current = q.copy()
 
     def positions():
@@ -349,6 +368,10 @@ def contact(args) -> list[dict]:
     for q in stages["approach"][1:]:
         go(q, opened)
     go(stages["grasp"][0], opened, hold=30)
+    reached = robot.get_dofs_position(arm).cpu().numpy()
+    asked = reach.forward(np.zeros(n), current[:, :4], tracker.mount)[0]
+    hand_off = reach.forward(np.zeros(n), reached[:, :4], tracker.mount)[0] - asked
+    pushed = np.linalg.norm(positions()[own, own] - before[own, own], axis=1)
     go(current, closed, hold=60)
     for q in stages["lift"]:
         go(q, closed)
@@ -380,9 +403,12 @@ def contact(args) -> list[dict]:
                     and after[k, k, 2] > BOARD_Z
                     and end_tilt[k] < 10.0
                 ),
+                "hand_off_mm": [round(float(v) * 1000, 1) for v in hand_off[k]],
+                "pushed_mm": round(float(pushed[k]) * 1000, 1),
                 "lift_mm": round(float(lifted[k]) * 1000, 1),
                 "tilt_carried_deg": round(float(tilt[k]), 1),
                 "neighbour_moved_mm": round(float(moved[k].max()) * 1000, 1),
+                "self_contact": sorted(touched[k]),
                 "peak_torque_nm": [round(float(t), 1) for t in peak[k]],
             }
         )
@@ -403,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
                 default=0.80,
                 help=f"friction of the boxes; it decides the grip above {ROBOT_FRICTION}",
             )
+            cmd.add_argument("--substeps", type=int, default=5, help="5 and 10 agree, 1 does not")
             cmd.add_argument("--rotate", type=int, choices=range(5), default=0)
             cmd.add_argument("--seed", type=int, default=0)
             cmd.add_argument("--offset", type=float, default=0.0, help="box offset, +- metres")
