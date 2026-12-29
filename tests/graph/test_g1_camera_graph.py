@@ -150,7 +150,8 @@ def _graph(tmp_path: Path, recording: Path, out: Path) -> Path:
 
 @pytest.fixture
 def run(tmp_path, dataflow):
-    truth = _record(tmp_path, seconds=20)
+    # the detector can take more than 20 s to load; every frame is a link to one file
+    truth = _record(tmp_path, seconds=120)
     out = tmp_path / "records.jsonl"
     dataflow.run_until_settled(_graph(tmp_path, tmp_path, out), out, deadline_s=150)
     return dataflow.read(out), truth
