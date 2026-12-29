@@ -152,3 +152,38 @@ def test_the_guard_lets_nothing_through_to_an_arm_away_from_home(tmp_path, dataf
     assert refusals == ["not_at_home"]
     _, arm = _arm(records)
     assert np.abs(arm - arm[0]).max() < 1e-6
+
+
+@pytest.mark.parametrize("driver", ["g1_driver.py", "gated_g1.py"])
+def test_a_halt_in_a_live_graph_holds_the_arm_after_its_producer_left(tmp_path, dataflow, driver):
+    """HLT-1, HLT-2, HWP-23: in motion, with a broken second request, while the
+    commands go on and then stop for longer than the lease."""
+    out = tmp_path / "records.jsonl"
+    path = _graph(tmp_path, out, driver)
+    graph = yaml.safe_load(path.read_text())
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    nodes["g1-driver"]["inputs"]["halt"] = _q("halt/halt")
+    nodes["g1-driver"]["outputs"].append("halt_done")
+    nodes["recorder"]["inputs"]["halt_done"] = _q("g1-driver/halt_done")
+    nodes["recorder"]["env"]["RECORDER_DURATION_S"] = "4"
+    nodes["script"]["env"]["SCRIPT_HOLD_TICKS"] = "150"
+    del nodes["g1-driver"]["inputs"]["reset"]  # a reset would end the hold
+    halt = {
+        "id": "halt",
+        "path": str(FIXTURE_NODES / "g1_halt.py"),
+        "inputs": {"joint_state": _q("g1-driver/joint_state")},
+        "outputs": ["halt"],
+        "env": {"HALT_AFTER_STATES": "70"},
+    }
+    path.write_text(yaml.safe_dump({"nodes": [*graph["nodes"], halt]}, sort_keys=False))
+    dataflow.run_until_settled(path, out, deadline_s=60)
+
+    records = dataflow.read(out)
+    answers = [json.loads(r["text"]) for r in records if r["id"] == "halt_done"]
+    assert [(a["halt_id"], a["outcome"]) for a in answers] == [("h1", "held"), (None, "held")]
+    times, arm = _arm(records)
+    held = arm[times * 1e9 >= answers[0]["t_at_rest_ns"]]
+    assert len(held) > 100 and np.abs(held - held[0]).max() < 1e-6
+    assert np.abs(held[0] - LIMITS.fallback_qpos[:7]).max() > 0.1  # it was on its way
+    reasons = [json.loads(r["text"])["reason"] for r in records if r["id"] == "bridge_info"]
+    assert "halted" in reasons[-1] and not any("lease" in (r or "") for r in reasons)

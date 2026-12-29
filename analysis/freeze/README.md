@@ -446,3 +446,10 @@ the robot got a friction of its own, below every surface it touches (issue #721)
 scene files and the env hash moved. Only identity, predecessor lineage and those
 bindings move. Every pending gate is unchanged and the records authorize no
 collection. Runs recorded before this change used a grip friction of 1.0.
+
+BND v29, CSE v51 and pilot v37 supersede BND v28, CSE v50 and pilot v36 after the
+driver halt (issue #562, SPEC 560): the validator refuses hardware graphs in which a
+halt cannot reach the driver, and the two G1 driver manifests declare the halt ports.
+The treatment tables pin the validator's hash and move with it. Only identity,
+predecessor lineage and those bindings move. Every pending gate is unchanged and the
+records authorize no collection.

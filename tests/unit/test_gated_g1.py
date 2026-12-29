@@ -194,3 +194,50 @@ def test_shutdown_is_on_record_and_applies_nothing_more(rig):
     assert seen[seen.index("not_forwarded") :][:2] == ["not_forwarded", "shutdown"]
     assert seen[-1] == "arm_released" and "receipt" not in seen[seen.index("shutdown") :]
     assert rig.arm.last_weight == 0.0
+
+
+def test_a_halt_goes_past_the_gateway_and_is_on_record(rig):
+    """HLT-1, HLT-2, THR-8: commands that were waiting are dropped too."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_joint_cmd(HOME + 0.01, rig.now)
+    rig.driver.on_halt('{"halt_id": "h1"}')
+    answers = [a for _ in range(60) for a in rig.step(HOME + 0.01)["halt_done"]]
+    assert [(a["halt_id"], a["outcome"]) for a in answers] == [("h1", "held")]
+    assert rig.arm.last_weight == 1.0 and rig.arm.q == pytest.approx(HOME[:7], abs=1e-6)
+    rows = rig.rows(1)
+    decisions = [r["decision"] for r in rows]
+    after = rows[decisions.index("halt") - 1 :]
+    assert {r["reason"] for r in after if r["decision"] == "not_forwarded"} == {"driver_halted"}
+    assert "receipt" not in [r["decision"] for r in after]
+    done = [r for r in rows if r["decision"] == "halt_done"]
+    assert [(r["halt_id"], r["outcome"]) for r in done] == [("h1", "held")]
+
+
+@pytest.mark.parametrize("stream", ["audit", "receipts"])
+def test_the_gateway_halts_the_arm_when_it_can_no_longer_record(rig, stream):
+    """HLT-1, THR-7: a hold where the arm is, not a release when the lease ends;
+    and no second one after the reset that ends it."""
+    for _ in range(60):
+        rig.step(HOME)
+    getattr(rig, stream).close()
+    answers = [a for _ in range(100) for a in rig.step(HOME)["halt_done"]]
+    assert [a["outcome"] for a in answers] == ["held"]
+    assert answers[0]["halt_id"].startswith("gateway-") and rig.arm.last_weight == 1.0
+    rig.driver.on_reset("r1")
+    assert not [a for _ in range(100) for a in rig.step(HOME)["halt_done"]]
+    assert rig.arm.last_weight == 0.0
+
+
+def test_a_reset_after_a_lost_record_lets_go_the_first_time(rig):
+    """HLT-1: also when somebody else's halt came first."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_halt('{"halt_id": "h1"}')
+    rig.receipts.close()
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_reset("r1")
+    for _ in range(100):
+        rig.step(HOME)
+    assert rig.arm.last_weight == 0.0 and not rig.driver.halted

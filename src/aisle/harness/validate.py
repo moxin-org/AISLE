@@ -15,6 +15,7 @@ import re
 import tomllib
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -1072,6 +1073,7 @@ def validate_nodes(
                 bridge_ids,
             )
     errors += _refusal_routing_errors(nodes)
+    errors += halt_errors(nodes, manifests)
     # ADR-30/VAL-2: every otherwise-valid simulator graph must prove its
     # closed-turn topology. Graphs already refused for another concern do not
     # get secondary CLOCK noise; once that concern is fixed, CLOCK failures
@@ -1159,6 +1161,103 @@ def _turn_plan_errors(nodes: list[dict], manifests: dict, graph_dir: Path | None
                     "first watermark and every episode wall-clamps (issue #213)",
                 )
             )
+    return errors
+
+
+#: The one gateway of SPEC 460, as a node of its own.
+HALT_GATEWAY_ID = "actuation-gateway"
+#: Drivers that run the gateway in their own process (ADR-75). It halts the
+#: driver by a call, so it needs no edge; the graph still has to publish the answer.
+HALT_GATED_DRIVERS = frozenset({"gated-g1"})
+#: HLT-1's list, by manifest id. A name and not a claim in a manifest, so that no
+#: other registered node can pass a request on for an agent.
+HALT_PRODUCERS = frozenset({HALT_GATEWAY_ID, "budget-guard", "semantic-gateway", "operator-stop"})
+
+
+def _halt_manifest_id(node_id: str, manifests: dict[str, dict]) -> str:
+    """`<id>-a<int>` is a stamped instance of manifest `<id>`, as in the validator."""
+    stamped = re.fullmatch(r"(?P<base>.+)-a\d+", node_id)
+    return stamped["base"] if stamped and node_id not in manifests else node_id
+
+
+def _halt_manifest(node_id: str, manifests: dict[str, dict]) -> dict:
+    return manifests.get(_halt_manifest_id(node_id, manifests)) or {}
+
+
+def _is_halt(port: Any) -> bool:
+    """`halt`, or `halt_<n>` when several producers each get an input."""
+    base, _, suffix = str(port).rpartition("_")
+    return port == "halt" or (base == "halt" and suffix.isdigit())
+
+
+def _halt_unwired(node_id: str, detail: str, hint: str) -> dict:
+    return {"code": "HALT_UNWIRED", "node": node_id, "detail": detail, "hint": hint}
+
+
+def _halt_forbidden(node_id: str) -> dict:
+    return {
+        "code": "HALT_PRODUCER_FORBIDDEN",
+        "node": node_id,
+        "detail": f"{node_id} is agent-authored and produces `halt` (HLT-1)",
+        "hint": "only the actuation gateway, the budget-guard, the semantic gateway and an "
+        "operator stop node may ask for a halt; remove the output",
+    }
+
+
+def halt_errors(nodes: list[dict], manifests: dict[str, dict]) -> list[dict]:
+    by_id = {node["id"]: node for node in nodes}
+    drivers = [
+        i for i in by_id if "hw_bridge" in (_halt_manifest(i, manifests).get("provides") or [])
+    ]
+    producers = {
+        driver: {
+            (_input_source(raw) or "").partition("/")[0]
+            for port, raw in (by_id[driver].get("inputs") or {}).items()
+            if _is_halt(port)
+        }
+        for driver in drivers
+    }
+    named = {i for i, node in by_id.items() if any(map(_is_halt, node.get("outputs") or []))}
+    forbidden = sorted(
+        i
+        for i in named.union(*producers.values())
+        if _halt_manifest(i, manifests).get("origin") == "agent-authored"
+    )
+    errors = [_halt_forbidden(i) for i in forbidden]
+    for driver in drivers:
+        errors += _halt_driver_errors(driver, producers[driver], set(forbidden), by_id, manifests)
+    return errors
+
+
+def _halt_driver_errors(
+    driver: str, producers: set[str], forbidden: set[str], by_id: dict, manifests: dict
+) -> list[dict]:
+    manifest = _halt_manifest(driver, manifests)
+    if "halt" not in manifest.get("inputs", {}) or "halt_done" not in manifest.get("outputs", {}):
+        detail = f"{driver} is a hardware driver that cannot be halted (HLT-1)"
+        return [_halt_unwired(driver, detail, "use a driver with `halt` in and `halt_done` out")]
+    errors = []
+    if "halt_done" not in (by_id[driver].get("outputs") or []):
+        detail = f"{driver} does not publish `halt_done`: dora would drop every answer (HLT-2)"
+        errors.append(_halt_unwired(driver, detail, "add `halt_done` to the node's outputs"))
+    kinds = {producer: _halt_manifest_id(producer, manifests) for producer in (driver, *producers)}
+    gated = kinds.pop(driver) in HALT_GATED_DRIVERS
+    if not gated and HALT_GATEWAY_ID not in kinds.values():
+        detail = f"the actuation gateway cannot halt {driver} (HLT-3)"
+        gated_ids = sorted(HALT_GATED_DRIVERS)
+        hint = f"use one of {gated_ids}, or wire `{HALT_GATEWAY_ID}/halt` into the driver"
+        errors.append(_halt_unwired(driver, detail, hint))
+    for producer in sorted(producers - forbidden):
+        if by_id.get(producer) is None or kinds[producer] not in HALT_PRODUCERS:
+            detail = f"`halt` of {driver} comes from {producer!r}, which is no evaluator-owned node"
+            hint = f"only {sorted(HALT_PRODUCERS)} may ask for a halt (HLT-1)"
+            errors.append(_halt_unwired(driver, detail, hint))
+            continue
+        heard = {_input_source(raw) for raw in (by_id[producer].get("inputs") or {}).values()}
+        if f"{driver}/halt_done" not in heard:
+            detail = f"{producer} halts {driver} but never hears whether it stopped (HLT-3)"
+            hint = f"wire `{driver}/halt_done` into {producer}; no answer is a failed stop"
+            errors.append(_halt_unwired(driver, detail, hint))
     return errors
 
 

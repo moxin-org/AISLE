@@ -184,11 +184,6 @@ BMK-12 = "proposed sealed-bank integration; role/access/selection tests land aft
 BMK-15 = "proposed evaluator receipt; binding/authority/version tests land after human spec review"
 BMK-21 = "proposed external-user gate; independence/contact/repair tests land after human spec review"
 
-# Halt contract (ADR-77, issue #562): drafted before the code. The PR that adds the
-# driver's halt, the wiring and the validator rule MUST remove these.
-HLT-1 = "halt contract: tests land with the driver implementation (ADR-77)"
-HLT-2 = "halt contract: tests land with the driver implementation (ADR-77)"
-HLT-3 = "halt contract: tests land with the validator rule (ADR-77)"
-HWP-21 = "halt contract: tests land with the station manifest field (ADR-77)"
+# Halt contract (ADR-77, issue #562): the driver, wiring and station field have
+# tests; the drills need the robot.
 HWP-22 = "physical drill: hardware_pending (ADR-77)"
-HWP-23 = "halt contract: loopback fixtures land with the driver implementation (ADR-77)"

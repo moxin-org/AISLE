@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from typing import Any
 
 HARDWARE_PENDING = "hardware_pending"
-PLACEHOLDER_MARKERS = ("placeholder", "simulated", "loopback", "todo", "tbd", "example")
+PLACEHOLDER_MARKERS = ("placeholder", "simulat", "loopback", "todo", "tbd", "example")
 CHECKLIST_STEPS = (
     "acquire and inventory station",
     "inspect and anchor workspace; verify physical estop",
@@ -94,12 +95,34 @@ STATION_FIELDS = (
     "workspace_fixture_ids",
     "task_object_ids",
     "responsible_operators",
+    "stop_bounds",
 )
+STOP_BOUND_FIELDS = ("stop_bound_ms", "lease_deadline_ms", "at_lease_end", "basis")
+
+
+def _check_stop_bounds(bounds: Any) -> None:
+    """HWP-21: per driver the longest time from a `halt` to measured rest, the
+    lease deadline, and what the arm does when the lease ends."""
+    if not isinstance(bounds, dict) or not bounds:
+        raise HardwarePhaseError("stop_bounds names no driver (HWP-21)")
+    for driver, bound in bounds.items():
+        missing = _missing(bound, STOP_BOUND_FIELDS) if isinstance(bound, dict) else [driver]
+        if missing:
+            raise HardwarePhaseError(f"stop bound of {driver} incomplete (HWP-21)", missing)
+        for name in ("stop_bound_ms", "lease_deadline_ms"):
+            value = bound[name]
+            number = isinstance(value, int | float) and not isinstance(value, bool)
+            if not number or not math.isfinite(value) or value <= 0:
+                raise HardwarePhaseError(f"{name} of {driver} is no time in ms (HWP-21)")
+        for name in ("at_lease_end", "basis"):
+            if not isinstance(bound[name], str) or not bound[name].strip():
+                raise HardwarePhaseError(f"{name} of {driver} is empty (HWP-21)")
 
 
 def validate_station_manifest(manifest: dict) -> dict:
     """HWP-1: every device pinned or explicitly hardware_pending; a
-    placeholder or simulated identity blocks physical execution."""
+    placeholder or simulated identity blocks physical execution. HWP-21: so do
+    missing stop bounds, and one that rests on a simulated or loopback time."""
     missing = _missing(manifest, STATION_FIELDS)
     if missing:
         raise HardwarePhaseError("station manifest incomplete", missing)
@@ -111,6 +134,8 @@ def validate_station_manifest(manifest: dict) -> dict:
         d = manifest[device]
         if d != HARDWARE_PENDING and not {"manufacturer", "model", "revision", "serial"} <= set(d):
             raise HardwarePhaseError(f"{device} identity incomplete")
+    if manifest["stop_bounds"] != HARDWARE_PENDING:
+        _check_stop_bounds(manifest["stop_bounds"])
     return {
         "physical_execution_allowed": not pending,
         "hardware_pending_fields": pending,

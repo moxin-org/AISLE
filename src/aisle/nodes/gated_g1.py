@@ -18,6 +18,9 @@ compared with this process's clock, so an old command is refused.
 - The driver takes the gripper from `gripper_cmd` alone and ignores the finger
   slots of a joint command. So does the gateway: it puts its own gripper
   target there, and limits the gripper from what was really applied.
+- A `halt` (SPEC 560) goes past the gateway, not through it: the driver obeys at
+  once. The gateway raises one itself, once, when it can no longer record, and
+  the arm is then held where it is instead of let go when the lease ends.
 - A reset is refused by the hardware and the arm stays where it is, so it does
   not move the gateway's rate reference to home as it does in simulation.
 
@@ -29,12 +32,14 @@ writes happen in the control loop: the record directory must be local.
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from typing import Any
 
 import numpy as np
 
+from aisle.hardware.halt import halt_id_of
 from aisle.harness.gateway_wire import CHANNELS, DriverVerifier, LiveGateway
 from aisle.nodes.g1_driver import G1Driver, as_floats
 
@@ -57,6 +62,7 @@ class GatedG1Driver(G1Driver):
         self._arrivals = 0
         self._waiting: dict[str, tuple] = {}  # channel -> (values, stamp, arrival)
         self._stopped = False
+        self._halt_raised = False
 
     def on_joint_cmd(self, wire: Any, stamp_ns: Any = None) -> None:
         self._arrive("joint_cmd", wire, stamp_ns)
@@ -64,28 +70,51 @@ class GatedG1Driver(G1Driver):
     def on_gripper_cmd(self, grip: Any, stamp_ns: Any = None) -> None:
         self._arrive("gripper_cmd", grip, stamp_ns)
 
+    def on_halt(self, raw: Any) -> None:
+        super().on_halt(raw)
+        self._drop_waiting("driver_halted")
+        self._record(None, "halt", self.reason or "halted", halt_id=halt_id_of(raw))
+
+    def _recording_failed(self) -> bool:
+        return self._stopped or self._gateway.gateway.teardown
+
+    def _halt_if_recording_failed(self) -> None:
+        """HLT-1, THR-7: the gateway as producer. After the reset that ends this
+        hold nothing moves any more, so it is raised only once."""
+        busy = self._halt_raised or self.halted or self.stopping
+        if self._recording_failed() and not busy:
+            self._halt_raised = True
+            request = {"halt_id": f"gateway-{self._now_ns()}", "reason": "record_failure"}
+            self.on_halt(json.dumps({**request, "goal_id": None, "stamp_ns": self._now_ns()}))
+
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
         self._drop_waiting("reset")
         self._check_lease()  # an expiry this reset clears is still on record
         self._record(None, "reset", "refused_and_rearmed", cleared=self.reason)
+        if self._recording_failed():
+            self._halt_raised = True  # a reset lets go; it is not turned into a hold
         return super().on_reset(request_id)
 
     def tick(self) -> dict:
         for channel in CHANNELS:
             if channel in self._waiting:
                 self._decide(channel, *self._waiting.pop(channel))
+        self._halt_if_recording_failed()
         held = self.weight > 0.0
         out = super().tick()
+        for answer in out["halt_done"]:
+            row = {k: v for k, v in answer.items() if k != "reason"}
+            self._record(None, "halt_done", answer["reason"] or "ok", **row)
         if held != (self.weight > 0.0):
             self._record(None, "arm_released" if held else "arm_taken", self.reason or "ok")
         if "bridge_info" in out:
             self._record(None, "driver_state", out["reason"] or "ok")
         return out
 
-    def shutdown(self, sleep: Any = time.sleep) -> None:
+    def shutdown(self, sleep: Any = time.sleep) -> list[dict]:
         self._drop_waiting("shutdown")
         self._record(None, "shutdown", "stop_requested")
-        super().shutdown(sleep)
+        return super().shutdown(sleep)
 
     def _record(self, channel: str | None, decision: str, reason: str, **row: Any) -> bool:
         """THR-7 / THR-8: without a record there is no further motion."""
@@ -123,6 +152,9 @@ class GatedG1Driver(G1Driver):
 
     def _decide(self, channel: str, values: np.ndarray, stamp_ns: Any, arrival: int) -> None:
         self._check_lease()
+        if self.halted:
+            self._skip(channel, arrival, "driver_halted")
+            return
         if not self.armed:
             # the arm does not follow, so the rate reference must not walk away
             # from it either: after a reset that would be one long, unseen move

@@ -260,3 +260,21 @@ codes = ["PERCEPTION_RUNG_VIOLATION"]
 # config time because the store item-id namespace and desk estimator queries
 # cannot intersect. Validation is the earlier, actionable gate (VAL-7/VAL-8).
 codes = ["PERCEPTION_RUNG_VIOLATION"]
+
+# HLT-3 (SPEC 560): a stop must reach a hardware driver and its answer must
+# come back; an agent may not produce one.
+[halt_unwired_no_gateway]
+codes = ["HALT_UNWIRED"]
+embodiment = "g1_right"
+
+[halt_unwired_answer_dropped]
+codes = ["HALT_UNWIRED"]
+embodiment = "g1_right"
+
+[halt_unwired_driver_cannot_halt]
+codes = ["HALT_UNWIRED"]
+embodiment = "so101"
+
+# no agent-authored manifest declares a `halt` output, hence the second code
+[halt_producer_forbidden]
+codes = ["HALT_PRODUCER_FORBIDDEN", "SCHEMA_MISMATCH"]

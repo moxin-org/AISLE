@@ -12,11 +12,13 @@ inputs:
   joint_cmd: {schema: jointvec_f32, rate_hz: 100}
   gripper_cmd: {schema: scalar_f32, rate_hz: 30}
   reset: {schema: reset_request_u32, rate_hz: 1}
+  halt: {schema: json_utf8, rate_hz: 1}
 outputs:
   joint_state: {schema: jointvec_f32, latency_class: hard_rt}
   gripper_state: {schema: scalar_f32, latency_class: hard_rt}
   bridge_info: {schema: json_utf8, latency_class: best_effort}
   reset_refused: {schema: reset_refused_u32, latency_class: best_effort}
+  halt_done: {schema: json_utf8, latency_class: best_effort}
 embodiment:
   arm: [g1_right]
   gripper: parallel

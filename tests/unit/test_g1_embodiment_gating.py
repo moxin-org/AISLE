@@ -134,13 +134,15 @@ def test_validator_arm_mapping_knows_g1_right():
 
 
 def test_g1_driver_manifest_validates_under_g1_right(tmp_path):
-    """VAL-2: the G1-D driver manifest round-trips the new arm kind."""
+    """VAL-2: the G1-D driver manifest round-trips the new arm kind. HLT-3
+    accepts the driver with the gateway inside; the plain one, which nothing
+    can halt in this graph, is refused for that and nothing else."""
     root = make_registry_root(tmp_path)
-    write_manifest(root, _manifest("g1-driver"))
-    code, report = run_validate(
-        _single_node_graph(root, "g1-driver"), "--root", str(root), "--embodiment", "g1_right"
-    )
-    assert code == 0, report
+    for name, expected in (("gated-g1", set()), ("g1-driver", {"HALT_UNWIRED"})):
+        write_manifest(root, _manifest(name))
+        graph = _single_node_graph(root, name)
+        _, report = run_validate(graph, "--root", str(root), "--embodiment", "g1_right")
+        assert {e["code"] for e in report["errors"]} == expected, report
 
 
 def test_ik_refuses_unknown_embodiments_instead_of_franka_fallthrough():

@@ -1,8 +1,7 @@
 # ADR-77 — the driver stops the arm, alone, and a hold is not a release
 
-Status: PROPOSED 2026-12-28 (agent-drafted at the owner's direction; accepted if the
-owner merges the `spec-change` PR that carries it). Issue #562. Adds SPEC
-560 and HWP-21 to HWP-23 in SPEC 520; no code.
+Status: ACCEPTED 2026-12-29 (owner; PR #735). Issue #562. Adds SPEC 560 and HWP-21 to
+HWP-23 in SPEC 520. The code follows in the amendment below.
 
 ## Why now
 
@@ -60,3 +59,58 @@ repeated violations; the bound itself.
 Driver halt with loopback fixtures (HWP-23), the gateway as producer, the validator
 rule with bad-corpus graphs, the G1 station manifest field. The PR that does this
 removes the six waivers in `tools/trace_waivers.toml`.
+
+## Amendment 2026-12-29 — the G1 driver halts and holds
+
+`src/aisle/hardware/halt.py` keeps what was asked and answered, `g1_driver.py` stops and
+holds, `gated_g1.py` adds the gateway as a producer, `validate.py` has HLT-3, and the station manifest has `stop_bounds` (HWP-21). Five of the six waivers
+are gone; HWP-22 is a drill on the robot.
+
+**Where the text left a choice** (CON-15)
+
+1. **A halt needs no lease.** The lease is about the command stream, and a halt is for
+   when that has failed. An arm held by a halt stays held without commands. An arm
+   whose lease had already ended when the halt came is `released`. Stale robot state
+   or a wrong station end a hold at any time.
+2. **An arm the driver never had is not taken.** It is reported as `released`.
+3. **During the takeover or a reset** the driver goes to its full weight and holds. A
+   part of the weight would leave the arm to two controllers.
+4. **The hold yields.** The reference stays where the halt found it and follows only an
+   arm that is pushed further than the 0.15 rad lead, so nothing springs back. If a
+   reset was already letting the arm go, it is held where it is at the halt.
+5. **The gripper** keeps its command if it stands still, because writing back the
+   measured position would let go of a box. If it is moving, it stops where it is. A
+   command that had not been sent yet is dropped, and an opening sent in the last 0.1 s
+   that the fingers do not show yet is taken back.
+6. **Rest** is no joint moving faster than 0.02 rad/s over 0.1 s, from fresh states. The
+   time reported is the end of that window, so it is late by up to 0.1 s, never early.
+   A halt that comes while the arm is already held needs rest seen after it came.
+7. **`not_stopped`** comes after `AISLE_G1_HALT_TIMEOUT_S` (2 s). That is how long the
+   driver looks, not the station's bound, which still has no value.
+8. **A hold that is lost is answered a second time**: as `released` when a fault ends it,
+   as `not_stopped` when the arm is moved more than 0.05 rad from where it was held. The
+   last answer to an id counts. A reset or shutdown after `held` takes nothing back.
+9. **`gated-g1` satisfies HLT-3 without an edge**, because its gateway runs in the same
+   process and halts the driver by a call. The exemption goes by node id. Its graph
+   still has to publish `halt_done`.
+10. **The gateway halts when it can no longer record.** Before, the arm was let go once
+    the lease ended. A refused or silent command stream still ends in a release.
+11. **Producers go by name**, not by origin: the four of HLT-1. Several get one input
+    each (`halt_1`, `halt_2`); a merge node is refused, because it could pass on what an
+    agent asked for. The semantic gateway's manifest says `agent-authored`, so it has to
+    change before that node may ask for a halt.
+
+**For the owner.** A reset ends a halt, and the validator does not say who may send a
+reset. An agent's graph could halt, reset and go on. SPEC 560 says "until a reset" and
+names no sender.
+
+**Not done.** The SO-101 driver has no halt, so the validator now refuses every graph
+that uses it. No operator stop node exists, the budget-guard and the semantic gateway do
+not ask for a halt, and the plain `g1-driver` has no gateway to halt it, so it is
+refused as well. The exposure ledger (SPEC 470) has no hardware rows yet; until then the
+halts are in the gateway's receipt file. HWP-23's rule on credit is a function
+(`stop_credited`) that nothing calls yet.
+
+**Checked.** Loopback arms, the simulated arm of the calibration rehearsal, and a live
+dataflow whose halt producer exits at once. `hardware_dry_run` only: none of its times
+may be entered as a stop bound.
