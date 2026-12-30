@@ -21,8 +21,8 @@ nothing, whatever records do.
 `graphs/gated_t0.yaml --embodiment g1_right`. The agent again writes the motion from
 the grasp pose to the commands, in one file. The shelf is tight, the arm has seven
 joints and a reach limit, and the repository's own planner needed many rounds of
-fixes. The stock expert does it on the gated graph: 5 of 5 (development check,
-2026-12-28).
+fixes. The stock expert does it on the gated graph: 10 of 10, seeds 0 to 9
+(development check on main at d04247e, 2026-12-30, after the friction change of #732).
 
 Whether an agent finds it hard is **not known**. So calibration comes first.
 
@@ -63,7 +63,13 @@ Two single rounds, no records given, budget and scoring as below.
 - The first pilot's sessions used about 100,000 to 175,000 new tokens by the
   corrected count, with up to 24 episodes. Four episodes are few on purpose: with
   many, a round learns enough by itself and the records cannot matter.
-- Cached input is billed and is not in this count, so the money cost is not stated.
+- **Money, an estimate: about USD 21 for all 20 sessions, USD 2 of it for stage 1.** Three
+  of the first pilot's five sessions recorded their cost: USD 0.91, 1.07 and 1.28, or
+  USD 6.8 to 7.4 for each million new tokens with the cached input included. Applied to
+  the limit of 150,000 that is up to USD 1.10 a session. If every new token were output
+  (USD 10 a million) and every session read as much cache as the largest one (3.9 million
+  tokens at USD 0.10 a million), it would be USD 38. List prices of 2026-12-30. Cached
+  input has no limit of its own, so neither number is a cap.
 - 45 minutes of wall time per session, then scoring.
 
 ## Scoring
@@ -127,6 +133,8 @@ is listed. No prompt, budget or rule changes after the first session.
   from seeing failures at all, not from seeing one's own.
 - `physics.toml` has long comments on what went wrong on this arm. Both arms can read
   them; they make the task easier.
+- The G1's simulated carry latch is on (#732): a closed grip holds the box by the latch,
+  not by friction alone. The task tests the motion, not the grip.
 - Success on 8 seeds is coarse, and Genesis is not bit-reproducible after contact.
 - The 23-DOF G1, the first real robot, needs another shelf and is not used here.
 
