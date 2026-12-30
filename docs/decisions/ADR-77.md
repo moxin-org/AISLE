@@ -114,3 +114,25 @@ halts are in the gateway's receipt file. HWP-23's rule on credit is a function
 **Checked.** Loopback arms, the simulated arm of the calibration rehearsal, and a live
 dataflow whose halt producer exits at once. `hardware_dry_run` only: none of its times
 may be entered as a stop bound.
+
+## Amendment 2026-12-29 — only the operator ends a halt
+
+**Decision** (owner, 2026-12-29). After a halt, only the operator may reset (HLT-4).
+Until now any node could send the `reset` that ends one, so an agent's graph could halt,
+reset and go on.
+
+**Why a topic of its own.** A driver sees a message on an input, not who sent it, and
+the plain `reset` is also what re-arms the driver after a lease ended (TC-6) and what a
+rollout sends between episodes. With `operator_reset` the graph shows who may end a
+halt, the validator can check it, and those uses of `reset` stay as they are.
+
+**Why it names the halt.** A reset that was sent before the halt, or for an earlier one,
+must not end a hold the operator has not seen.
+
+**What it does not cover.** Whoever stops the driver's process still ends the hold, and
+the arm is let go. The physical stop is unchanged. The message's `operator` field is a
+record, not a proof of identity.
+
+**Not done.** Text only. The driver still ends a halt on a plain `reset`, and no operator
+stop node exists. HLT-4 is waived until the code lands; it has to land before an arm is
+powered.

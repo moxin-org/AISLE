@@ -1,7 +1,8 @@
 # SPEC 560 — Halt contract for hardware drivers
 
-Status: PROPOSED (issue #562, ADR-77). It adds two topics, `halt` and `halt_done`, both
-JSON utf8, one message per event, to a node that provides `hw_bridge`. The physical
+Status: PROPOSED (issue #562, ADR-77). It adds three topics, `halt`,
+`halt_done` and `operator_reset`, all JSON utf8, one message per event, to a node that
+provides `hw_bridge`. The physical
 gate on them is HWP-21 to HWP-23 (SPEC 520). Simulation bridges do not have them.
 
 It stands apart from SPEC 010 and 060 while it is a draft, because every requirement
@@ -15,8 +16,8 @@ there needs a test already (CON-13, the M0 trace gate).
   motion node, the guard or the gateway acting on it, because those can be the
   part that failed. On receipt, or on a `halt` it cannot parse, the driver MUST
   bring the arm to rest within its limits, then hold the position reached, keep
-  the gripper where it is, and ignore every `joint_cmd` and `gripper_cmd` until a
-  reset. A hold keeps the arm's drive on. Handing the arm to another controller
+  the gripper where it is, and ignore every `joint_cmd` and `gripper_cmd` until an
+  operator reset (HLT-4). A hold keeps the arm's drive on. Handing the arm to another controller
   or switching the drive off is a release and MUST NOT be reported as a hold. A
   second `halt` while halted MUST NOT start the motion again or restart the
   bound. A halt ends the episode; there is no release topic (ADR-64).
@@ -37,3 +38,13 @@ there needs a test already (CON-13, the M0 trace gate).
   be reported as HALT_PRODUCER_FORBIDDEN in every graph. Graphs with a
   simulation bridge are otherwise exempt: the turn barrier bounds them
   (ADR-30).
+- HLT-4: Only the operator ends a halt. `operator_reset` is JSON `{halt_id, reason,
+  operator, stamp_ns}`, with the `halt_id` of a halt the driver has answered. Only an
+  operator stop node may produce it, and only on a person's input; an evaluator-owned
+  node that acts by itself MUST NOT produce it either. While halted, the driver MUST
+  refuse a plain `reset` (TC-6) on `reset_refused` with the reason, and keep the hold.
+  It MUST also ignore an `operator_reset` it cannot parse or that names no halt of the
+  current hold. An `operator_reset` when not halted MUST change nothing. The validator
+  MUST report any other producer of `operator_reset`, in every graph, as
+  HALT_RESET_FORBIDDEN. A driver without the input wired is allowed: its halt then ends
+  only when a person stops the driver, which lets the arm go.
