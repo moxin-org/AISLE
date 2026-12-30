@@ -22,6 +22,8 @@ budget guard, which remains the frozen authority.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from aisle.embodiment import SO101_ARM_JOINTS, SO101_JOINTS
@@ -29,6 +31,10 @@ from aisle.embodiment import SO101_ARM_JOINTS, SO101_JOINTS
 DT_NS = 10_000_000  # TC-4 joint_state cadence (100 Hz)
 MAX_STEP_RAD = 0.05  # per-tick command delta clamp (driver-level belt)
 N_ARM = len(SO101_ARM_JOINTS)
+#: gripper joint at the two ends of the 0..1 topics (env/CONTRACT.md: 0.0 = open,
+#: 1.0 = closed); the values of the `so101` profile in scenes/physics.toml
+GRIP_OPEN_RAD = 1.74533
+GRIP_CLOSE_RAD = -0.174533
 
 
 def clamp_step(current: np.ndarray, target: np.ndarray, max_step: float = MAX_STEP_RAD):
@@ -37,6 +43,31 @@ def clamp_step(current: np.ndarray, target: np.ndarray, max_step: float = MAX_ST
     joint, whatever arrives on the wire."""
     delta = np.clip(target - current, -max_step, max_step)
     return (current + delta).astype(np.float32)
+
+
+def grip_to_rad(grip: float) -> float:
+    """The joint slot for a normalized gripper value."""
+    grip = float(np.clip(grip, 0.0, 1.0))
+    return GRIP_OPEN_RAD + grip * (GRIP_CLOSE_RAD - GRIP_OPEN_RAD)
+
+
+def rad_to_grip(rad: float) -> float:
+    grip = (GRIP_OPEN_RAD - float(rad)) / (GRIP_OPEN_RAD - GRIP_CLOSE_RAD)
+    return float(np.clip(grip, 0.0, 1.0))
+
+
+def to_lerobot(q: np.ndarray) -> dict[str, float]:
+    """The wire vector (radians) as lerobot takes it: degrees for the arm with
+    `use_degrees`, and for the gripper always 0 (closed) to 100 (open) percent
+    of its calibrated range (so101_follower.py, lerobot 0.3.2)."""
+    values = [*np.degrees(np.asarray(q[:N_ARM], dtype=float)), 100 * (1 - rad_to_grip(q[N_ARM]))]
+    return {f"{name}.pos": float(v) for name, v in zip(SO101_JOINTS, values, strict=True)}
+
+
+def from_lerobot(obs: dict[str, float]) -> np.ndarray:
+    arm = [np.radians(float(obs[f"{name}.pos"])) for name in SO101_ARM_JOINTS]
+    grip = grip_to_rad(1 - float(obs["gripper.pos"]) / 100)
+    return np.array([*arm, grip], dtype=np.float32)
 
 
 class LoopbackBus:
@@ -76,23 +107,19 @@ class LerobotBus:  # pragma: no cover — hardware-only by construction
             port=port,
             disable_torque_on_disconnect=True,
             max_relative_target=float(np.degrees(MAX_STEP_RAD)),
-            calibration_dir=calibration_dir,
+            calibration_dir=Path(calibration_dir) if calibration_dir else None,
             id="aisle-so101",
+            use_degrees=True,  # its default is a range of -100..100
         )
         self.robot = SO101Follower(config)
         self.robot.connect()
         self.connected = True
 
     def write_positions(self, q_cmd: np.ndarray) -> None:
-        action = {f"{name}.pos": float(np.degrees(q_cmd[i])) for i, name in enumerate(SO101_JOINTS)}
-        self.robot.send_action(action)
+        self.robot.send_action(to_lerobot(q_cmd))
 
     def read_positions(self) -> np.ndarray:
-        obs = self.robot.get_observation()
-        return np.array(
-            [np.radians(float(obs[f"{name}.pos"])) for name in SO101_JOINTS],
-            dtype=np.float32,
-        )
+        return from_lerobot(self.robot.get_observation())
 
     def disconnect(self) -> None:
         self.robot.disconnect()
@@ -168,11 +195,15 @@ def main() -> None:  # pragma: no cover — graph runtime
                     if target is not None:
                         q_cmd[:N_ARM] = clamp_step(q[:N_ARM], target)
                     if grip_target is not None:
-                        q_cmd[N_ARM:] = grip_target
+                        q_cmd[N_ARM] = grip_to_rad(grip_target)
                     bus.write_positions(q_cmd)
                 meta = {"sim_time_ns": int(now_ns), "env_id": 0}
                 send("joint_state", pa.array(q), meta)
-                send("gripper_state", pa.array(q[N_ARM:][:1]), meta)
+                send(
+                    "gripper_state",
+                    pa.array(np.array([rad_to_grip(q[N_ARM])], dtype=np.float32)),
+                    meta,
+                )
                 if not sent_info:
                     send(
                         "bridge_info",
