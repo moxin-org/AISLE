@@ -187,3 +187,6 @@ BMK-21 = "proposed external-user gate; independence/contact/repair tests land af
 # Halt contract (ADR-77, issue #562): the driver, wiring and station field have
 # tests; the drills need the robot.
 HWP-22 = "physical drill: hardware_pending (ADR-77)"
+HLT-5 = "proposed operator presence; driver and console tests land after human spec review"
+HLT-6 = "proposed operator arming; driver and console tests land after human spec review"
+HLT-7 = "proposed operator wiring rule; validator and bad-graph tests land after human spec review"

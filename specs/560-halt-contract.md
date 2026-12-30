@@ -1,8 +1,9 @@
 # SPEC 560 — Halt contract for hardware drivers
 
-Status: PROPOSED (issue #562, ADR-77). It adds three topics, `halt`,
-`halt_done` and `operator_reset`, all JSON utf8, one message per event, to a node that
-provides `hw_bridge`. The physical
+Status: PROPOSED (issue #562, ADR-77). It adds five topics, `halt`,
+`halt_done`, `operator_reset`, `operator_present` and `operator_arm`, all JSON utf8, to a
+node that provides `hw_bridge`. `operator_present` is periodic, the others are one message
+per event. The physical
 gate on them is HWP-21 to HWP-23 (SPEC 520). Simulation bridges do not have them.
 
 It stands apart from SPEC 010 and 060 while it is a draft, because every requirement
@@ -48,3 +49,33 @@ there needs a test already (CON-13, the M0 trace gate).
   MUST report any other producer of `operator_reset`, in every graph, as
   HALT_RESET_FORBIDDEN. A driver without the input wired is allowed: its halt then ends
   only when a person stops the driver, which lets the arm go.
+- HLT-5: The arm moves only while the operator's stop is there. An operator stop node
+  MUST send `operator_present`, JSON `{operator, stamp_ns}`, at least every 0.2 s, from
+  the same loop that reads the operator's input, and only while it can read that input
+  and send a `halt`. The driver MUST NOT take the arm, and MUST ignore every
+  `joint_cmd` and `gripper_cmd`, unless it received a valid `operator_present` within
+  the last 1 s of its own clock. When that time runs out while it has the arm, it MUST
+  act as on a `halt` (HLT-1) with a `halt_id` that it makes itself, and answer it on
+  `halt_done` (HLT-2). The operator's return MUST NOT end that hold (HLT-4). When the
+  operator appears, the driver MUST publish `bridge_info` again, so that a stop node
+  that joins late knows the state.
+- HLT-6: Only the operator arms the driver. A driver is disarmed when it starts and
+  whenever it lets the arm go, except on a plain `reset` that it got while armed.
+  `bridge_info` MUST carry `armed` and, while disarmed, a `disarm_id` that is new each
+  time the driver disarms. While disarmed, the driver MUST NOT take the arm and MUST
+  ignore every `joint_cmd` and `gripper_cmd`. Only `operator_arm`, JSON `{disarm_id,
+  reason, operator, stamp_ns}`, ends that, and only if it names the current
+  `disarm_id`, the operator is present (HLT-5), and the driver is not halted and sees
+  no fault. Arming MUST NOT move the arm by itself: only a command received after it
+  may. An `operator_arm` that does not count MUST change nothing. While disarmed, the
+  driver MUST answer a plain `reset` (TC-6) on `reset_refused` with that reason and stay
+  disarmed; while armed, a plain `reset` between episodes does what it does today. Only an
+  operator stop node may produce `operator_arm`, and only on a person's input.
+- HLT-7: OPERATOR_UNWIRED: in a graph with a node that provides `hw_bridge`, that node
+  MUST get a `halt`, `operator_reset`, `operator_present` and `operator_arm` from the
+  same operator stop node, next to the other halt producers of HLT-3, and `halt_done` and
+  `bridge_info` MUST reach that node.
+  This replaces the last sentence of HLT-4. Any other producer of `operator_present` or
+  `operator_arm` MUST be reported, in every graph, as OPERATOR_INPUT_FORBIDDEN. A
+  loopback driver is not exempt. HLT-5 and HLT-6 bind the driver, whatever the graph
+  says: one with no such input wired never takes the arm.
