@@ -7,7 +7,22 @@
 # home, so the calibration node must refuse: that is the check that the refusal
 # works. For the robot set AISLE_G1_NETWORK_INTERFACE to the station's interface;
 # the driver refuses that until the waist decision (#706) is made.
+#
+# The operator starts `operator-stop` in a second terminal, before the robot is
+# powered; the command is at the top of its source file (SPEC 560 HLT-4).
 nodes:
+- id: operator-stop
+  path: dynamic
+  inputs:
+    halt_done:
+      source: gated-g1/halt_done
+      queue_size: 100
+    bridge_info:
+      source: gated-g1/bridge_info
+      queue_size: 100
+  outputs:
+  - halt
+  - operator_reset
 - id: g1-sysid
   path: ../src/aisle/hardware/sysid_node.py
   inputs:
@@ -49,6 +64,12 @@ nodes:
     tick: dora/timer/millis/10
     joint_cmd:
       source: budget-guard/joint_cmd_safe
+      queue_size: 100
+    halt:
+      source: operator-stop/halt
+      queue_size: 100
+    operator_reset:
+      source: operator-stop/operator_reset
       queue_size: 100
   outputs:
   - joint_state

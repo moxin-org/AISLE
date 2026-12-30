@@ -53,6 +53,10 @@ class Rig:
         return [json.loads(line) for line in self.paths[which].read_text().splitlines()]
 
 
+def operator_reset(halt_id: str) -> str:
+    return json.dumps({"halt_id": halt_id, "reason": "test", "operator": "tester", "stamp_ns": 2})
+
+
 @pytest.fixture
 def rig(tmp_path):
     return Rig(tmp_path)
@@ -100,14 +104,13 @@ def test_a_refused_stream_releases_the_arm(rig, bad):
 
 @pytest.mark.parametrize("stream", ["audit", "receipts"])
 def test_a_lost_record_ends_all_motion(rig, stream):
-    """THR-7, THR-8: and a reset does not bring it back."""
+    """THR-7, THR-8: and the operator's reset does not bring it back."""
     for _ in range(60):
         rig.step(HOME)
     getattr(rig, stream).close()
     goal = HOME + np.array([0.1, *[0.0] * 8], dtype=np.float32)
-    for _ in range(LEASE_TICKS + 60):
-        rig.step(goal)
-    rig.driver.on_reset("r1")
+    answers = [a for _ in range(LEASE_TICKS + 60) for a in rig.step(goal)["halt_done"]]
+    assert rig.driver.on_operator_reset(operator_reset(answers[0]["halt_id"]))
     for _ in range(60):
         rig.step(goal)
     assert rig.arm.last_weight == 0.0
@@ -225,6 +228,8 @@ def test_the_gateway_halts_the_arm_when_it_can_no_longer_record(rig, stream):
     assert [a["outcome"] for a in answers] == ["held"]
     assert answers[0]["halt_id"].startswith("gateway-") and rig.arm.last_weight == 1.0
     rig.driver.on_reset("r1")
+    assert rig.driver.halted  # HLT-4
+    assert rig.driver.on_operator_reset(operator_reset(answers[0]["halt_id"]))
     assert not [a for _ in range(100) for a in rig.step(HOME)["halt_done"]]
     assert rig.arm.last_weight == 0.0
 
@@ -237,7 +242,53 @@ def test_a_reset_after_a_lost_record_lets_go_the_first_time(rig):
     rig.receipts.close()
     for _ in range(60):
         rig.step(HOME)
+    assert rig.driver.on_operator_reset(operator_reset("h1"))
+    for _ in range(100):
+        rig.step(HOME)
+    assert rig.arm.last_weight == 0.0 and not rig.driver.halted
+
+
+def test_resets_during_a_halt_are_on_record(rig):
+    """HLT-4, THR-8: the refused one, the ignored one and the one that ends it."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_halt('{"halt_id": "h1"}')
+    for _ in range(60):
+        rig.step(HOME)
     rig.driver.on_reset("r1")
+    assert not rig.driver.on_operator_reset(operator_reset("another"))
+    assert rig.driver.on_operator_reset(operator_reset("h1"))
+    rows = [r for r in rig.rows(1) if r["decision"] in ("reset", "operator_reset")]
+    assert [r["reason"] for r in rows] == ["refused_halted", "ignored", "hold_ended"]
+    before = rig.arm.q.copy()
+    for _ in range(100):  # a producer that never stopped
+        rig.step(HOME + 0.1)
+    assert rig.arm.last_weight == 0.0 and rig.arm.q == pytest.approx(before, abs=1e-6)
+    assert "tester" in rows[-1]["request"]
+
+
+def test_a_command_that_came_during_a_halt_is_dropped_by_the_reset(rig):
+    """HLT-1: also when it had not been looked at yet."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_halt('{"halt_id": "h1"}')
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_joint_cmd(HOME + 0.01, rig.now)
+    assert rig.driver.on_operator_reset(operator_reset("h1"))
+    rows = [r for r in rig.rows(1) if r["decision"] == "not_forwarded"]
+    assert rows[-1]["reason"] == "driver_halted" and rig.driver.target is None
+
+
+def test_a_record_that_fails_with_the_operators_reset_still_lets_go(rig):
+    """HLT-4: the operator is supporting the arm; it is not taken back."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.driver.on_halt('{"halt_id": "h1"}')
+    for _ in range(60):
+        rig.step(HOME)
+    rig.receipts.close()
+    assert rig.driver.on_operator_reset(operator_reset("h1"))
     for _ in range(100):
         rig.step(HOME)
     assert rig.arm.last_weight == 0.0 and not rig.driver.halted

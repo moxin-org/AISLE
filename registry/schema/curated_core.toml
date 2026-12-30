@@ -20,6 +20,7 @@ core = [
   "misplacement-detector",
   "nav-action",
   "ocr-label",
+  "operator-stop",
   "oracle-pose",
   "order-reader",
   "patrol-planner",

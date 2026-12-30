@@ -130,3 +130,23 @@ def test_a_hardware_driver_without_the_ports_is_refused():
     bare = {"provides": ["hw_bridge"], "origin": "hub", "inputs": {}, "outputs": {}}
     nodes = [{"id": "so101-driver", "outputs": ["halt_done"]}]
     assert codes(nodes, {**MANIFESTS, "so101-driver": bare}) == ["HALT_UNWIRED"]
+
+
+def test_only_the_operator_node_may_produce_an_operator_reset():
+    """HLT-4: by the topic it writes, in every graph, stamped ids included."""
+    for name in ("my-skill", "my-skill-a1", "budget-guard", "actuation-gateway", "unknown"):
+        nodes = [{"id": name, "outputs": ["operator_reset"]}]
+        assert codes(nodes) == ["HALT_RESET_FORBIDDEN"], name
+    assert codes([{"id": "operator-stop", "outputs": ["operator_reset"]}]) == []
+
+
+@pytest.mark.parametrize(
+    "source", ["my-skill/plan", "ghost/operator_reset", "dora/timer/millis/9", 7]
+)
+def test_the_drivers_operator_reset_comes_from_the_operator_node_only(source):
+    """HLT-4: also when the output has another name."""
+    nodes = [*copy.deepcopy(GOOD), {"id": "my-skill", "outputs": ["plan"]}]
+    nodes[0]["inputs"]["operator_reset"] = source
+    assert codes(nodes) == ["HALT_RESET_FORBIDDEN"]
+    nodes[0]["inputs"]["operator_reset"] = {"source": "operator-stop/operator_reset"}
+    assert codes(nodes) == []

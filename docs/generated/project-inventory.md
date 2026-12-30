@@ -46,7 +46,7 @@ stayed outside it).
 | Surface | Count |
 |---|---:|
 | Graphs | 32 |
-| Capability manifests | 52 |
+| Capability manifests | 53 |
 | CLI command entries | 39 |
 | ADR files | 114 |
 
@@ -72,7 +72,7 @@ stayed outside it).
 | [graphs/expert_t3.yaml](../../graphs/expert_t3.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 10 |
 | [graphs/expert_t4.yaml](../../graphs/expert_t4.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 11 |
 | [graphs/expert_t4_inc2.yaml](../../graphs/expert_t4_inc2.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 12 |
-| [graphs/g1_calibration.yaml](../../graphs/g1_calibration.yaml) | — / — | — | — | — | 3 |
+| [graphs/g1_calibration.yaml](../../graphs/g1_calibration.yaml) | — / — | — | — | — | 4 |
 | [graphs/gated_t0.yaml](../../graphs/gated_t0.yaml) | — / — | — | — | — | 10 |
 | [graphs/monolithic_t1.yaml](../../graphs/monolithic_t1.yaml) | pharmacy (default) / — | franka (default) | L1 | genesis (default) | 7 |
 | [graphs/monolithic_t1_l2.yaml](../../graphs/monolithic_t1_l2.yaml) | pharmacy (default) / — | franka (default) | L2 | genesis (default) | 7 |
@@ -107,7 +107,7 @@ stayed outside it).
 - **graphs/expert_t3.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`
 - **graphs/expert_t4.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `human-sim`, `task-state-machine`, `rollout-client`, `turn-barrier`
 - **graphs/expert_t4_inc2.yaml:** `dora-genesis`, `reset`, `budget-guard`, `segmented-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `human-sim`, `task-state-machine`, `rollout-client`, `turn-barrier`, `return-planner`
-- **graphs/g1_calibration.yaml:** `g1-sysid`, `budget-guard`, `gated-g1`
+- **graphs/g1_calibration.yaml:** `operator-stop`, `g1-sysid`, `budget-guard`, `gated-g1`
 - **graphs/gated_t0.yaml:** `gated-genesis`, `reset`, `budget-guard`, `oracle-pose`, `grasp-planner-topdown`, `ik-trajectory`, `verifier-oracle`, `task-state-machine`, `rollout-client`, `turn-barrier`
 - **graphs/monolithic_t1.yaml:** `dora-genesis`, `reset`, `budget-guard`, `monolith-broker`, `verifier-oracle`, `rollout-client`, `turn-barrier`
 - **graphs/monolithic_t1_l2.yaml:** `dora-genesis`, `reset`, `budget-guard`, `monolith-broker`, `verifier-oracle`, `rollout-client`, `turn-barrier`
@@ -148,6 +148,7 @@ stayed outside it).
 | [registry/manifests/monolith-broker.yaml](../../registry/manifests/monolith-broker.yaml) | monolithic_control | franka, so101 | motion | agent-authored | `src/aisle/nodes/monolith_broker.py` |
 | [registry/manifests/nav-action.yaml](../../registry/manifests/nav-action.yaml) | navigation | franka | motion | hub | `src/aisle/nodes/nav_action.py` |
 | [registry/manifests/ocr-label.yaml](../../registry/manifests/ocr-label.yaml) | label_text | franka | perception | hub | `src/aisle/nodes/label_reader.py` |
+| [registry/manifests/operator-stop.yaml](../../registry/manifests/operator-stop.yaml) | operator_stop | g1_right | motion | hub | `src/aisle/nodes/operator_stop.py` |
 | [registry/manifests/oracle-pose.yaml](../../registry/manifests/oracle-pose.yaml) | object_pose | franka, so101, g1_right | perception | hub | `src/aisle/nodes/oracle_pose.py` |
 | [registry/manifests/order-reader.yaml](../../registry/manifests/order-reader.yaml) | order_reading | franka, so101 | perception | hub | `src/aisle/nodes/order_reader.py` |
 | [registry/manifests/p3-task-host.yaml](../../registry/manifests/p3-task-host.yaml) | task_sequencing | franka, so101 | decision | agent-authored | `src/aisle/harness/p3_dora_host.py` |

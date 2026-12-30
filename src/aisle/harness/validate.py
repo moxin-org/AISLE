@@ -923,6 +923,7 @@ def validate_nodes(
                 # runtime (PR #62 review P1: the live-swap bypass);
                 # staged copies must carry absolute paths instead.
                 matches = (graph_dir / node_path).resolve() == (root / source).resolve()
+                matches |= node_path == "dynamic" and manifest.get("id") == OPERATOR_ID
             if not matches:
                 errors.append(
                     _entry(
@@ -1171,7 +1172,10 @@ HALT_GATEWAY_ID = "actuation-gateway"
 HALT_GATED_DRIVERS = frozenset({"gated-g1"})
 #: HLT-1's list, by manifest id. A name and not a claim in a manifest, so that no
 #: other registered node can pass a request on for an agent.
-HALT_PRODUCERS = frozenset({HALT_GATEWAY_ID, "budget-guard", "semantic-gateway", "operator-stop"})
+#: The operator's keyboard (HLT-4). The operator starts it in a terminal of their
+#: own, so it is the one node a graph may list as `path: dynamic`.
+OPERATOR_ID = "operator-stop"
+HALT_PRODUCERS = frozenset({HALT_GATEWAY_ID, "budget-guard", "semantic-gateway", OPERATOR_ID})
 
 
 def _halt_manifest_id(node_id: str, manifests: dict[str, dict]) -> str:
@@ -1223,10 +1227,31 @@ def halt_errors(nodes: list[dict], manifests: dict[str, dict]) -> list[dict]:
         for i in named.union(*producers.values())
         if _halt_manifest(i, manifests).get("origin") == "agent-authored"
     )
-    errors = [_halt_forbidden(i) for i in forbidden]
+    errors = [_halt_forbidden(i) for i in forbidden] + _operator_reset_errors(by_id, manifests)
     for driver in drivers:
         errors += _halt_driver_errors(driver, producers[driver], set(forbidden), by_id, manifests)
     return errors
+
+
+def _operator_reset_errors(by_id: dict, manifests: dict) -> list[dict]:
+    """HLT-4: in every graph, whoever writes the topic or is wired to its input."""
+    port = "operator_reset"
+    producers = {i for i, node in by_id.items() if port in (node.get("outputs") or [])}
+    for node in by_id.values():
+        if port in (node.get("inputs") or {}):
+            source = _input_source(node["inputs"][port]) or ""
+            producers.add(source.partition("/")[0] or str(node["inputs"][port]))
+    return [
+        {
+            "code": "HALT_RESET_FORBIDDEN",
+            "node": i,
+            "detail": f"{i} produces `{port}`, and only the operator ends a halt (HLT-4)",
+            "hint": f"wire `{OPERATOR_ID}/{port}`, or leave the input out: the halt then ends "
+            "when a person stops the driver",
+        }
+        for i in sorted(producers)
+        if i not in by_id or _halt_manifest_id(i, manifests) != OPERATOR_ID
+    ]
 
 
 def _halt_driver_errors(

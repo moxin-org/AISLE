@@ -959,6 +959,14 @@ def test_path_manifest_mismatch_rule_edges(tmp_path):
         "path": str((REPO_ROOT / "src" / "aisle" / "nodes" / "oracle_pose.py").resolve()),
     }
     spoofed_path = {"id": "oracle-pose", "path": "../src/aisle/nodes/grasp_topdown.py"}
+    # HLT-4: `dynamic` is for the operator's keyboard, nobody vetted what joins
+    dynamic = {"id": "oracle-pose", "path": "dynamic"}
+    operator = {"id": "operator-stop", "path": "dynamic"}
+    manifests["operator-stop"] = {
+        **manifests["oracle-pose"],
+        "id": "operator-stop",
+        "source": "src/aisle/nodes/operator_stop.py",
+    }
 
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_verbatim)
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_bare)
@@ -966,6 +974,8 @@ def test_path_manifest_mismatch_rule_edges(tmp_path):
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(pathless)
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_absolute)
     assert "PATH_MANIFEST_MISMATCH" in codes_for(spoofed_path)
+    assert "PATH_MANIFEST_MISMATCH" in codes_for(dynamic)
+    assert "PATH_MANIFEST_MISMATCH" not in codes_for(operator)
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_decorated_bare)
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_decorated_verbatim)
     assert "PATH_MANIFEST_MISMATCH" not in codes_for(ok_cased_bare)

@@ -136,3 +136,47 @@ record, not a proof of identity.
 **Not done.** Text only. The driver still ends a halt on a plain `reset`, and no operator
 stop node exists. HLT-4 is waived until the code lands; it has to land before an arm is
 powered.
+
+## Amendment 2026-12-30 — the operator reset and the operator's keyboard
+
+HLT-4 is in `halt.py`, `g1_driver.py`, `gated_g1.py` and `validate.py`, and
+`operator_stop.py` is the operator stop node. Its waiver is gone.
+
+**Where the text left a choice** (CON-15)
+
+1. **The node joins a running graph** (`path: dynamic`), because a node that dora starts
+   is a background process of its terminal and cannot read the keys. The validator
+   accepts `dynamic` for this one manifest id and no other.
+2. **Every key halts**, Ctrl-C and Ctrl-Z too. The exceptions are the letters of `reset`,
+   Enter and backspace, and only from when the driver says that it is halted until the
+   reset is sent. What is typed is forgotten when another halt is answered.
+3. **Leaving halts**, however it happens: a closed window, a signal, a fault. The program
+   sends first and prints afterwards, because printing to a closed window fails. It then
+   waits for the answer.
+4. **The reset names the newest halt**, and that has to be answered. The text asks for any
+   answered halt of the hold; with an older one the operator would end a stop that they
+   have not seen.
+5. **A null `halt_id` names a halt that could not be parsed**, because that is what its
+   answer carried. Without this no reset could end such a hold.
+6. **After the operator's reset the arm is let go and stays let go** until a plain `reset`
+   re-arms the driver, as after a lease that ended. Otherwise the next command, 10 ms
+   later, would take the arm back while the operator supports it, and whatever the halt
+   was for may still be sending. A halt during the release takes the arm back into a hold.
+7. **An `operator_reset` needs a name in `operator`** and is ignored without one. It goes
+   into the gateway's receipt file, and so do the resets that were refused or ignored.
+8. **`bridge_info` carries `halted`**, and that is how the console confirms a reset.
+9. **After a lost record** the operator's reset still lets the arm go, and nothing moves
+   again (THR-7).
+
+**What it does not do**
+
+- It proves a terminal, not a person. A process of the same user can open a terminal, or
+  join the graph under the node's id while the operator's console is not there.
+- Nothing requires that the console runs before the arm moves. The graph works without
+  it. The procedure asks for it; a start condition would need a requirement of its own.
+- Any node may send the plain `reset` that re-arms the driver after the operator has let
+  the arm go. HLT-4 limits who ends a halt, not who starts the next motion.
+- It is no safety stop. It needs the computer, dora and the driver; the physical stop
+  needs none of them.
+
+**Checked.** Loopback arm, with the console in a real pseudo-terminal in a live dataflow.

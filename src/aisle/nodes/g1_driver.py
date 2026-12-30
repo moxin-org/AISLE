@@ -19,7 +19,8 @@ Three SO-101 gaps are closed here by design (outer-loop entry #2):
   other value refuses torque and says why in `bridge_info`/telemetry.
 
 A `halt` (SPEC 560, ADR-77) stops the arm where it is and HOLDS it, gripper
-unchanged, deaf to commands until a reset; `halt_done` says whether it did.
+unchanged, deaf to commands and to `reset` until an `operator_reset` (HLT-4);
+`halt_done` says whether it did.
 
 Upstream facts cited as file:line@commit:
 - unitre_sdk2_python @ 814556d15970dd2ecf1c9984e845ca02ab07e206
@@ -417,8 +418,8 @@ class G1Driver:
         self.telemetry: deque[dict] = deque(maxlen=6000)
         self.rejected = 0
         self._tick_count = 0
-        self._sent_reason: str | None = "not sent yet"
-        self._late_answers: list[dict] = []  # to a halt that a reset has ended
+        self._sent_state: tuple[str | None, bool] | None = None
+        self._let_go = False  # by the operator, until a plain reset re-arms
 
     # -- inputs -----------------------------------------------------------
     def on_joint_cmd(self, wire: np.ndarray, _stamp_ns=None) -> None:
@@ -426,7 +427,7 @@ class G1Driver:
         gripper_cmd). A short or non-finite command is refused and does not
         renew the lease; nor does one that arrives after the lease ran out."""
         q = as_floats(wire)[:N_ARM]
-        if self.halted or q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
+        if self.deaf or q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
             self.rejected += 1
             return
         self._check_lease()
@@ -436,7 +437,7 @@ class G1Driver:
     def on_gripper_cmd(self, grip, _stamp_ns=None) -> None:
         """Never renews the lease: the lease is about the arm's producer."""
         values = as_floats(grip)
-        if self.halted or values.shape != (1,) or not np.isfinite(values[0]):
+        if self.deaf or values.shape != (1,) or not np.isfinite(values[0]):
             self.rejected += 1
             return
         self.grip_target = float(np.clip(values[0], 0.0, 1.0))  # normalized, never radians
@@ -445,8 +446,13 @@ class G1Driver:
     def halted(self) -> bool:
         return self._halt is not None
 
+    @property
+    def deaf(self) -> bool:
+        """HLT-1, HLT-4: no command counts."""
+        return self.halted or self._let_go
+
     def on_halt(self, raw) -> None:
-        """HLT-1: stop here and hold until a reset, whatever `raw` says. The
+        """HLT-1: stop here and hold until an operator reset, whatever `raw` says. The
         reference stays where it is, so the arm comes to rest within the lead
         and speed limits it already had, and needs no command to stay there:
         the lease is about the producer, and a halt is for when that failed.
@@ -457,9 +463,9 @@ class G1Driver:
             self._halt = Halt(self.halt_timeout_ns)
             if self.armed and (self.ref is None or self.weight <= 0.0):
                 self.armed = False
-                self.reason = "halted: the driver did not have the arm; reset required to re-arm"
+                self.reason = "halted: the driver did not have the arm; operator reset required"
             elif self.armed:
-                self.reason = "halted: holding the arm; reset required to re-arm"
+                self.reason = "halted: holding the arm; operator reset required"
                 if self.target is None:
                     # a reset was letting it go: hold where it is by now
                     self.ref = None
@@ -538,31 +544,37 @@ class G1Driver:
         G1H-3: the weight on the bus is kept, not zeroed. The command target
         is dropped instead, so the arm releases over the takeover window while
         holding its pose, and only a command sent after the reset takes it
-        back, ramping from whatever weight the release had reached. It also
-        ends a halt, and with it the hold."""
-        if self._halt is not None:
-            self.reason = "reset: the driver lets go of the arm"
-            self.armed = False
-            self._late_answers += self._halt.answers(
-                self._now_ns(),
-                holding=False,
-                full=False,
-                reason=self.reason,
-                final=None,
-                meant=True,
-            )
-            self._halt = None
+        back, ramping from whatever weight the release had reached.
+
+        HLT-4: it does not end a halt; only the operator does."""
+        reason = "hardware has no teleport (G1): behavioral reset only; lease re-armed"
+        if self.halted:
+            reason = "halted: only an operator_reset ends a halt (HLT-4)"
+        else:
+            self._rearm()
+        payload = {"refused": True, "reason": reason}
+        return payload, {"request_id": request_id, **payload}
+
+    def on_operator_reset(self, raw) -> bool:
+        """HLT-4: whether it ended the halt, and with it the hold. The arm is let
+        go as after a reset, but no command takes it back before a plain reset:
+        whatever the halt was for may still be sending."""
+        if self._halt is None or not self._halt.ends_with(raw):
+            return False
+        self._halt = None
+        self._rearm()
+        self._let_go = True
+        self.reason = "operator reset: the arm is let go; reset required to re-arm"
+        return True
+
+    def _rearm(self) -> None:
         self.armed = True
+        self._let_go = False
         self.target = None
         self.grip_target = None
         self.last_cmd_ns = None
         self.reason = None
         self._closest, self._runaway_ticks = np.inf, 0
-        payload = {
-            "refused": True,
-            "reason": "hardware has no teleport (G1): behavioral reset only; lease re-armed",
-        }
-        return payload, {"request_id": request_id, **payload}
 
     # -- one control tick --------------------------------------------------
     def tick(self) -> dict:
@@ -643,10 +655,9 @@ class G1Driver:
             "weight": self.weight,
             "reason": self.reason,
             "sim_time_ns": int(now),  # hardware monotonic, HWP-7 wording in bridge_info
-            "halt_done": self._late_answers + self._halt_answers(state, state_ok, joint_state),
+            "halt_done": self._halt_answers(state, state_ok, joint_state),
         }
-        self._late_answers = []
-        if self.reason != self._sent_reason:  # first tick, then every change
+        if (self.reason, self.halted) != self._sent_state:  # first tick, then every change
             out["bridge_info"] = {
                 "backend": "g1-hardware",
                 "clock": "hardware_monotonic",  # HWP-7: never described as sim time
@@ -655,8 +666,9 @@ class G1Driver:
                 "mode_machine_required": MODE_MACHINE_REQUIRED,
                 "sdk2_pin": SDK2_PIN,
                 "reason": self.reason,
+                "halted": self.halted,
             }
-            self._sent_reason = self.reason
+            self._sent_state = (self.reason, self.halted)
         return out
 
     def _write_arm(self, reference: np.ndarray, q7: np.ndarray) -> None:
@@ -673,7 +685,7 @@ class G1Driver:
         does not know the weight it left behind; both are drills for the
         station (HWP-10). Returns the answers to a halt this release ends."""
         self.stopping = True
-        answers = self.tick()["halt_done"] if self.halted or self._late_answers else []
+        answers = self.tick()["halt_done"] if self.halted else []
         while self.weight > 0.0:
             self.tick()
             sleep(DT_NS / 1e9)
@@ -759,6 +771,9 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
                     pa.array(np.array([0], dtype=np.uint32)),
                     {"request_id": meta["request_id"], "reason": payload["reason"]},
                 )
+            elif eid == "operator_reset":
+                ended = driver.on_operator_reset(halt_text(event["value"]))
+                print(f"g1-driver: operator_reset ended the halt: {ended}", file=sys.stderr)
             elif eid == "tick":
                 out = driver.tick()
                 meta = {"sim_time_ns": out["sim_time_ns"], "env_id": 0}

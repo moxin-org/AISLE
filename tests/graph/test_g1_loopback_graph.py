@@ -156,8 +156,8 @@ def test_the_guard_lets_nothing_through_to_an_arm_away_from_home(tmp_path, dataf
 
 @pytest.mark.parametrize("driver", ["g1_driver.py", "gated_g1.py"])
 def test_a_halt_in_a_live_graph_holds_the_arm_after_its_producer_left(tmp_path, dataflow, driver):
-    """HLT-1, HLT-2, HWP-23: in motion, with a broken second request, while the
-    commands go on and then stop for longer than the lease."""
+    """HLT-1, HLT-2, HLT-4, HWP-23: in motion, with a broken second request, while
+    the commands go on, stop for longer than the lease and ask for a plain reset."""
     out = tmp_path / "records.jsonl"
     path = _graph(tmp_path, out, driver)
     graph = yaml.safe_load(path.read_text())
@@ -167,7 +167,6 @@ def test_a_halt_in_a_live_graph_holds_the_arm_after_its_producer_left(tmp_path, 
     nodes["recorder"]["inputs"]["halt_done"] = _q("g1-driver/halt_done")
     nodes["recorder"]["env"]["RECORDER_DURATION_S"] = "4"
     nodes["script"]["env"]["SCRIPT_HOLD_TICKS"] = "150"
-    del nodes["g1-driver"]["inputs"]["reset"]  # a reset would end the hold
     halt = {
         "id": "halt",
         "path": str(FIXTURE_NODES / "g1_halt.py"),
@@ -186,4 +185,6 @@ def test_a_halt_in_a_live_graph_holds_the_arm_after_its_producer_left(tmp_path, 
     assert len(held) > 100 and np.abs(held - held[0]).max() < 1e-6
     assert np.abs(held[0] - LIMITS.fallback_qpos[:7]).max() > 0.1  # it was on its way
     reasons = [json.loads(r["text"])["reason"] for r in records if r["id"] == "bridge_info"]
+    refused = [r["metadata"]["reason"] for r in records if r["id"] == "reset_refused"]
+    assert len(refused) == 1 and "operator_reset" in refused[0]
     assert "halted" in reasons[-1] and not any("lease" in (r or "") for r in reasons)
