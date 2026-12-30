@@ -30,8 +30,13 @@ the weight to zero without silent re-take. Balance and fall protection stay
 with the motion controller in damping mode; the AISLE controller never
 commands legs or torso.
 
-A `halt` (SPEC 560) is not a release: the arm stays powered and holds until a reset,
-and the reset then lets it go. Support the arm, and the load, before the reset. A halted
+A `halt` (SPEC 560) is not a release: the arm stays powered and holds until the
+operator's reset, and the reset then lets it go. Support the arm, and the load, before the
+reset. A plain `reset` is refused during a halt. The operator's keyboard is
+`src/aisle/nodes/operator_stop.py`, started in a terminal of its own before the robot is
+powered: every key halts, leaving it halts, and `reset` with Enter ends a halt. After that
+no command moves the arm before a plain `reset` re-arms the driver. When it says
+"no answer", or does not run, only the physical estop stops the arm. A halted
 arm that presses on something keeps pressing with up to 9 Nm; the physical estop ends that.
 
 Roles on equipment day: physical safety operator (estop authority),

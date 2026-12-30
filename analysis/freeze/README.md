@@ -453,3 +453,10 @@ halt cannot reach the driver, and the two G1 driver manifests declare the halt p
 The treatment tables pin the validator's hash and move with it. Only identity,
 predecessor lineage and those bindings move. Every pending gate is unchanged and the
 records authorize no collection.
+
+BND v30, CSE v52 and pilot v38 supersede BND v29, CSE v51 and pilot v37 after the
+operator reset (issue #562, HLT-4): the validator refuses any other producer of
+`operator_reset`, `operator-stop` is registered, and the two G1 driver manifests declare
+the input. The treatment tables pin the validator's hash and move with it. Only identity,
+predecessor lineage and those bindings move. Every pending gate is unchanged and the
+records authorize no collection.

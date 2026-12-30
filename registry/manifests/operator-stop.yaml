@@ -1,0 +1,23 @@
+# SPEC 560 HLT-1, HLT-4 (ADR-77): the operator's keyboard. `path: dynamic` in a
+# graph, because the operator starts it in a terminal of their own. The only
+# node that may produce `operator_reset`.
+id: operator-stop
+kind: node
+provides: [operator_stop]
+requires: []
+inputs:
+  halt_done: {schema: json_utf8, rate_hz: 1}
+  bridge_info: {schema: json_utf8, rate_hz: 1}
+outputs:
+  halt: {schema: json_utf8, latency_class: soft_rt}
+  operator_reset: {schema: json_utf8, latency_class: best_effort}
+embodiment:
+  arm: [g1_right]
+  gripper: any
+safety_class: motion
+eval:
+  suite: tests/unit/test_operator_stop.py, tests/graph/test_g1_operator_graph.py (loopback, hardware_dry_run)
+  pass_rate: 1.0
+  last_run: '2026-12-30'
+origin: hub
+source: src/aisle/nodes/operator_stop.py

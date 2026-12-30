@@ -30,6 +30,11 @@ def request(halt_id="h1") -> str:
     return json.dumps({"halt_id": halt_id, "reason": "test", "goal_id": None, "stamp_ns": 1})
 
 
+def operator_reset(halt_id="h1", operator="tester") -> str:
+    body = {"halt_id": halt_id, "reason": "test", "operator": operator, "stamp_ns": 2}
+    return json.dumps(body)
+
+
 class Rig:
     def __init__(self, simulated=False, **options):
         self.now = 10**9
@@ -235,19 +240,57 @@ def test_a_halt_during_a_reset_does_not_pull_the_arm_back():
     assert rig.arm.q == pytest.approx(HOME + 0.1, abs=1e-5)
 
 
-def test_a_reset_ends_the_hold_and_answers_what_was_open(moving):
-    """HLT-1, HLT-2: a hold that was reported before is not taken back."""
-    moving.driver.on_halt(request("open"))
+def test_the_operators_reset_lets_go_and_no_command_takes_the_arm_back(moving):
+    """HLT-1, HLT-4: whatever the halt was for may still be sending. The `held`
+    that was reported before is not taken back."""
+    moving.driver.on_halt(request())
+    moving.run(60)
+    where = moving.arm.q.copy()
+    assert moving.driver.on_operator_reset(operator_reset())
+    moving.run(100, HOME, 0.0)
+    assert moving.outcomes == [("h1", "held")] and not moving.driver.halted
+    assert moving.driver.weight == 0.0 and moving.arm.q == pytest.approx(where, abs=1e-6)
     moving.driver.on_reset("r1")
-    moving.run(60)
-    assert moving.outcomes == [("open", "released")] and moving.driver.weight == 0.0
     moving.run(80, moving.arm.q.copy())
-    assert moving.driver.weight == 1.0  # a command after the reset takes it again
-    moving.driver.on_halt(request("done"))
+    assert moving.driver.weight == 1.0  # the plain reset re-arms, then a command counts
+
+
+def test_a_halt_while_the_operators_reset_lets_go_holds_again(moving):
+    """HLT-1: the operator sees the arm drop and presses a key."""
+    moving.driver.on_halt(request())
     moving.run(60)
-    moving.driver.on_reset("r2")
+    moving.driver.on_operator_reset(operator_reset())
+    moving.run(10)
+    assert 0.0 < moving.driver.weight < 1.0
+    moving.driver.on_halt(request("h2"))
+    moving.run(100)
+    assert moving.outcomes[-1] == ("h2", "held") and moving.driver.weight == 1.0
+
+
+def test_a_halt_after_the_arm_was_let_go_does_not_take_it(moving):
+    """HLT-2: there is nothing to hold, and it says so."""
+    moving.driver.on_halt(request())
     moving.run(60)
-    assert moving.outcomes[1:] == [("done", "held")] and not moving.driver.halted
+    moving.driver.on_operator_reset(operator_reset())
+    moving.run(100, HOME)
+    moving.driver.on_halt(request("h2"))
+    moving.run(60, HOME)
+    assert moving.outcomes[-1] == ("h2", "released") and moving.driver.weight == 0.0
+    assert moving.driver.on_operator_reset(operator_reset("h2"))
+    moving.run(60, HOME)
+    assert moving.driver.weight == 0.0
+
+
+def test_a_reset_does_not_end_a_newer_halt(moving):
+    """HLT-4: neither before its answer nor after, when it names the older one."""
+    moving.driver.on_halt(request())
+    moving.run(60)
+    moving.driver.on_halt(request("h2"))
+    assert not moving.driver.on_operator_reset(operator_reset())
+    assert not moving.driver.on_operator_reset(operator_reset("h2"))
+    moving.run(60)
+    assert not moving.driver.on_operator_reset(operator_reset())
+    assert moving.driver.on_operator_reset(operator_reset("h2"))
 
 
 def test_a_stale_robot_state_is_a_release_and_says_so(moving):
@@ -344,16 +387,79 @@ def test_a_held_arm_that_is_carried_away_is_no_longer_reported_held(moving):
     assert len(moving.answers) == 2  # not answered from the old rest
 
 
-def test_a_halt_ended_by_a_reset_is_answered_even_if_the_node_then_stops(moving):
-    """HLT-2."""
+def test_a_plain_reset_does_not_end_a_halt(moving):
+    """HLT-4, TC-6: it is refused, and the hold goes on under commands."""
     moving.driver.on_halt(request())
+    moving.run(60)
+    where = moving.arm.q.copy()
+    payload, meta = moving.driver.on_reset("r1")
+    assert payload["refused"] and "operator_reset" in payload["reason"]
+    assert meta["request_id"] == "r1"
+    moving.run(100, HOME)
+    assert moving.driver.halted and moving.driver.weight == 1.0
+    assert moving.arm.q == pytest.approx(where, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        None,
+        "{broken",
+        "[]",
+        '{"operator": "tester"}',
+        '{"halt_id": "h1"}',
+        '{"halt_id": "h1", "operator": " "}',
+        '{"halt_id": ["h1"], "operator": "tester"}',
+        operator_reset("another"),
+        operator_reset(None),
+    ],
+)
+def test_an_operator_reset_that_names_no_answered_halt_is_ignored(moving, raw):
+    """HLT-4."""
+    moving.driver.on_halt(request())
+    moving.run(60)
+    assert not moving.driver.on_operator_reset(raw)
+    moving.run(60)
+    assert moving.driver.halted and moving.driver.weight == 1.0
+
+
+def test_a_reset_that_was_sent_before_the_answer_or_for_an_older_hold_is_ignored(moving):
+    """HLT-4: the operator has not seen this hold yet."""
+    moving.driver.on_halt(request())
+    assert not moving.driver.on_operator_reset(operator_reset())
+    moving.run(60)
+    assert moving.driver.on_operator_reset(operator_reset())
+    moving.run(60)
     moving.driver.on_reset("r1")
+    moving.run(80, moving.arm.q.copy())
+    moving.driver.on_halt(request("h2"))
+    moving.run(60)
+    assert not moving.driver.on_operator_reset(operator_reset("h1"))
+    assert moving.driver.halted and moving.driver.weight == 1.0
 
-    def sleep(_seconds):
-        moving.now += DT_NS
 
-    answers = moving.driver.shutdown(sleep)
-    assert [(a["halt_id"], a["outcome"]) for a in answers] == [("h1", "released")]
+def test_a_halt_that_could_not_be_parsed_is_ended_by_a_null_id(moving):
+    """HLT-1, HLT-4: it was answered with one."""
+    moving.driver.on_halt("{broken")
+    moving.run(60)
+    assert moving.driver.on_operator_reset(operator_reset(None))
+
+
+def test_an_operator_reset_without_a_halt_changes_nothing(moving):
+    """HLT-4."""
+    before = (moving.driver.armed, moving.driver.weight, moving.driver.target.copy())
+    assert not moving.driver.on_operator_reset(operator_reset())
+    after = (moving.driver.armed, moving.driver.weight, moving.driver.target)
+    assert before[:2] == after[:2] and np.array_equal(before[2], after[2])
+
+
+def test_bridge_info_says_whether_the_driver_is_halted(moving):
+    """HLT-4: how the operator sees that the reset worked."""
+    moving.driver.on_halt(request())
+    said = [o["bridge_info"]["halted"] for o in moving.run(60) if "bridge_info" in o]
+    moving.driver.on_operator_reset(operator_reset())
+    said += [o["bridge_info"]["halted"] for o in moving.run(60) if "bridge_info" in o]
+    assert said == [True, False]
 
 
 def test_a_shutdown_lets_go_and_does_not_call_it_a_hold(moving):

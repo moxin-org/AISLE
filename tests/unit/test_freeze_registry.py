@@ -180,6 +180,13 @@ DRIVER_HALT_SUCCESSORS = {
     "cse-causal-study-pilot-v36": "cse-causal-study-pilot-v37",
 }
 
+# The operator reset (issue #562, HLT-4) moved the validator and the registry
+OPERATOR_RESET_SUCCESSORS = {
+    "bnd-task-band-calibration-v29": "bnd-task-band-calibration-v30",
+    "cse-causal-study-v51": "cse-causal-study-v52",
+    "cse-causal-study-pilot-v37": "cse-causal-study-pilot-v38",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -201,6 +208,7 @@ POST_DORA_1_2_STEPS = (
     PICTURE_AGE_SUCCESSORS,
     GRIP_FRICTION_SUCCESSORS,
     DRIVER_HALT_SUCCESSORS,
+    OPERATOR_RESET_SUCCESSORS,
 )
 
 
@@ -654,7 +662,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 148
+    assert len(manifests) == 151
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -734,7 +742,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v29/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v30/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1868,6 +1876,46 @@ def test_grip_friction_successors_move_only_the_scene_and_the_frozen_set(previou
 def test_driver_halt_successors_move_only_the_validator_and_the_registry(previous_id, current_id):
     """HLT-3, CAP-1, CSE-15, BND-12: the halt rule changes the validator and the G1 driver
     manifests, so each registration that bound them has a successor. It changes identity
+    and lineage only, keeps the seed commitment and every pending gate, and stays
+    unfrozen."""
+    lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"
+    previous, current = _load_registration(previous_id), _load_registration(current_id)
+    old, new = previous["declaration"], current["declaration"]
+    assert new["superseded"].startswith(f"{previous_id} (")
+    expected = {**old, "campaign_id": current_id, "superseded": new["superseded"]}
+    if "inherited_from" in old["seed_commitment"]:
+        expected["seed_commitment"] = {**old["seed_commitment"], "inherited_from": lineage}
+    if "seed_commitment_predecessor" in old["artifacts"]:
+        expected["artifacts"] = {**old["artifacts"], "seed_commitment_predecessor": lineage}
+    assert new == expected
+    for key in ("seed_commitment", "pending_gates", "analysis_script_hashes"):
+        assert current[key] == previous[key], key
+    assert current["status"] == "registered_pending_review"
+    assert current["frozen"] is False and current["timestamp"] is None
+    moved = {
+        name
+        for kind in ("artifact_hashes", "gate_record_hashes")
+        for name, value in current[kind].items()
+        if previous[kind].get(name) != value
+    }
+    allowed = {
+        "matched_source:src/aisle/harness/validate.py",
+        # the tables pin the validator's hash
+        "treatment_table",
+        "public_observation_source:analysis/monolithic-control/treatment-table-t1-l2-v1.json",
+        "registry",
+        "seed_commitment_predecessor",
+    }
+    assert moved and moved <= allowed, moved - allowed
+    assert check_manifest(REPO_ROOT, previous, require_seed_sources=False)["ok"] is False
+    latest = _latest(current_id)
+    assert check_manifest(REPO_ROOT, latest, require_seed_sources=False)["ok"] is True
+
+
+@pytest.mark.parametrize(("previous_id", "current_id"), sorted(OPERATOR_RESET_SUCCESSORS.items()))
+def test_operator_reset_successors_move_only_validator_and_registry(previous_id, current_id):
+    """HLT-4, CAP-1, CSE-15, BND-12: the operator reset changes the validator and the
+    registry, so each registration that bound them has a successor. It changes identity
     and lineage only, keeps the seed commitment and every pending gate, and stays
     unfrozen."""
     lineage = f"analysis/freeze/{previous_id}/freeze-manifest.json"

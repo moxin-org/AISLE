@@ -1,0 +1,4 @@
+nodes:
+- id: ik-transfer-v2
+  outputs:
+  - operator_reset

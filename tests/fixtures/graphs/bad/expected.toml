@@ -278,3 +278,6 @@ embodiment = "so101"
 # no agent-authored manifest declares a `halt` output, hence the second code
 [halt_producer_forbidden]
 codes = ["HALT_PRODUCER_FORBIDDEN", "SCHEMA_MISMATCH"]
+
+[halt_reset_forbidden]
+codes = ["HALT_RESET_FORBIDDEN", "SCHEMA_MISMATCH"]

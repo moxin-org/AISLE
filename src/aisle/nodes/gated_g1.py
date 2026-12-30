@@ -79,15 +79,28 @@ class GatedG1Driver(G1Driver):
         return self._stopped or self._gateway.gateway.teardown
 
     def _halt_if_recording_failed(self) -> None:
-        """HLT-1, THR-7: the gateway as producer. After the reset that ends this
-        hold nothing moves any more, so it is raised only once."""
+        """HLT-1, THR-7: the gateway as producer. After the operator reset that ends
+        this hold nothing moves any more, so it is raised only once."""
         busy = self._halt_raised or self.halted or self.stopping
         if self._recording_failed() and not busy:
             self._halt_raised = True
             request = {"halt_id": f"gateway-{self._now_ns()}", "reason": "record_failure"}
             self.on_halt(json.dumps({**request, "goal_id": None, "stamp_ns": self._now_ns()}))
 
+    def on_operator_reset(self, raw: Any) -> bool:
+        ended = super().on_operator_reset(raw)
+        if ended:
+            self._drop_waiting("driver_halted")  # they came during the halt
+        reason = "hold_ended" if ended else "ignored"
+        self._record(None, "operator_reset", reason, request=str(raw)[:500])
+        if ended and self._recording_failed():  # also if that row was the first to fail
+            self._halt_raised = True  # let go is not turned into a hold
+        return ended
+
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
+        if self.halted:  # HLT-4: nothing changes, so nothing is dropped or cleared
+            self._record(None, "reset", "refused_halted", cleared=None)
+            return super().on_reset(request_id)
         self._drop_waiting("reset")
         self._check_lease()  # an expiry this reset clears is still on record
         self._record(None, "reset", "refused_and_rearmed", cleared=self.reason)
@@ -155,7 +168,7 @@ class GatedG1Driver(G1Driver):
         if self.halted:
             self._skip(channel, arrival, "driver_halted")
             return
-        if not self.armed:
+        if not self.armed or self.deaf:
             # the arm does not follow, so the rate reference must not walk away
             # from it either: after a reset that would be one long, unseen move
             self._skip(channel, arrival, "driver_released")

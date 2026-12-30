@@ -43,6 +43,20 @@ def halt_id_of(raw: Any) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+def reset_request(raw: Any) -> tuple[bool, str | None]:
+    """Whether `raw` is an `operator_reset`, and the halt it names (HLT-4). A
+    halt that could not be parsed was answered with a null id, so null names it."""
+    try:
+        request = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return False, None
+    if not isinstance(request, dict) or "halt_id" not in request:
+        return False, None
+    operator, name = request.get("operator"), request["halt_id"]
+    named = isinstance(operator, str) and bool(operator.strip())
+    return named and (name is None or isinstance(name, str)), name
+
+
 class RestDetector:
     """Rest seen in measured joint positions. The stamps are when the robot
     state was new, so a state that is read twice counts once."""
@@ -83,11 +97,22 @@ class Halt:
         self._held_at: np.ndarray | None = None  # where the first `held` was said
         self._waiting: list[_Request] = []
         self._held: list[_Request] = []
+        self._newest: _Request | None = None
+        self._newest_answered = False
+
+    def ends_with(self, raw: Any) -> bool:
+        """HLT-4: an operator reset ends this hold if it names the newest halt of
+        it and that has been answered. After an older one, somebody has asked for
+        a stop that the operator has not seen."""
+        ok, halt_id = reset_request(raw)
+        newest = self._newest
+        return ok and newest is not None and self._newest_answered and halt_id == newest.halt_id
 
     def ask(self, halt_id: str | None, now_ns: int) -> None:
         """One that comes while another is open shares its deadline."""
         deadline = self._waiting[0].deadline_ns if self._waiting else now_ns + self._timeout_ns
-        self._waiting.append(_Request(halt_id, now_ns, deadline))
+        self._newest, self._newest_answered = _Request(halt_id, now_ns, deadline), False
+        self._waiting.append(self._newest)
 
     def observe(self, t_ns: int, q: np.ndarray) -> None:
         """A fresh robot state. The time of rest is when rest had been seen for
@@ -124,10 +149,11 @@ class Halt:
         """What to send on `halt_done` now. `holding`: the driver keeps the arm.
         `full`: with its whole weight. The last answer to an id counts: a hold
         that is lost is answered again, as released, and one whose arm moves away
-        as not stopped. `meant`: a reset or a shutdown ended the hold, which takes
-        back no earlier answer."""
+        as not stopped. `meant`: a shutdown ended the hold, which takes back no
+        earlier answer."""
 
         def answer(request: _Request, outcome: str, why: str | None, rest: int | None) -> dict:
+            self._newest_answered = self._newest_answered or request is self._newest
             return {
                 "halt_id": request.halt_id,
                 "outcome": outcome,
