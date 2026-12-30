@@ -403,6 +403,7 @@ def test_controller_environment_reaches_the_child_but_not_the_declared_hash(tmp_
     script.write_text(
         "import os,pathlib,sys\n"
         "pathlib.Path(sys.argv[1]).write_text(os.environ.get('AISLE_RELAY_KEY',''))\n"
+        "sys.stdin.readline()\n"  # exiting earlier can break the first write instead
     )
     declared = {"PATH": os.defpath}
     secret = "s" * 43
