@@ -58,17 +58,18 @@ def test_lerobot_gets_degrees_for_the_arm_and_percent_open_for_the_gripper():
     """lerobot 0.3.2 with use_degrees; its gripper is 0..100 in every mode."""
     q = np.array([0.1, -0.2, np.pi / 2, 0.0, 1.0, GRIP_OPEN_RAD], dtype=np.float32)
     sent = to_lerobot(q)
-    assert list(sent) == [f"{name}.pos" for name in SO101_JOINTS]
-    assert sent["elbow_flex.pos"] == pytest.approx(90.0, abs=1e-4)
-    assert sent["gripper.pos"] == pytest.approx(100.0)
+    assert list(sent) == list(SO101_JOINTS)
+    assert sent["elbow_flex"] == pytest.approx(90.0, abs=1e-4)
+    assert sent["gripper"] == pytest.approx(100.0)
     q[5] = GRIP_CLOSE_RAD
-    assert to_lerobot(q)["gripper.pos"] == pytest.approx(0.0, abs=1e-4)
+    assert to_lerobot(q)["gripper"] == pytest.approx(0.0, abs=1e-4)
     assert from_lerobot(to_lerobot(q)) == pytest.approx(q, abs=1e-6)
 
 
 def test_loopback_bus_tracks_commands_with_lag():
     bus = LoopbackBus()
     assert bus.read_positions().shape == (len(SO101_JOINTS),)
+    bus.take(bus.q)
     bus.write_positions(np.full(len(SO101_JOINTS), 0.3, dtype=np.float32))
     first = bus.read_positions()
     assert float(np.abs(first).max()) <= MAX_STEP_RAD + 1e-7  # one tick, one step

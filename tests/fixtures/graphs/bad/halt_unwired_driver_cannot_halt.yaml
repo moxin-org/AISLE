@@ -1,6 +1,0 @@
-nodes:
-- id: so101-driver
-  inputs:
-    tick: dora/timer/millis/10
-  outputs:
-  - joint_state

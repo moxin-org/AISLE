@@ -467,3 +467,8 @@ without the operator's console and any other producer of its messages, and the m
 of `operator-stop` and the two G1 drivers declare them. The treatment tables pin the
 validator's hash and move with it. Only identity, predecessor lineage and those bindings
 move. Every pending gate is unchanged and the records authorize no collection.
+
+BND v32 supersedes BND v31 after the halt of the SO-101 driver (issue #562, SPEC 560): the
+manifests of `so101-driver` and `operator-stop` declare it. Only identity, predecessor
+lineage and the registry binding move. Every pending gate is unchanged and the record
+authorizes no collection. The CSE registrations do not bind the registry and stay current.

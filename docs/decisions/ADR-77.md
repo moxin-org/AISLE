@@ -251,3 +251,53 @@ The three waivers are gone.
 **Checked.** Loopback arm in live dataflows: a real console in a pseudo-terminal, one that
 is killed with SIGKILL, and graphs with no operator, in which nothing moves.
 `hardware_dry_run` only.
+
+## Amendment 2026-12-30 — the SO-101 driver halts and holds
+
+`so101_driver.py` has HLT-1, HLT-2 and HLT-4 to HLT-6. What does not depend on the arm
+moved out of `g1_driver.py` into `operated.py`, and both drivers use it.
+
+**Where the text left a choice** (CON-15)
+
+1. **To let go is to switch the motors off.** The SO-101 has no other controller that
+   could take the arm, so it drops. The operator supports it, as the console says before a
+   reset. It happens at once; there is no weight to ramp.
+2. **The hold is the last goal**, which is at most 0.05 rad ahead of the arm, and it is
+   written again as it was. It does not yield to a push as the G1's does. A goal that
+   follows the measured arm would let a loaded arm sink a little further each tick.
+3. **The motors are off until the first command after `arm`.** lerobot's own `connect()`
+   ends with them on, so the driver does not use it. Each motor confirms the measured
+   position as its goal before they go on.
+4. **No answer from the motors for 0.3 s is a stale robot state** and ends a hold as
+   `released`. The driver switches off every motor it can still reach. One that it cannot
+   reach keeps its last goal by itself; the answer and `bridge_info` then say that the
+   motors may still hold, the driver tries on, and it cannot be armed. The time is longer
+   than the G1's, because one lost packet costs lerobot 0.05 s and to let go drops the arm.
+   A motor that switched itself off ends a hold in the same way; it is looked for on every
+   tick of a halt, because a position read does not show it.
+5. **An arm without a matching calibration is refused.** lerobot would ask on a keyboard
+   that a node does not have.
+6. **There is no lease.** When the commands stop, the arm goes to the last one and stays
+   there, as before. The operator can halt it, and a console that is gone halts it.
+7. **A plain `reset` changes nothing**, as before; it is only refused with another reason
+   while halted or disarmed.
+
+**Not done.** The validator still refuses every graph with this driver, for one reason:
+the actuation gateway cannot halt it (HLT-3). It needs a gated SO-101 driver, as
+`gated-g1` is for the G1.
+
+**Known limits.** The driver limits each step from the measured arm, so an arm that hangs
+more than 0.05 rad below its goal under a load would sink while it follows commands. That
+was so before, and only the station can show whether it happens. Rest is judged at 0.002 rad
+over 0.1 s, and one encoder step is 0.0015 rad: a real arm that jitters by two steps would
+be reported as `not_stopped`. A motor that is overloaded and only pushes less is not seen;
+lerobot's reads drop the fault that a motor reports. A stop signal between the making of an
+answer and its sending loses that answer, for the G1 too.
+
+**For the owner, before a real arm.** After `arm` the arm goes to where the commands point,
+at up to 5 rad/s: the driver's step allows that, and the guard's limit for this arm is the
+10 rad/s of the vendor's model (the G1's is 2). A slower limit belongs in `env/limits.toml`,
+which needs human review (CON-7).
+
+**Checked.** Loopback arm, with the console in a pseudo-terminal in a live dataflow, and a
+stand-in for lerobot's motor bus. `hardware_dry_run` only.

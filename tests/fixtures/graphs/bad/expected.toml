@@ -272,7 +272,8 @@ embodiment = "g1_right"
 codes = ["HALT_UNWIRED", "OPERATOR_UNWIRED"]
 embodiment = "g1_right"
 
-[halt_unwired_driver_cannot_halt]
+# the driver halts and its operator can reach it, but no gateway can
+[halt_unwired_so101_no_gateway]
 codes = ["HALT_UNWIRED"]
 embodiment = "so101"
 

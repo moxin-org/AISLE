@@ -19,6 +19,7 @@ import pytest
 from g1_operator import arm as operator_arm
 from g1_operator import attended
 
+from aisle.hardware.operated import stop_on_signals
 from aisle.nodes import g1_driver
 from aisle.nodes.g1_driver import (
     ARM_KP,
@@ -33,7 +34,6 @@ from aisle.nodes.g1_driver import (
     LoopbackGripperBus,
     Sdk2ArmBus,
     make_buses,
-    stop_on_signals,
 )
 
 pytestmark = pytest.mark.unit

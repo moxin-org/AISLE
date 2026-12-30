@@ -1,0 +1,22 @@
+nodes:
+- id: operator-stop
+  path: dynamic
+  inputs:
+    halt_done: so101-driver/halt_done
+    bridge_info: so101-driver/bridge_info
+  outputs:
+  - halt
+  - operator_reset
+  - operator_present
+  - operator_arm
+- id: so101-driver
+  inputs:
+    tick: dora/timer/millis/10
+    halt: operator-stop/halt
+    operator_reset: operator-stop/operator_reset
+    operator_present: operator-stop/operator_present
+    operator_arm: operator-stop/operator_arm
+  outputs:
+  - joint_state
+  - bridge_info
+  - halt_done
