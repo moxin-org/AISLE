@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from test_g1_loopback_graph import with_operator
 
 from aisle.harness.trace_recorder import write_camera_frame
 from aisle.nodes.budget_guard import load_limits
@@ -144,7 +145,7 @@ def _graph(tmp_path: Path, recording: Path, out: Path) -> Path:
         ),
     ]
     graph = tmp_path / "dataflow.yaml"
-    graph.write_text(yaml.safe_dump({"nodes": nodes}, sort_keys=False))
+    graph.write_text(yaml.safe_dump({"nodes": with_operator(nodes)}, sort_keys=False))
     return graph
 
 
@@ -168,7 +169,9 @@ def test_a_camera_frame_becomes_a_whole_pick_motion(run, tmp_path):
     pose = rows["target_pose"][0]
     assert pose["wall_t"] - pose["metadata"]["sim_time_ns"] / 1e9 < 4.0
     assert "violation" not in rows
-    let_go = [r["wall_t"] for r in rows["driver_info"] if json.loads(r["text"])["reason"]]
+    infos = [(r["wall_t"], json.loads(r["text"])) for r in rows["driver_info"]]
+    armed = next(n for n, (_, info) in enumerate(infos) if info["armed"])
+    let_go = [t for t, info in infos[armed:] if info["reason"]]
     assert all(t > rows["joint_cmd_safe"][-1]["wall_t"] for t in let_go)  # only once it is over
     arm = np.array([r["values"][:7] for r in rows["joint_state"]])
     assert np.abs(arm - arm[0]).max() > 0.5  # it went somewhere

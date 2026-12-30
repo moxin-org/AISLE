@@ -16,6 +16,8 @@ import types
 
 import numpy as np
 import pytest
+from g1_operator import arm as operator_arm
+from g1_operator import attended
 
 from aisle.nodes import g1_driver
 from aisle.nodes.g1_driver import (
@@ -156,7 +158,7 @@ def test_real_bus_has_no_pose_before_the_first_state(sdk):
     the driver neither commands the arm nor publishes a joint_state."""
     bus = Sdk2ArmBus("eth0", "left_arm")
     assert bus.read_state()["q"] is None
-    driver = G1Driver(bus, LoopbackGripperBus(), now_ns=lambda: 0)
+    driver = attended(G1Driver(bus, LoopbackGripperBus(), now_ns=lambda: 0))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     out = driver.tick()
     assert out["joint_state"] is None and "awaiting_state" in out["reason"]
@@ -181,7 +183,7 @@ def test_real_bus_state_age_grows_until_the_robot_tick_moves(sdk):
 
 def _following(clock, **kwargs):
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, takeover_s=0.5, now_ns=lambda: clock[0], **kwargs)
+    driver = attended(G1Driver(arm, grip, takeover_s=0.5, now_ns=lambda: clock[0], **kwargs))
     while driver.weight < 1.0:
         driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
         clock[0] += DT_NS
@@ -192,7 +194,7 @@ def _following(clock, **kwargs):
 def test_a_stopped_state_stream_releases_the_arm_and_latches():
     """HWP-8/G1H-3: when the robot state goes stale the driver stops
     following on old positions, releases over the takeover window, publishes
-    no joint_state, and needs an explicit reset after the stream returns."""
+    no joint_state, and needs the operator after the stream returns (HLT-6)."""
     clock = [0]
     driver, arm, _ = _following(clock, state_timeout_s=0.1)
     arm.age_ns = int(0.2e9)
@@ -208,7 +210,7 @@ def test_a_stopped_state_stream_releases_the_arm_and_latches():
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     clock[0] += DT_NS
     assert driver.tick()["weight"] == 0.0 and driver.armed is False
-    driver.on_reset()
+    assert operator_arm(driver)
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     clock[0] += DT_NS
     assert driver.tick()["weight"] > 0.0
@@ -246,7 +248,7 @@ def test_shutdown_releases_the_arm_gradually():
 
 def test_shutdown_of_an_idle_driver_returns_at_once():
     """G1H-3: with nothing to release there is nothing to wait for."""
-    driver = G1Driver(LoopbackArmBus(), LoopbackGripperBus(), now_ns=lambda: 0)
+    driver = attended(G1Driver(LoopbackArmBus(), LoopbackGripperBus(), now_ns=lambda: 0))
     driver.shutdown(lambda _: pytest.fail("must not wait"))
 
 
@@ -293,27 +295,26 @@ def test_a_late_command_cannot_renew_a_lease_that_already_ran_out():
     assert driver.armed is False and "lease_expired" in out["reason"]
 
 
-def test_a_lease_that_ran_out_before_the_first_state_stays_latched():
-    """HWP-6: waiting for the robot's first state does not re-arm."""
+def test_commands_before_the_first_state_are_not_kept_for_later():
+    """HWP-6, HLT-6: the robot's first state does not arm, and nobody could before."""
     clock = [0]
     arm = LoopbackArmBus()
     arm.mode_machine = None
-    driver = G1Driver(arm, LoopbackGripperBus(), lease_s=0.2, now_ns=lambda: clock[0])
-    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
+    driver = attended(G1Driver(arm, LoopbackGripperBus(), lease_s=0.2, now_ns=lambda: clock[0]))
     for _ in range(30):
         clock[0] += DT_NS
+        driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
         driver.tick()
-        assert driver.armed is (clock[0] <= int(0.2e9))
     arm.mode_machine = MODE_MACHINE_REQUIRED
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
-    assert driver.tick()["weight"] == 0.0
+    assert driver.tick()["weight"] == 0.0 and not driver.armed and driver.target is None
 
 
 def test_an_idle_driver_leaves_the_bus_alone():
     """G1H-3: until it is commanded the driver publishes nothing, so it cannot
     write weight 0 over another arm_sdk client."""
     arm = LoopbackArmBus()
-    driver = G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: 0)
+    driver = attended(G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: 0))
     for _ in range(5):
         driver.tick()
     assert arm.weight_log == []
@@ -322,7 +323,7 @@ def test_an_idle_driver_leaves_the_bus_alone():
 def test_a_takeover_window_under_one_tick_is_refused():
     """G1H-3: it would move the weight from 0 to 1 in one beat."""
     with pytest.raises(ValueError, match="takeover_s"):
-        G1Driver(LoopbackArmBus(), LoopbackGripperBus(), takeover_s=0.0)
+        attended(G1Driver(LoopbackArmBus(), LoopbackGripperBus(), takeover_s=0.0))
 
 
 def test_every_change_of_reason_is_published():

@@ -97,13 +97,24 @@ class GatedG1Driver(G1Driver):
             self._halt_raised = True  # let go is not turned into a hold
         return ended
 
+    def on_operator_arm(self, raw: Any) -> bool:
+        """HLT-6: only what is sent after it may move the arm; and without a
+        record nothing moves (THR-7), so there is nothing to arm for."""
+        armed = not self._recording_failed() and super().on_operator_arm(raw)
+        if armed:
+            self._drop_waiting("driver_released")
+        self._record(None, "operator_arm", "armed" if armed else "ignored", request=str(raw)[:500])
+        return armed
+
     def on_reset(self, request_id: str = "") -> tuple[dict, dict]:
-        if self.halted:  # HLT-4: nothing changes, so nothing is dropped or cleared
-            self._record(None, "reset", "refused_halted", cleared=None)
+        self._check_operator()
+        self._check_lease()
+        if self.deaf:  # HLT-4, HLT-6: nothing changes, so nothing is dropped
+            why = "refused_halted" if self.halted else "refused_disarmed"
+            self._record(None, "reset", why)
             return super().on_reset(request_id)
         self._drop_waiting("reset")
-        self._check_lease()  # an expiry this reset clears is still on record
-        self._record(None, "reset", "refused_and_rearmed", cleared=self.reason)
+        self._record(None, "reset", "refused_and_released")
         if self._recording_failed():
             self._halt_raised = True  # a reset lets go; it is not turned into a hold
         return super().on_reset(request_id)
@@ -164,11 +175,12 @@ class GatedG1Driver(G1Driver):
         self._waiting = {}
 
     def _decide(self, channel: str, values: np.ndarray, stamp_ns: Any, arrival: int) -> None:
+        self._check_operator()
         self._check_lease()
         if self.halted:
             self._skip(channel, arrival, "driver_halted")
             return
-        if not self.armed or self.deaf:
+        if not self.armed:
             # the arm does not follow, so the rate reference must not walk away
             # from it either: after a reset that would be one long, unseen move
             self._skip(channel, arrival, "driver_released")

@@ -1,0 +1,8 @@
+nodes:
+- id: gated-g1
+  inputs:
+    tick: dora/timer/millis/10
+  outputs:
+  - joint_state
+  - bridge_info
+  - halt_done

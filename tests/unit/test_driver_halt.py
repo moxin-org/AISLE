@@ -7,6 +7,8 @@ import json
 import numpy as np
 import pyarrow as pa
 import pytest
+from g1_operator import arm as operator_arm
+from g1_operator import attended
 
 from aisle.hardware.halt import RestDetector, halt_id_of, halt_text, stop_credited
 from aisle.hardware.sysid_rehearsal import SimulatedArm, random_truth
@@ -45,7 +47,7 @@ class Rig:
             self.arm = LoopbackArmBus(now_ns=clock)
             self.arm.q = self.arm.target = HOME.copy()
         self.grip = LoopbackGripperBus()
-        self.driver = G1Driver(self.arm, self.grip, now_ns=clock, **options)
+        self.driver = attended(G1Driver(self.arm, self.grip, now_ns=clock, **options))
         self.answers = []
 
     def step(self, joints=None, grip=None):
@@ -252,7 +254,10 @@ def test_the_operators_reset_lets_go_and_no_command_takes_the_arm_back(moving):
     assert moving.driver.weight == 0.0 and moving.arm.q == pytest.approx(where, abs=1e-6)
     moving.driver.on_reset("r1")
     moving.run(80, moving.arm.q.copy())
-    assert moving.driver.weight == 1.0  # the plain reset re-arms, then a command counts
+    assert moving.driver.weight == 0.0  # HLT-6: a plain reset arms nothing
+    assert operator_arm(moving.driver)
+    moving.run(80, moving.arm.q.copy())
+    assert moving.driver.weight == 1.0
 
 
 def test_a_halt_while_the_operators_reset_lets_go_holds_again(moving):
@@ -430,7 +435,7 @@ def test_a_reset_that_was_sent_before_the_answer_or_for_an_older_hold_is_ignored
     moving.run(60)
     assert moving.driver.on_operator_reset(operator_reset())
     moving.run(60)
-    moving.driver.on_reset("r1")
+    assert operator_arm(moving.driver)
     moving.run(80, moving.arm.q.copy())
     moving.driver.on_halt(request("h2"))
     moving.run(60)

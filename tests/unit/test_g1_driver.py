@@ -10,6 +10,8 @@ import sys
 
 import numpy as np
 import pytest
+from g1_operator import arm as operator_arm
+from g1_operator import attended
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS, G1_RIGHT_JOINTS
 from aisle.hardware.adapters import SCENARIOS
@@ -76,7 +78,7 @@ def test_weight_ramps_gradually_on_takeover_and_release():
     torque step in either direction."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, takeover_s=0.5, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, takeover_s=0.5, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     weights = []
     for _ in range(60):
@@ -100,10 +102,10 @@ def test_weight_ramps_gradually_on_takeover_and_release():
 def test_lease_expiry_stops_tracking_and_never_auto_rearms():
     """HWP-6/G1-D: past AISLE_G1_LEASE_S with no new command the driver
     stops following and ramps the weight to 0 with the reason recorded;
-    later commands do NOT retake the arm — only an explicit re-arm does."""
+    later commands do NOT retake the arm — only the operator re-arms."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=0.2, takeover_s=0.1, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=0.2, takeover_s=0.1, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     for _ in range(20):
         clock[0] += DT_NS
@@ -126,20 +128,22 @@ def test_lease_expiry_stops_tracking_and_never_auto_rearms():
     assert rows and all("lease_expired" in r["reason"] for r in rows)
 
 
-def test_reset_refuses_but_is_the_explicit_rearm_path():
-    """TC-6: hardware has no teleport, so reset always REFUSES; the refusal
-    is also the only explicit re-arm after a lease expiry (ADR-g1-driver)."""
+def test_reset_refuses_and_only_the_operator_rearms():
+    """TC-6, HLT-6: hardware has no teleport, so reset always REFUSES; after a
+    lease expiry it changes nothing, and an `operator_arm` re-arms."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=0.2, takeover_s=0.1, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=0.2, takeover_s=0.1, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     clock[0] += int(0.5e9)
     driver.tick()
     assert driver.armed is False
     payload, metadata = driver.on_reset(request_id="r7")
-    assert payload["refused"] is True and "no teleport" in payload["reason"]
-    assert metadata["request_id"] == "r7"
-    assert driver.armed is True and driver.weight == 0.0
+    assert payload["refused"] is True and "operator_arm" in payload["reason"]
+    assert "lease_expired" in payload["reason"] and metadata["request_id"] == "r7"
+    assert driver.armed is False
+    assert operator_arm(driver) and driver.weight == 0.0
+    assert "no teleport" in driver.on_reset()[0]["reason"] and driver.armed is True
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     for _ in range(12):  # stay inside the 0.2 s lease while the weight ramps
         clock[0] += DT_NS
@@ -153,7 +157,7 @@ def test_mode_machine_mismatch_refuses_torque():
     clock = [0]
     arm = LoopbackArmBus(mode_machine=7)
     grip = LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, takeover_s=0.1, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, takeover_s=0.1, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     for _ in range(40):
         clock[0] += DT_NS
@@ -170,7 +174,7 @@ def test_release_is_gradual_monotone_after_lease_expiry():
     a one-beat 1→0 drop would fling the arm back to the motion controller."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=0.2, takeover_s=0.5, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=0.2, takeover_s=0.5, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     while driver.weight < 1.0:  # refresh the lease every beat while ramping up
         driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
@@ -193,7 +197,9 @@ def test_release_is_gradual_monotone_after_lease_expiry():
 
 def _driver_at_full_weight(clock, *, lease_s=0.2, takeover_s=0.5):
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=lease_s, takeover_s=takeover_s, now_ns=lambda: clock[0])
+    driver = attended(
+        G1Driver(arm, grip, lease_s=lease_s, takeover_s=takeover_s, now_ns=lambda: clock[0])
+    )
     while driver.weight < 1.0:
         driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
         clock[0] += DT_NS
@@ -226,7 +232,7 @@ def test_a_stalled_tick_does_not_spend_the_whole_takeover_ramp():
     up, with the lease still alive, adds one beat on the next tick."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, takeover_s=0.5, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, takeover_s=0.5, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     clock[0] += DT_NS
     driver.tick()
@@ -257,8 +263,8 @@ def test_reset_at_full_weight_releases_gradually_and_needs_a_fresh_command():
     assert arm.last_weight == pytest.approx(1.0 - 9 * beat)  # back up, one beat
 
 
-def test_reset_midway_through_a_lease_release_keeps_the_weight():
-    """G1H-3: a reset that arrives while the weight is ramping down after a
+def test_arming_midway_through_a_lease_release_keeps_the_weight():
+    """G1H-3, HLT-6: an `operator_arm` that arrives while the weight is ramping down after a
     lease expiry re-arms the driver without changing the weight on the bus."""
     clock = [0]
     driver, arm = _driver_at_full_weight(clock)
@@ -267,8 +273,7 @@ def test_reset_midway_through_a_lease_release_keeps_the_weight():
         driver.tick()
     before = arm.last_weight
     assert driver.armed is False and 0.0 < before <= 0.5
-    driver.on_reset()
-    assert driver.armed is True
+    assert operator_arm(driver)
     clock[0] += DT_NS
     driver.tick()
     assert arm.last_weight == pytest.approx(before - DT_NS / 0.5e9)
@@ -278,23 +283,27 @@ def test_reset_midway_through_a_lease_release_keeps_the_weight():
 def test_startup_without_lowstate_awaits_instead_of_mismatch():
     """G1-D-r1 def.3/HWP-8: before the first rt/lowstate (mode_machine
     None) the driver awaits — reason awaiting_state, no following, weight
-    0 — and does NOT latch; the first valid state follows. An integer that
-    is present and wrong stays the latched refusal."""
+    0 — and does NOT latch; HLT-6: with no state there is nothing to arm. An
+    integer that is present and wrong stays the latched refusal."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, takeover_s=0.1, now_ns=lambda: clock[0])
-    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     arm.mode_machine = None  # no lowstate yet (Sdk2ArmBus startup shape)
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, takeover_s=0.1, now_ns=lambda: clock[0]))
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     for _ in range(5):
         clock[0] += DT_NS
         out = driver.tick()
     assert out["reason"] and "awaiting_state" in out["reason"]
-    assert out["weight"] == 0.0 and driver.armed is True  # awaiting, not latched
+    assert out["weight"] == 0.0 and not operator_arm(driver)
     arm.mode_machine = MODE_MACHINE_REQUIRED  # first lowstate arrives
+    clock[0] += DT_NS
+    assert "disarmed" in driver.tick()["reason"]
+    assert operator_arm(driver)
+    driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     for _ in range(12):
         clock[0] += DT_NS
         out = driver.tick()
-    assert out["reason"] is None and out["weight"] > 0.5  # follows without reset
+    assert out["reason"] is None and out["weight"] > 0.5
     arm.mode_machine = 7
     clock[0] += DT_NS
     out = driver.tick()
@@ -307,7 +316,7 @@ def test_gripper_freezes_at_current_position_on_lease_expiry():
     continued travel toward the last command."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=0.2, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=0.2, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     driver.on_gripper_cmd(1.0)  # CONTRACT: closed
     for _ in range(3):  # partially converged — mid-travel when the lease dies
@@ -328,7 +337,7 @@ def test_joint_state_is_nine_and_names_match_the_wire():
     order — 7 right-arm radians then the two Dex1-1 finger meters."""
     clock = [0]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     driver.on_gripper_cmd(1.0)
     for _ in range(80):
@@ -380,7 +389,7 @@ def test_bridge_info_clock_is_hardware_monotonic():
     honestly labeled — never described as simulator time."""
     clock = [123_000]
     arm, grip = LoopbackArmBus(), LoopbackGripperBus()
-    driver = G1Driver(arm, grip, lease_s=10.0, now_ns=lambda: clock[0])
+    driver = attended(G1Driver(arm, grip, lease_s=10.0, now_ns=lambda: clock[0]))
     driver.on_joint_cmd(np.zeros(7, dtype=np.float32))
     out = driver.tick()
     assert out["bridge_info"]["clock"] == "hardware_monotonic"

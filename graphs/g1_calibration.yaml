@@ -9,7 +9,8 @@
 # the driver refuses that until the waist decision (#706) is made.
 #
 # The operator starts `operator-stop` in a second terminal, before the robot is
-# powered; the command is at the top of its source file (SPEC 560 HLT-4).
+# powered; the command is at the top of its source file. Until they type `arm`,
+# nothing moves (SPEC 560 HLT-4 to HLT-7).
 nodes:
 - id: operator-stop
   path: dynamic
@@ -23,6 +24,8 @@ nodes:
   outputs:
   - halt
   - operator_reset
+  - operator_present
+  - operator_arm
 - id: g1-sysid
   path: ../src/aisle/hardware/sysid_node.py
   inputs:
@@ -70,6 +73,12 @@ nodes:
       queue_size: 100
     operator_reset:
       source: operator-stop/operator_reset
+      queue_size: 100
+    operator_present:
+      source: operator-stop/operator_present
+      queue_size: 1
+    operator_arm:
+      source: operator-stop/operator_arm
       queue_size: 100
   outputs:
   - joint_state

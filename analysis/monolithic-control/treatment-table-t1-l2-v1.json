@@ -1,5 +1,5 @@
 {
-  "immutable_id": "sha256:4c6ea7024ab4d2b2a4da2788b2500c978b6e7ac1567a822411277582c45b741b",
+  "immutable_id": "sha256:f9eb55ba65aef0e1a176cf8935ca4d4867bd3c3579b19d0230e78bdb118c6867",
   "rows": [
     {
       "analysis": "the manipulated factor (SPEC 500 primary contrast)",
@@ -17,7 +17,7 @@
       "justification": "part of the bundled treatment; absence is a declared property, not missing data (MON-12)",
       "monolithic": "src/aisle/harness/monolith.py#sha256:a19225bef036fd797208c8c1f35cf08165aab8e0dc3ab36282172b737206bbf3",
       "surface": "static validation and diagnostics",
-      "typed": "src/aisle/harness/validate.py#sha256:7725fee8b77ae9be84a4af57e376e3848dc2253a78c83c71a923df55e1d76259"
+      "typed": "src/aisle/harness/validate.py#sha256:d25c8fec729f6a469006bfb39f11d062ff1f0ddb66a9221df7b0b9a2f389761f"
     },
     {
       "analysis": "treatment property",

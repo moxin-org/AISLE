@@ -1,4 +1,4 @@
-"""The operator's keyboard (SPEC 560 HLT-1, HLT-2, HLT-4; ADR-77)."""
+"""The operator's keyboard (SPEC 560 HLT-1, HLT-2, HLT-4 to HLT-6; ADR-77)."""
 
 import json
 
@@ -6,7 +6,13 @@ import pyarrow as pa
 import pytest
 
 from aisle.hardware.halt import halt_id_of, reset_request
-from aisle.nodes.operator_stop import ANSWER_TIMEOUT_NS, Console, read_json, serve
+from aisle.nodes.operator_stop import (
+    ANSWER_TIMEOUT_NS,
+    PRESENT_EVERY_NS,
+    Console,
+    read_json,
+    serve,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -15,6 +21,7 @@ class Desk:
     def __init__(self):
         self.now = 10**9
         self.sent = []
+        self.present = []  # when it said that it is there
         self.trace = False
         self.console = Console("tester", lambda: self.now)
 
@@ -169,11 +176,19 @@ STOP = {"type": "STOP", "id": None}
 
 def run(desk, events=(), keys=(), answers=True, show=None):
     keys, shown = list(keys), []
+
+    def send(topic, body):
+        if topic == "operator_present":
+            assert body["operator"] == "tester"
+            desk.present.append(body["stamp_ns"])
+        else:
+            desk.sent.append((topic, body))
+
     serve(
         FakeNode(desk, events, answers),
         desk.console,
         lambda: keys.pop(0) if keys else "",
-        lambda topic, body: desk.sent.append((topic, body)),
+        send,
         show or shown.append,
         lambda: desk.sent.append(("signals held", {})) if desk.trace else None,
     )
@@ -235,3 +250,80 @@ def test_it_reads_the_driver_and_the_keys(desk):
     run(desk, events, ["", "", "reset\n"])
     assert desk.topics == ["operator_reset", "halt"]
     assert desk.sent[0][1]["halt_id"] == "gateway-1"
+
+
+def disarmed(desk, name="d1", **changes):
+    info = {"halted": False, "armed": False, "disarm_id": name, "reason": "disarmed"}
+    desk.console.on_bridge_info({**info, **changes})
+
+
+def test_the_word_and_enter_arm_the_release_the_driver_named(desk):
+    """HLT-6: and from then on every key halts again."""
+    disarmed(desk)
+    desk.type("arm\n")
+    assert desk.topics == ["operator_arm"]
+    body = desk.sent[0][1]
+    assert body["disarm_id"] == "d1" and body["operator"] == "tester"
+    desk.type("a")
+    assert desk.topics == ["operator_arm", "halt"]
+
+
+@pytest.mark.parametrize("text", [" ", "reset", "x", "\n", "ar\n", "A"])
+def test_any_other_key_halts_a_disarmed_driver_too(desk, text):
+    """HLT-1."""
+    disarmed(desk)
+    desk.type(text)
+    assert "halt" in desk.topics and "operator_arm" not in desk.topics
+
+
+def test_another_release_forgets_what_was_typed(desk):
+    """HLT-6: Enter must not clear a fault the operator has not read about. The
+    same state said again, as after a console joined, changes nothing."""
+    disarmed(desk)
+    desk.type("ar")
+    disarmed(desk)
+    desk.type("m")
+    disarmed(desk, "d2")
+    desk.type("\n")
+    assert desk.topics == ["halt"]
+
+
+def test_during_a_halt_only_the_reset_counts(desk):
+    """HLT-4, HLT-6: first the halt, then the arming, each on its own word."""
+    desk.halted("released")
+    disarmed(desk, halted=True)
+    desk.type("reset\n")
+    disarmed(desk, "d2")
+    desk.type("arm\n")
+    assert desk.topics == ["halt", "operator_reset", "operator_arm"]
+    assert desk.sent[-1][1]["disarm_id"] == "d2"
+
+
+def test_an_arm_without_effect_is_reported_and_can_be_tried_again(desk):
+    """HLT-6: the driver sees a fault, for example."""
+    disarmed(desk)
+    desk.type("arm\n")
+    desk.now += ANSWER_TIMEOUT_NS + 1
+    desk.console.check()
+    assert "NOT ARMED" in desk.said[-1]
+    desk.type("arm\n")
+    assert desk.topics == ["operator_arm"] * 2
+
+
+def test_a_confirmed_arm_is_not_reported_as_failed(desk):
+    """HLT-6."""
+    disarmed(desk)
+    desk.type("arm\n")
+    desk.console.on_bridge_info({"halted": False, "armed": True, "disarm_id": None, "reason": None})
+    desk.now += ANSWER_TIMEOUT_NS + 1
+    desk.console.check()
+    assert not any("NOT ARMED" in line for line in desk.said)
+
+
+def test_it_says_that_it_is_there_while_it_reads_keys_and_not_after(desk):
+    """HLT-5: at least every 0.2 s; not while it only waits for the last answer."""
+    start = desk.now
+    run(desk, [None] * 100, keys=[""] * 100 + [None], answers=False)
+    assert desk.present[0] == start and PRESENT_EVERY_NS <= 200_000_000
+    assert max(b - a for a, b in zip(desk.present, desk.present[1:], strict=False)) <= 200_000_000
+    assert desk.present[-1] <= start + 100 * 20_000_000 < desk.now - 10**9

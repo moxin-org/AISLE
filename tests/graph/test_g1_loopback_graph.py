@@ -24,7 +24,22 @@ def _q(source: str) -> dict:
     return {"source": source, "queue_size": 100}
 
 
-def _graph(tmp_path: Path, record_out: Path, driver: str, start: str = "") -> Path:
+def with_operator(nodes: list[dict], rearm_s: float = 1000.0) -> list[dict]:
+    """The graph with somebody who is there and arms the driver (HLT-5, HLT-6)."""
+    driver = next(node for node in nodes if node["id"] == "g1-driver")
+    driver["inputs"]["operator_present"] = {"source": "operator/operator_present", "queue_size": 1}
+    driver["inputs"]["operator_arm"] = _q("operator/operator_arm")
+    operator = {
+        "id": "operator",
+        "path": str(FIXTURE_NODES / "g1_operator.py"),
+        "inputs": {"tick": "dora/timer/millis/50", "bridge_info": _q("g1-driver/bridge_info")},
+        "outputs": ["operator_present", "operator_arm"],
+        "env": {"OPERATOR_REARM_S": str(rearm_s)},
+    }
+    return [*nodes, operator]
+
+
+def _graph(tmp_path: Path, record_out: Path, driver: str, start: str = "", operator=True) -> Path:
     recorded = {
         "joint_state": "g1-driver/joint_state",
         "bridge_info": "g1-driver/bridge_info",
@@ -78,6 +93,8 @@ def _graph(tmp_path: Path, record_out: Path, driver: str, start: str = "") -> Pa
             "env": {"RECORDER_OUT": str(record_out), "RECORDER_DURATION_S": "6"},
         },
     ]
+    if operator:
+        nodes = with_operator(nodes, rearm_s=0.8)  # after the script's reset
     graph = tmp_path / "dataflow.yaml"
     graph.write_text(yaml.safe_dump({"nodes": nodes}, sort_keys=False))
     return graph
@@ -113,13 +130,27 @@ def test_an_arm_that_starts_away_from_home_keeps_the_speed_limit(records):
     assert speed.max() <= max(LIMITS.qdot_max[:7]) * 1.1
 
 
-def test_silence_ends_the_lease_and_only_a_reset_brings_the_arm_back(records):
-    """G1H-3, TC-6: the reason leaves the process and the reset is refused."""
-    reasons = [json.loads(r["text"])["reason"] for r in records if r["id"] == "bridge_info"]
-    refused = [r for r in records if r["id"] == "reset_refused"]
-    assert [bool(reason) for reason in reasons] == [False, True, False]
-    assert "lease_expired" in reasons[1]
-    assert [r["metadata"]["request_id"] for r in refused] == ["r1"]
+def test_silence_ends_the_lease_and_only_the_operator_brings_the_arm_back(records):
+    """G1H-3, TC-6, HLT-6: the reason leaves the process and the reset is refused."""
+    infos = [json.loads(r["text"]) for r in records if r["id"] == "bridge_info"]
+    states = [(info["armed"], (info["reason"] or "").partition(":")[0]) for info in infos]
+    changes = [s for s, before in zip(states, [None, *states], strict=False) if s != before]
+    assert changes == [(False, "disarmed"), (True, ""), (False, "lease_expired"), (True, "")]
+    (refused,) = [r["metadata"] for r in records if r["id"] == "reset_refused"]
+    assert refused["request_id"] == "r1" and "operator_arm" in refused["reason"]
+
+
+@pytest.mark.parametrize("driver", ["g1_driver.py", "gated_g1.py"])
+def test_without_an_operator_nothing_moves(tmp_path, dataflow, driver):
+    """HLT-5, HLT-6, HLT-7: whatever the graph sends, plain reset included."""
+    out = tmp_path / "records.jsonl"
+    path = _graph(tmp_path, out, driver, operator=False)
+    dataflow.run_until_settled(path, out, deadline_s=60)
+    records = dataflow.read(out)
+    assert len([r for r in records if r["id"] == "joint_cmd_safe"]) > HOLD_TICKS
+    assert [r for r in records if r["id"] == "reset_refused"]
+    _, arm = _arm(records)
+    assert np.abs(arm - arm[0]).max() < 1e-6
 
 
 @pytest.mark.parametrize("records", ["gated_g1.py"], indirect=True)

@@ -61,10 +61,11 @@ class Excitation:
 
     def on_reason(self, reason: str | None) -> None:
         """The driver's `bridge_info` reason; None means it would follow. Only
-        a robot that has not answered yet is worth waiting for: every other
-        reason stays until a reset."""
+        a robot that has not answered yet, or an operator who has not armed the
+        driver yet (HLT-6), is worth waiting for: another reason is a fault."""
         self._driver_ready = reason is None
-        waiting = not self._started and reason is not None and "awaiting_state" in reason
+        waits = ("awaiting_state", "disarmed")
+        waiting = not self._started and reason is not None and reason.startswith(waits)
         if reason is not None and not waiting:
             self._end(f"the driver does not follow: {reason}")
 
@@ -75,12 +76,14 @@ class Excitation:
         self._end(f"input {name} closed")
 
     def next_command(self) -> np.ndarray | None:
-        if self.result is not None or not self._driver_ready or self._pose is None:
+        if self.result is not None or self._pose is None:
             return None
         if not self._started:
             away = float(np.abs(self._pose - self._home[: self._n]).max())
             if not away <= START_RAD:  # NaN too
                 self._end(f"a joint is {away:.2f} rad from the home pose; bring the arm home first")
+                return None
+            if not self._driver_ready:
                 return None
             self._started = True
         lag = np.abs(self._pose - self._command[: self._n])

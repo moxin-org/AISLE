@@ -7,6 +7,8 @@ it settles where the PD torque plus the feedforward balances the load."""
 
 import numpy as np
 import pytest
+from g1_operator import arm as operator_arm
+from g1_operator import attended
 
 from aisle.hardware.g1_gravity import right_arm_gravity
 from aisle.nodes.budget_guard import load_limits
@@ -58,7 +60,7 @@ class SaggingArm:
 
 def _run(arm, target, ticks, clock=None, driver=None):
     clock = clock if clock is not None else [0]
-    driver = driver or G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: clock[0])
+    driver = driver or attended(G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: clock[0]))
     for _ in range(ticks):
         driver.on_joint_cmd(np.asarray(target, dtype=np.float32))
         clock[0] += DT_NS
@@ -171,7 +173,7 @@ def test_the_driver_never_asks_for_more_speed_than_the_guard_allows():
 def test_the_driver_lets_go_when_the_command_runs_away_from_the_arm():
     """G1H-3, HWP-6 (#722): the driver follows the newest target, not the path
     to it. An arm that is left behind would cut the corner, so it is let go,
-    gradually, with the reason, and only a reset brings it back."""
+    gradually, with the reason, and only the operator brings it back."""
     arm = SaggingArm(HOME)
     driver, clock = _run(arm, HOME, 100)
     arm.blocked = True
@@ -183,6 +185,9 @@ def test_the_driver_lets_go_when_the_command_runs_away_from_the_arm():
     _run(arm, HOME, 100, clock, driver)
     assert driver.weight == 0.0
     driver.on_reset()
+    _run(arm, HOME, 100, clock, driver)
+    assert driver.weight == 0.0
+    assert operator_arm(driver)
     _run(arm, HOME, 100, clock, driver)
     assert driver.reason is None and driver.weight == 1.0
 
