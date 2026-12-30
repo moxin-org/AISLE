@@ -267,8 +267,9 @@ codes = ["PERCEPTION_RUNG_VIOLATION"]
 codes = ["HALT_UNWIRED"]
 embodiment = "g1_right"
 
+# an answer that is not published cannot reach the operator either
 [halt_unwired_answer_dropped]
-codes = ["HALT_UNWIRED"]
+codes = ["HALT_UNWIRED", "OPERATOR_UNWIRED"]
 embodiment = "g1_right"
 
 [halt_unwired_driver_cannot_halt]
@@ -281,3 +282,12 @@ codes = ["HALT_PRODUCER_FORBIDDEN", "SCHEMA_MISMATCH"]
 
 [halt_reset_forbidden]
 codes = ["HALT_RESET_FORBIDDEN", "SCHEMA_MISMATCH"]
+
+# HLT-7 (SPEC 560): the operator has to be able to stop and arm a hardware
+# driver, and nobody else may send what only the operator may send.
+[operator_unwired]
+codes = ["OPERATOR_UNWIRED"]
+embodiment = "g1_right"
+
+[operator_input_forbidden]
+codes = ["OPERATOR_INPUT_FORBIDDEN", "SCHEMA_MISMATCH"]

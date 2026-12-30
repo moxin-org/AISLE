@@ -1,8 +1,8 @@
 # G1-D (ADR-g1-driver): the Unitree G1 hardware bridge behind the same
 # topic surface as the sim bridge — SPEC 010's sim->real node-swap claim,
 # right-arm edition. Free-run by design (ADR-30 lockstep is a sim
-# instrument); reset REFUSES (hardware has no teleport, TC-6/ADR-34) and
-# doubles as the explicit lease re-arm. Lease watchdog + gradual arm_sdk
+# instrument); reset REFUSES (hardware has no teleport, TC-6/ADR-34), and only
+# the operator arms the driver (SPEC 560 HLT-6). Lease watchdog + gradual arm_sdk
 # weight takeover/release + mode_machine 15 gate live in the node.
 id: g1-driver
 kind: node
@@ -15,6 +15,8 @@ inputs:
   reset: {schema: reset_request_u32, rate_hz: 1}
   halt: {schema: json_utf8, rate_hz: 1}
   operator_reset: {schema: json_utf8, rate_hz: 1}
+  operator_present: {schema: json_utf8, rate_hz: 7}
+  operator_arm: {schema: json_utf8, rate_hz: 1}
 outputs:
   joint_state: {schema: jointvec_f32, latency_class: hard_rt}
   gripper_state: {schema: scalar_f32, latency_class: hard_rt}

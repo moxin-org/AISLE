@@ -1227,30 +1227,81 @@ def halt_errors(nodes: list[dict], manifests: dict[str, dict]) -> list[dict]:
         for i in named.union(*producers.values())
         if _halt_manifest(i, manifests).get("origin") == "agent-authored"
     )
-    errors = [_halt_forbidden(i) for i in forbidden] + _operator_reset_errors(by_id, manifests)
+    errors = [_halt_forbidden(i) for i in forbidden]
+    errors += _operator_input_errors(by_id, manifests)
     for driver in drivers:
         errors += _halt_driver_errors(driver, producers[driver], set(forbidden), by_id, manifests)
     return errors
 
 
-def _operator_reset_errors(by_id: dict, manifests: dict) -> list[dict]:
-    """HLT-4: in every graph, whoever writes the topic or is wired to its input."""
-    port = "operator_reset"
+#: What only the operator may send, with the code for anybody else.
+OPERATOR_INPUTS = {
+    "operator_reset": "HALT_RESET_FORBIDDEN",
+    "operator_present": "OPERATOR_INPUT_FORBIDDEN",
+    "operator_arm": "OPERATOR_INPUT_FORBIDDEN",
+}
+
+
+def _operator_input_errors(by_id: dict, manifests: dict) -> list[dict]:
+    """HLT-4, HLT-7: in every graph, whoever writes the topic or is wired to its input."""
+    return [
+        {
+            "code": code,
+            "node": i,
+            "detail": f"{i} produces `{port}`, and only the operator may (HLT-4, HLT-7)",
+            "hint": f"wire `{OPERATOR_ID}/{port}` and remove the output",
+        }
+        for port, code in OPERATOR_INPUTS.items()
+        for i in _port_producers(port, by_id)
+        if i not in by_id or _halt_manifest_id(i, manifests) != OPERATOR_ID
+    ]
+
+
+def _port_producers(port: str, by_id: dict) -> list[str]:
     producers = {i for i, node in by_id.items() if port in (node.get("outputs") or [])}
     for node in by_id.values():
         if port in (node.get("inputs") or {}):
             source = _input_source(node["inputs"][port]) or ""
             producers.add(source.partition("/")[0] or str(node["inputs"][port]))
+    return sorted(producers)
+
+
+def _operator_unwired_errors(driver: str, by_id: dict, manifests: dict) -> list[dict]:
+    """HLT-7: one operator stop node that sends the driver everything it may send
+    and hears what the driver says."""
+    inputs = by_id[driver].get("inputs") or {}
+    sources = {port: _input_source(raw) or "" for port, raw in inputs.items()}
+    # by its own id and input names: the program joins the graph and listens under these
+    console = by_id.get(OPERATOR_ID)
+    if console is None:
+        missing = [f"the node {OPERATOR_ID}"]
+    else:
+        halts = any(_is_halt(p) and s == f"{OPERATOR_ID}/halt" for p, s in sources.items())
+        missing = [] if halts else [f"{OPERATOR_ID}/halt -> {driver}"]
+        missing += [
+            f"{OPERATOR_ID}/{port} -> {driver}/{port}"
+            for port in OPERATOR_INPUTS
+            if sources.get(port) != f"{OPERATOR_ID}/{port}"
+        ]
+        heard = console.get("inputs") or {}
+        missing += [
+            f"{driver}/{port} -> {OPERATOR_ID}/{port}"
+            for port in ("halt_done", "bridge_info")
+            if port not in heard or _input_source(heard[port]) != f"{driver}/{port}"
+        ]
+        if console.get("path") != "dynamic":  # started by dora it has no keyboard
+            missing.append(f"`path: dynamic` on {OPERATOR_ID}")
+    if not missing:
+        return []
     return [
         {
-            "code": "HALT_RESET_FORBIDDEN",
-            "node": i,
-            "detail": f"{i} produces `{port}`, and only the operator ends a halt (HLT-4)",
-            "hint": f"wire `{OPERATOR_ID}/{port}`, or leave the input out: the halt then ends "
-            "when a person stops the driver",
+            "code": "OPERATOR_UNWIRED",
+            "node": driver,
+            "detail": f"the operator cannot stop or arm {driver} (HLT-7); missing: "
+            + ", ".join(missing),
+            "hint": f"add `{OPERATOR_ID}` with `path: dynamic` as graphs/g1_calibration.yaml "
+            "does; without it the driver never takes the arm",
         }
-        for i in sorted(producers)
-        if i not in by_id or _halt_manifest_id(i, manifests) != OPERATOR_ID
     ]
 
 
@@ -1261,7 +1312,7 @@ def _halt_driver_errors(
     if "halt" not in manifest.get("inputs", {}) or "halt_done" not in manifest.get("outputs", {}):
         detail = f"{driver} is a hardware driver that cannot be halted (HLT-1)"
         return [_halt_unwired(driver, detail, "use a driver with `halt` in and `halt_done` out")]
-    errors = []
+    errors = _operator_unwired_errors(driver, by_id, manifests)
     if "halt_done" not in (by_id[driver].get("outputs") or []):
         detail = f"{driver} does not publish `halt_done`: dora would drop every answer (HLT-2)"
         errors.append(_halt_unwired(driver, detail, "add `halt_done` to the node's outputs"))

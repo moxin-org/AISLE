@@ -5,6 +5,8 @@ import json
 
 import numpy as np
 import pytest
+from g1_operator import arm as operator_arm
+from g1_operator import attended, leave
 
 from aisle.harness.gateway_wire import (
     DriverVerifier,
@@ -31,13 +33,15 @@ class Rig:
         capability = mint_capability("test")
         self.arm = LoopbackArmBus(now_ns=lambda: self.now)
         self.arm.q = self.arm.target = HOME[:7].copy()
-        self.driver = GatedG1Driver(
-            self.arm,
-            LoopbackGripperBus(),
-            gateway=LiveGateway(capability, LIMITS, self.audit),
-            verifier=DriverVerifier(capability, LIMITS),
-            receipts=self.receipts,
-            now_ns=lambda: self.now,
+        self.driver = attended(
+            GatedG1Driver(
+                self.arm,
+                LoopbackGripperBus(),
+                gateway=LiveGateway(capability, LIMITS, self.audit),
+                verifier=DriverVerifier(capability, LIMITS),
+                receipts=self.receipts,
+                now_ns=lambda: self.now,
+            )
         )
 
     def step(self, joints=None, grip=None, age_ns=0, stamped=True):
@@ -177,10 +181,41 @@ def test_the_reference_does_not_walk_while_the_arm_is_released(rig):
     for _ in range(60):
         rig.step(HOME, grip=0.0)
     rig.driver.on_reset("r1")
+    assert not rig.driver.armed
+    rig.driver.on_joint_cmd(HOME + 0.05, rig.now)  # before the operator armed
+    assert operator_arm(rig.driver) and rig.driver.target is None
+    rig.driver.tick()
+    assert rig.driver.target is None
     rig.step(HOME, grip=0.0)
     assert rig.driver.grip_target > 0.8
-    cleared = [r["cleared"] for r in rig.rows(1) if r["decision"] == "reset"]
-    assert len(cleared) == 1 and "lease_expired" in cleared[0]
+    rows = [r for r in rig.rows(1) if r["decision"] in ("reset", "operator_arm")]
+    assert [r["reason"] for r in rows] == ["armed", "refused_disarmed", "armed"]
+    assert "tester" in rows[-1]["request"]
+
+
+@pytest.mark.parametrize("stream", ["audit", "receipts"])
+def test_nothing_is_armed_without_a_record(rig, stream):
+    """HLT-6, THR-7."""
+    for _ in range(60):
+        rig.step(HOME)
+    for _ in range(LEASE_TICKS):
+        rig.step()
+    getattr(rig, stream).close()
+    for _ in range(60):
+        rig.step(HOME)
+    assert not operator_arm(rig.driver)
+    assert rig.arm.last_weight == 0.0
+
+
+def test_an_operator_who_vanishes_halts_the_arm_on_record(rig):
+    """HLT-5, THR-8."""
+    for _ in range(60):
+        rig.step(HOME)
+    leave(rig.driver)
+    answers = [a for _ in range(200) for a in rig.step(HOME + 0.01)["halt_done"]]
+    assert [a["outcome"] for a in answers] == ["held"] and rig.arm.last_weight == 1.0
+    halts = [r["halt_id"] for r in rig.rows(1) if r["decision"] == "halt"]
+    assert halts == [answers[0]["halt_id"]] and halts[0].startswith("operator-absent-")
 
 
 def test_shutdown_is_on_record_and_applies_nothing_more(rig):
@@ -292,3 +327,17 @@ def test_a_record_that_fails_with_the_operators_reset_still_lets_go(rig):
     for _ in range(100):
         rig.step(HOME)
     assert rig.arm.last_weight == 0.0 and not rig.driver.halted
+
+
+def test_an_arming_that_does_not_count_drops_no_command(rig):
+    """HLT-6: it changes nothing, but it is on record."""
+    for _ in range(60):
+        rig.step(HOME)
+    rig.now += DT_NS
+    rig.driver.on_joint_cmd(HOME + 0.01, rig.now)
+    assert not operator_arm(rig.driver)
+    rig.driver.tick()
+    assert rig.driver.target == pytest.approx(HOME[:7] + 0.01, abs=1e-6)
+    assert rig.rows(1)[-1]["channel"] == "joint_cmd"
+    armings = [r["reason"] for r in rig.rows(1) if r["decision"] == "operator_arm"]
+    assert armings == ["armed", "ignored"]

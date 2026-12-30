@@ -218,3 +218,36 @@ still pretend to be the console.
 
 **Not done.** No code. The three waivers go with it, and it has to land before an arm is
 powered.
+
+## Amendment 2026-12-30 — the operator arms the driver
+
+The code for HLT-5 to HLT-7. `arming.py` keeps who is there and which release the driver
+is in, `g1_driver.py` and `gated_g1.py` ask it, `operator_stop.py` says that it is there
+and has the word `arm`, `validate.py` has OPERATOR_UNWIRED and OPERATOR_INPUT_FORBIDDEN.
+The three waivers are gone.
+
+**Where the text left a choice** (CON-15)
+
+1. **A driver that is armed but does not have the arm is disarmed when the operator
+   leaves.** There is nothing to hold, and whoever comes back arms again.
+2. **A gap is noticed before it is closed.** A console that comes back after more than a
+   second does not hide that it was away, even if no tick had seen it.
+3. **Another fault during a release is another release**, with a new `disarm_id`.
+4. **A halt while the operator's own reset is letting the arm go still takes it back into
+   a hold.** The arm has not been let go yet, and the operator who presses a key then sees
+   it drop. After any other release a halt does not take it, as before, and not either
+   when the operator has armed meanwhile but no command has come.
+5. **Arming looks at the robot's state at that moment**, and the gated driver refuses when
+   it can no longer record (THR-7).
+6. **The console sends every 0.15 s**, because CON-4 keeps JSON topics below 10 Hz.
+7. **`arm` and Enter** is typed like `reset`, only while the driver says that it is
+   disarmed. The letters of the word do not halt then; every other key does.
+8. **The calibration refuses an arm that is away from home before it is armed**, so that
+   nobody has to arm to see the refusal.
+
+9. **One console serves one driver**, under the id `operator-stop`, with `path: dynamic`
+   and inputs named `halt_done` and `bridge_info`, because the program knows no others.
+
+**Checked.** Loopback arm in live dataflows: a real console in a pseudo-terminal, one that
+is killed with SIGKILL, and graphs with no operator, in which nothing moves.
+`hardware_dry_run` only.

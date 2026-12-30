@@ -9,6 +9,7 @@ torso motion, so a passed rehearsal does not show that those are harmless.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 import numpy as np
@@ -141,8 +142,12 @@ def record(truth: Truth, hold: np.ndarray, amplitude: float, seed: int) -> list[
     rng = np.random.default_rng(seed)
     arm = RecordingArmBus(SimulatedArm(truth, hold, seed, lambda: clock[0]), lambda: clock[0])
     driver = G1Driver(arm, LoopbackGripperBus(), now_ns=lambda: clock[0])
+    operator = {"operator": "rehearsal"}  # HLT-5, HLT-6: nobody is at a keyboard here
+    driver.on_operator_present(json.dumps(operator))
+    driver.on_operator_arm(json.dumps({**operator, "disarm_id": driver.arming.disarm_id}))
     for target in excitation(hold, amplitude, *arm_limits()):
         clock[0] += DT_NS + int(rng.integers(-TICK_JITTER_NS, TICK_JITTER_NS))
+        driver.on_operator_present(json.dumps(operator))
         driver.on_joint_cmd(target)
         driver.tick()
     return arm.records

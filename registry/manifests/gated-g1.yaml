@@ -14,6 +14,8 @@ inputs:
   reset: {schema: reset_request_u32, rate_hz: 1}
   halt: {schema: json_utf8, rate_hz: 1}
   operator_reset: {schema: json_utf8, rate_hz: 1}
+  operator_present: {schema: json_utf8, rate_hz: 7}
+  operator_arm: {schema: json_utf8, rate_hz: 1}
 outputs:
   joint_state: {schema: jointvec_f32, latency_class: hard_rt}
   gripper_state: {schema: scalar_f32, latency_class: hard_rt}

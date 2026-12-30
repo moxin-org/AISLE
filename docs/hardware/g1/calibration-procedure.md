@@ -49,7 +49,9 @@ good on a violation, a driver refusal or a joint that does not follow.
    is a software double away from home, so `g1-sysid` must refuse, and
    `bus.jsonl` must hold its header line only. Stop it with Ctrl-C.
 3. Empty the folder, set `AISLE_G1_NETWORK_INTERFACE` in the graph to the robot's
-   interface, bring the arm home and run it again. Until the waist decision
+   interface, bring the arm home, start the operator's console in a second terminal
+   (its command is at the top of `src/aisle/nodes/operator_stop.py`) and run it again.
+   The motion begins when the operator types `arm` and Enter. Until the waist decision
    (issue #706) the driver refuses a real interface, so this step is `pending`.
 4. `uv run python tools/g1_sysid.py fit out/g1-calibration/bus.jsonl`. It refuses
    an incomplete log.

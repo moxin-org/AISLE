@@ -1,7 +1,21 @@
 nodes:
+- id: operator-stop
+  path: dynamic
+  inputs:
+    halt_done: g1-driver/halt_done
+    bridge_info: g1-driver/bridge_info
+  outputs:
+  - halt
+  - operator_reset
+  - operator_present
+  - operator_arm
 - id: g1-driver
   inputs:
     tick: dora/timer/millis/10
+    halt: operator-stop/halt
+    operator_reset: operator-stop/operator_reset
+    operator_present: operator-stop/operator_present
+    operator_arm: operator-stop/operator_arm
   outputs:
   - joint_state
   - bridge_info

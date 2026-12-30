@@ -460,3 +460,10 @@ operator reset (issue #562, HLT-4): the validator refuses any other producer of
 the input. The treatment tables pin the validator's hash and move with it. Only identity,
 predecessor lineage and those bindings move. Every pending gate is unchanged and the
 records authorize no collection.
+
+BND v31, CSE v53 and pilot v39 supersede BND v30, CSE v52 and pilot v38 after the arming
+by the operator (issue #562, HLT-5 to HLT-7): the validator refuses a hardware graph
+without the operator's console and any other producer of its messages, and the manifests
+of `operator-stop` and the two G1 drivers declare them. The treatment tables pin the
+validator's hash and move with it. Only identity, predecessor lineage and those bindings
+move. Every pending gate is unchanged and the records authorize no collection.

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from test_g1_loopback_graph import with_operator
 
 from aisle.hardware.sysid_rehearsal import random_truth
 
@@ -83,7 +84,7 @@ def _run(
         },
     ]
     graph = tmp_path / "dataflow.yaml"
-    graph.write_text(yaml.safe_dump({"nodes": nodes}, sort_keys=False))
+    graph.write_text(yaml.safe_dump({"nodes": with_operator(nodes)}, sort_keys=False))
     dataflow.run_until_settled(graph, out, deadline_s=240)
     result = next(r for r in dataflow.read(out) if r["id"] == "result")
     return json.loads(result["text"]), log

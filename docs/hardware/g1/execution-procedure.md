@@ -34,9 +34,13 @@ A `halt` (SPEC 560) is not a release: the arm stays powered and holds until the
 operator's reset, and the reset then lets it go. Support the arm, and the load, before the
 reset. A plain `reset` is refused during a halt. The operator's keyboard is
 `src/aisle/nodes/operator_stop.py`, started in a terminal of its own before the robot is
-powered: every key halts, leaving it halts, and `reset` with Enter ends a halt. After that
-no command moves the arm before a plain `reset` re-arms the driver. When it says
-"no answer", or does not run, only the physical estop stops the arm. A halted
+powered. Without it the driver never takes the arm (HLT-5). The driver starts disarmed:
+`arm` with Enter lets the next command take the arm (HLT-6). From then on every key halts,
+leaving halts, and a console that is killed or frozen is missed within about a second and
+halts too. `reset` with Enter ends a halt and lets the arm go. After that, and after every
+other release, nothing moves before the operator arms again: read the reason first. When
+it says "no answer", only the physical estop stops the arm. The console shows that a
+program runs, not that somebody watches: stay at it. A halted
 arm that presses on something keeps pressing with up to 9 Nm; the physical estop ends that.
 
 Roles on equipment day: physical safety operator (estop authority),
