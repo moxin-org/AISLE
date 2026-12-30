@@ -1,0 +1,8 @@
+nodes:
+- id: g1-driver
+  inputs:
+    tick: dora/timer/millis/10
+  outputs:
+  - joint_state
+  - bridge_info
+  - halt_done

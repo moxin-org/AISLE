@@ -18,6 +18,9 @@ Three SO-101 gaps are closed here by design (outer-loop entry #2):
 - `mode_machine` must be 15 (asset `g1_29dof_mode_15_with_dex1_1`); any
   other value refuses torque and says why in `bridge_info`/telemetry.
 
+A `halt` (SPEC 560, ADR-77) stops the arm where it is and HOLDS it, gripper
+unchanged, deaf to commands until a reset; `halt_done` says whether it did.
+
 Upstream facts cited as file:line@commit:
 - unitre_sdk2_python @ 814556d15970dd2ecf1c9984e845ca02ab07e206
   (`unitre_sdk2py`, install_requires `cyclonedds==0.10.2`, setup.py): the
@@ -49,6 +52,7 @@ import numpy as np
 
 from aisle.embodiment import G1_RIGHT_ARM_JOINTS, G1_RIGHT_JOINTS
 from aisle.hardware.g1_gravity import right_arm_gravity
+from aisle.hardware.halt import Halt, halt_id_of, halt_text
 from aisle.hardware.sysid import LogFile, RecordingArmBus
 from aisle.nodes.so101_driver import clamp_step
 
@@ -65,6 +69,10 @@ MAX_LEAD_RAD = 0.15
 #: been since the takeover, for more than FOLLOW_TICKS ticks in a row (#722)
 FOLLOW_LIMIT_RAD = 0.3
 FOLLOW_TICKS = 5
+#: gripper travel per tick above which it counts as moving when a halt comes
+GRIP_MOVING = 0.002
+#: commands written to the gripper in this many ticks may not show in it yet
+GRIP_MEMORY = 10
 #: joint effort limits of the vendored URDF, wire order
 ARM_EFFORT_NM = np.array([25.0, 25.0, 25.0, 25.0, 25.0, 13.4, 13.4])
 N_ARM = len(G1_RIGHT_ARM_JOINTS)
@@ -374,6 +382,7 @@ class G1Driver:
         lease_s: float = 0.2,
         takeover_s: float = 0.5,
         state_timeout_s: float = 0.1,
+        halt_timeout_s: float = 2.0,
         now_ns=time.monotonic_ns,
     ) -> None:
         if takeover_s * 1e9 < DT_NS:
@@ -385,7 +394,13 @@ class G1Driver:
         self.lease_ns = int(float(lease_s) * 1e9)
         self.takeover_ns = int(float(takeover_s) * 1e9)
         self.state_timeout_ns = int(float(state_timeout_s) * 1e9)
+        #: how long to look for rest before answering `not_stopped`. Not the
+        #: station's stop bound (HWP-21), which only a measurement can give.
+        self.halt_timeout_ns = int(float(halt_timeout_s) * 1e9)
         self._now_ns = now_ns
+        self._halt: Halt | None = None
+        self._grip_seen: deque[float] = deque(maxlen=2)
+        self._grip_sent: deque[float] = deque(maxlen=GRIP_MEMORY)
         self.armed = True
         self.stopping = False
         self.weight = 0.0
@@ -403,6 +418,7 @@ class G1Driver:
         self.rejected = 0
         self._tick_count = 0
         self._sent_reason: str | None = "not sent yet"
+        self._late_answers: list[dict] = []  # to a halt that a reset has ended
 
     # -- inputs -----------------------------------------------------------
     def on_joint_cmd(self, wire: np.ndarray, _stamp_ns=None) -> None:
@@ -410,7 +426,7 @@ class G1Driver:
         gripper_cmd). A short or non-finite command is refused and does not
         renew the lease; nor does one that arrives after the lease ran out."""
         q = as_floats(wire)[:N_ARM]
-        if q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
+        if self.halted or q.shape != (N_ARM,) or not np.all(np.isfinite(q)):
             self.rejected += 1
             return
         self._check_lease()
@@ -420,14 +436,74 @@ class G1Driver:
     def on_gripper_cmd(self, grip, _stamp_ns=None) -> None:
         """Never renews the lease: the lease is about the arm's producer."""
         values = as_floats(grip)
-        if values.shape != (1,) or not np.isfinite(values[0]):
+        if self.halted or values.shape != (1,) or not np.isfinite(values[0]):
             self.rejected += 1
             return
         self.grip_target = float(np.clip(values[0], 0.0, 1.0))  # normalized, never radians
 
+    @property
+    def halted(self) -> bool:
+        return self._halt is not None
+
+    def on_halt(self, raw) -> None:
+        """HLT-1: stop here and hold until a reset, whatever `raw` says. The
+        reference stays where it is, so the arm comes to rest within the lead
+        and speed limits it already had, and needs no command to stay there:
+        the lease is about the producer, and a halt is for when that failed.
+        An arm this driver does not have is not taken; that is no hold."""
+        now = self._now_ns()
+        if self._halt is None:
+            self._check_lease()
+            self._halt = Halt(self.halt_timeout_ns)
+            if self.armed and (self.ref is None or self.weight <= 0.0):
+                self.armed = False
+                self.reason = "halted: the driver did not have the arm; reset required to re-arm"
+            elif self.armed:
+                self.reason = "halted: holding the arm; reset required to re-arm"
+                if self.target is None:
+                    # a reset was letting it go: hold where it is by now
+                    self.ref = None
+            self._halt_gripper()
+        self._halt.ask(halt_id_of(raw), now)
+
+    def _halt_gripper(self) -> None:
+        """HLT-1: a gripper that is moving stops where it is. One that stands
+        keeps what it was last sent, and with it its grip. Never a command that
+        was not sent yet; and of the last few the most closed, because an opening
+        that the fingers do not show yet would drop the load after the halt."""
+        seen = self._grip_seen
+        if len(seen) == 2 and abs(seen[1] - seen[0]) > GRIP_MOVING:
+            self.grip_target = seen[1]
+        else:
+            self.grip_target = max(self._grip_sent, default=None)
+
+    def _write_grip(self, grip: float) -> None:
+        self.gripper.write(grip)
+        self._grip_sent.append(grip)
+
+    def _halt_answers(self, state: dict, state_ok: bool, joint_state) -> list[dict]:
+        if self._halt is None:
+            return []
+        holding = self.armed and not self.stopping
+        if holding and state["q"] is not None:
+            self._halt.observe(state.get("t_ns", self.last_tick_ns), state["q"])
+        final = None if joint_state is None else [float(v) for v in joint_state]
+        reason = "shutdown: the driver lets go of the arm" if self.stopping else self.reason
+        return self._halt.answers(
+            self.last_tick_ns,
+            holding=holding,
+            full=self.weight >= 1.0,
+            reason=reason,
+            final=final,
+            meant=self.stopping,
+        )
+
     def _check_lease(self) -> None:
         """Latch an expired lease. Checked on every tick and before a command
-        may renew it, so a stalled loop cannot let a late command through."""
+        may renew it, so a stalled loop cannot let a late command through. A
+        halt that found the lease running needs none to hold the arm."""
+        if self.halted:
+            return
         expired = self.last_cmd_ns is not None and self._now_ns() - self.last_cmd_ns > self.lease_ns
         if self.armed and expired:
             self.reason = (
@@ -442,7 +518,7 @@ class G1Driver:
         another way than the planned one (#722). The guard cannot see this: the
         command is legal, it is the arm that is somewhere else. A distance the
         takeover began with is not a runaway; the driver closes it."""
-        if not self.armed or self.target is None:
+        if not self.armed or self.target is None or self.halted:
             return
         distance = float(np.abs(self.target - q7).max())
         self._closest = min(self._closest, distance)
@@ -462,7 +538,20 @@ class G1Driver:
         G1H-3: the weight on the bus is kept, not zeroed. The command target
         is dropped instead, so the arm releases over the takeover window while
         holding its pose, and only a command sent after the reset takes it
-        back, ramping from whatever weight the release had reached."""
+        back, ramping from whatever weight the release had reached. It also
+        ends a halt, and with it the hold."""
+        if self._halt is not None:
+            self.reason = "reset: the driver lets go of the arm"
+            self.armed = False
+            self._late_answers += self._halt.answers(
+                self._now_ns(),
+                holding=False,
+                full=False,
+                reason=self.reason,
+                final=None,
+                meant=True,
+            )
+            self._halt = None
         self.armed = True
         self.target = None
         self.grip_target = None
@@ -511,9 +600,8 @@ class G1Driver:
             self.reason = "awaiting_state: no rt/lowstate yet; not following, not refused"
         elif self.reason and "awaiting_state" in self.reason:
             self.reason = None  # first real state arrived: clear the startup reason
-        following = (
-            self.armed and mode_ok and state_ok and self.target is not None and not self.stopping
-        )
+        wanted = self.halted or self.target is not None
+        following = self.armed and mode_ok and state_ok and wanted and not self.stopping
         # G1H-3: one tick moves the weight by at most one nominal beat. Time
         # the loop spent stalled was never transmitted as a ramp, so it does
         # not count toward one: a late tick resumes the ramp where it stopped.
@@ -522,12 +610,13 @@ class G1Driver:
         q7 = state["q"]
         if following:
             start = q7 if self.ref is None else self.ref
-            stepped = clamp_step(start, self.target, MAX_STEP_RAD)
+            # halted: no way back to a target, so a pushed arm stays pushed
+            stepped = start if self.halted else clamp_step(start, self.target, MAX_STEP_RAD)
             self.ref = np.clip(stepped, q7 - MAX_LEAD_RAD, q7 + MAX_LEAD_RAD)
             self._write_arm(self.ref, q7)
             self.engaged = True
             if self.grip_target is not None:  # none since the reset: leave it
-                self.gripper.write(self.grip_target)
+                self._write_grip(self.grip_target)
         elif q7 is not None and self.engaged:  # before that the bus is not ours
             # G1-D-r1 def. 1: the release is GRADUAL — write the ramped
             # weight (not 0) while the reference stays where it was, so the
@@ -537,8 +626,10 @@ class G1Driver:
             self._write_arm(hold, q7)
             self.ref = hold if self.weight > 0.0 else None
             # G1-D-r1 def. 4: frozen, not chasing the stale target.
-            self.gripper.write(self.gripper.read())
+            keep = self.halted and self.grip_target is not None  # HLT-1: keep the load
+            self._write_grip(self.grip_target if keep else self.gripper.read())
         grip_q = self.gripper.read()
+        self._grip_seen.append(grip_q)
         # HWP-6: a pose never received, or too old to act on, is not published
         joint_state = (
             np.concatenate([q7, fingers_from_grip(grip_q)]) if q7 is not None and state_ok else None
@@ -552,7 +643,9 @@ class G1Driver:
             "weight": self.weight,
             "reason": self.reason,
             "sim_time_ns": int(now),  # hardware monotonic, HWP-7 wording in bridge_info
+            "halt_done": self._late_answers + self._halt_answers(state, state_ok, joint_state),
         }
+        self._late_answers = []
         if self.reason != self._sent_reason:  # first tick, then every change
             out["bridge_info"] = {
                 "backend": "g1-hardware",
@@ -574,15 +667,17 @@ class G1Driver:
         tau_ff = np.clip(right_arm_gravity(q7), -room, room)
         self.arm.write_arm(reference, self.weight, tau_ff)
 
-    def shutdown(self, sleep=time.sleep) -> None:
+    def shutdown(self, sleep=time.sleep) -> list[dict]:
         """G1H-3: ramp the weight to 0 before the node stops publishing. A
         killed process cannot do this, and a driver restarted after a kill
         does not know the weight it left behind; both are drills for the
-        station (HWP-10)."""
+        station (HWP-10). Returns the answers to a halt this release ends."""
         self.stopping = True
+        answers = self.tick()["halt_done"] if self.halted or self._late_answers else []
         while self.weight > 0.0:
             self.tick()
             sleep(DT_NS / 1e9)
+        return answers
 
 
 def stop_on_signals() -> None:
@@ -613,6 +708,7 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
     lease_s = float(os.environ.get("AISLE_G1_LEASE_S", "0.2"))
     takeover_s = float(os.environ.get("AISLE_G1_TAKEOVER_S", "0.5"))
     state_timeout_s = float(os.environ.get("AISLE_G1_STATE_TIMEOUT_S", "0.1"))
+    halt_timeout_s = float(os.environ.get("AISLE_G1_HALT_TIMEOUT_S", "2.0"))
     log_path = os.environ.get("AISLE_G1_BUS_LOG", "")
     arm, gripper = make_buses(network, gripper_port)
     if log_path:
@@ -624,7 +720,12 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
         file=sys.stderr,
     )
     driver = make_driver(
-        arm, gripper, lease_s=lease_s, takeover_s=takeover_s, state_timeout_s=state_timeout_s
+        arm,
+        gripper,
+        lease_s=lease_s,
+        takeover_s=takeover_s,
+        state_timeout_s=state_timeout_s,
+        halt_timeout_s=halt_timeout_s,
     )
 
     node = Node()
@@ -635,6 +736,11 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
         seq[topic] = seq.get(topic, 0) + 1
         node.send_output(topic, value, stamp({**(metadata or {})}, seq[topic]))
 
+    def answer(answers: list[dict], meta: dict) -> None:
+        for each in answers:
+            print(f"g1-driver: halt_done {json.dumps(each)}", file=sys.stderr)
+            send("halt_done", pa.array([json.dumps(each)]), meta)
+
     try:
         for event in node:
             if event["type"] != "INPUT":
@@ -644,6 +750,8 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
             if eid in ("joint_cmd", "gripper_cmd"):  # the gripper is normalized 0..1
                 take = driver.on_joint_cmd if eid == "joint_cmd" else driver.on_gripper_cmd
                 take(event["value"].to_numpy(zero_copy_only=False), metadata.get("sim_time_ns"))
+            elif eid == "halt" or eid.startswith("halt_"):  # one input per producer (HLT-3)
+                driver.on_halt(halt_text(event["value"]))
             elif eid == "reset":
                 payload, meta = driver.on_reset(metadata.get("request_id", ""))
                 send(
@@ -661,12 +769,13 @@ def main(make_driver=G1Driver) -> None:  # pragma: no cover — dora runtime, ex
                     pa.array(np.array([out["gripper_state"]], dtype=np.float32)),
                     meta,
                 )
+                answer(out["halt_done"], meta)
                 if "bridge_info" in out:
                     print(f"g1-driver: reason={out['reason']}", file=sys.stderr)
                     send("bridge_info", pa.array([json.dumps(out["bridge_info"])]), meta)
     finally:
         try:
-            driver.shutdown()
+            answer(driver.shutdown(), {"sim_time_ns": time.monotonic_ns(), "env_id": 0})
         finally:
             arm.disconnect()
             gripper.disconnect()

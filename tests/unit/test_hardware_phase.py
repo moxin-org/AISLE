@@ -25,6 +25,14 @@ pytestmark = pytest.mark.unit
 TEMPLATES = REPO_ROOT / "docs" / "hardware" / "so101"
 
 
+BOUND = {
+    "stop_bound_ms": 400,
+    "lease_deadline_ms": 200,
+    "at_lease_end": "torque off, the arm sinks",
+    "basis": "chosen before the first drill",
+}
+
+
 def _station(pending: bool = False) -> dict:
     hpv = hp.HARDWARE_PENDING
     device = {
@@ -50,6 +58,7 @@ def _station(pending: bool = False) -> dict:
         "workspace_fixture_ids": ["tray-fixture-v1"],
         "task_object_ids": ["box-amoxicillin"],
         "responsible_operators": ["operator-1"],
+        "stop_bounds": {"so101-driver": dict(BOUND)},
     }
 
 
@@ -70,6 +79,26 @@ def test_station_manifest_blocks_placeholders_and_marks_pending(tmp_path):
     template.pop("_instructions", None)
     template.pop("schema_version", None)
     assert hp.validate_station_manifest(template)["physical_execution_allowed"] is False
+
+
+def test_a_station_without_a_stop_bound_does_not_run_powered():
+    """HWP-21: both times and what happens at the end of the lease, per driver,
+    and never a time from a run without the robot."""
+    station = {**_station(), "stop_bounds": hp.HARDWARE_PENDING}
+    assert hp.validate_station_manifest(station)["physical_execution_allowed"] is False
+    station.pop("stop_bounds")
+    with pytest.raises(hp.HardwarePhaseError, match="incomplete"):
+        hp.validate_station_manifest(station)
+    bad = [{}, "400 ms", {"d": 400}, *({"d": {**BOUND, k: None}} for k in BOUND)]
+    bad += [{"d": {**BOUND, "stop_bound_ms": v}} for v in (0, -1, True, "400", float("inf"))]
+    bad += [{"d": {k: v for k, v in BOUND.items() if k != name}} for name in BOUND]
+    for bounds in bad:
+        with pytest.raises(hp.HardwarePhaseError, match="HWP-21"):
+            hp.validate_station_manifest({**station, "stop_bounds": bounds})
+    for basis in ("loopback run", "simulated stop", "from the simulation"):
+        with pytest.raises(hp.HardwarePhaseError, match="placeholder"):
+            bounds = {"d": {**BOUND, "basis": basis}}
+            hp.validate_station_manifest({**station, "stop_bounds": bounds})
 
 
 def _motor(station="station-a") -> dict:

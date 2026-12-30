@@ -14,7 +14,7 @@ is not.
 | 4 | measure joint-zero (rt/lowstate radians), Dex1, workspace, camera, and time calibration; verify independently | calibration artifacts validate; raw records regenerate them (G1H-5) | `calibration-procedure.md` outputs |
 | 5 | sign the safety case and preflight checklist | every preflight item `passed`; three roles named | safety case |
 | 6 | torque-off telemetry drill, then hoist no-load, then representative load | drill records retained with traces and final state (G1H-8) | drill records |
-| 7 | weight-ramp takeover/release drill, lease-expiry drill, held-command, estop, power-loss, evidence-sink drills | each drill retained with operator action and stop latency (G1H-3) | drill records |
+| 7 | weight-ramp takeover/release drill, halt drill from the limit velocity without and with a load (HWP-22; needs `stop_bounds` in the station manifest), lease-expiry drill, held-command, estop, power-loss, evidence-sink drills | each drill retained with operator action and stop latency (G1H-3) | drill records |
 | 8 | freeze the physical scorer and measure its fidelity against an independent audit | fidelity estimate retained (HWP-13 analog) | `scorer-contract.json` |
 | 9 | freeze reset and human-intervention protocols | protocols hashed (G1H-7) | `reset-intervention-protocol.json` |
 | 10 | freeze the physical protocol | filled; registered with `harness freeze` (HWP-14 analog) | registration |
@@ -29,6 +29,10 @@ holding the current pose, and a lease expiry freezes the gripper and ramps
 the weight to zero without silent re-take. Balance and fall protection stay
 with the motion controller in damping mode; the AISLE controller never
 commands legs or torso.
+
+A `halt` (SPEC 560) is not a release: the arm stays powered and holds until a reset,
+and the reset then lets it go. Support the arm, and the load, before the reset. A halted
+arm that presses on something keeps pressing with up to 9 Nm; the physical estop ends that.
 
 Roles on equipment day: physical safety operator (estop authority),
 trial conductor (start/stop authority), software controller (torque

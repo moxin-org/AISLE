@@ -55,3 +55,4 @@ nodes:
   - gripper_state
   - bridge_info
   - reset_refused
+  - halt_done
