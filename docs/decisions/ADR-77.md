@@ -180,3 +180,41 @@ HLT-4 is in `halt.py`, `g1_driver.py`, `gated_g1.py` and `validate.py`, and
   needs none of them.
 
 **Checked.** Loopback arm, with the console in a real pseudo-terminal in a live dataflow.
+
+## Amendment 2026-12-30 — no operator, no motion
+
+**Status: DRAFT for the owner.** Text only (HLT-5 to HLT-7). It closes two gaps that the
+amendment above left open: the arm could move with no operator's console running, and any
+node could re-arm the driver after the operator had let the arm go.
+
+**Decision asked for**
+
+1. **The console has to be there before the driver takes the arm** (HLT-5). It says so
+   five times a second, and the driver believes it for one second.
+2. **A console that vanishes halts the arm.** This goes one step beyond the request.
+   Closing the window sends a halt today; a killed or frozen console, or a lost link,
+   sends nothing, and the arm would go on with nobody able to stop it. A hold, not a
+   release, for the reasons above.
+3. **Only the operator arms** (HLT-6): at the start, and after every release, whether by
+   the operator, an ended lease, a stale state or a fault.
+4. **A plain `reset` still works between episodes** while the driver is armed. Once the
+   driver has disarmed, it changes nothing. (The G1 answers every plain `reset` with a
+   refusal, because it cannot teleport, and re-arms all the same. That ends.) If the
+   operator had to arm for each episode, it would become a habit and no longer a
+   decision.
+
+**Why the arm message names the release.** One that was typed before a fault must not
+clear a fault that the operator has not seen. HLT-4 names the halt for the same reason.
+
+**What it costs.** A run stops at every ended lease until the operator arms again; today
+the next `reset` goes on. Each loopback graph and the calibration graph need an operator
+stop node, and their tests one that plays it.
+
+**What it does not do.** `operator_present` says that the program runs and can read keys,
+not that a person looks at the arm. It is not a dead-man switch, and it is no safety
+stop. The two times, 0.2 s and 1 s, are chosen, not measured; on a loaded computer a
+false halt is possible, and it is the safe side. Another process of the same user can
+still pretend to be the console.
+
+**Not done.** No code. The three waivers go with it, and it has to land before an arm is
+powered.
