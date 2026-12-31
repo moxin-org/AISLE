@@ -4,6 +4,8 @@ answer. The bad-corpus graphs `halt_*` check the same rule through the CLI."""
 import copy
 
 import pytest
+import yaml
+from cli_helpers import REPO_ROOT, run_json
 
 from aisle.harness.validate import halt_errors
 
@@ -17,6 +19,12 @@ MANIFESTS = {
         "outputs": {"halt_done": {}},
     },
     "gated-g1": {
+        "provides": ["hw_bridge"],
+        "origin": "agent-authored",
+        "inputs": {"halt": {}},
+        "outputs": {"halt_done": {}},
+    },
+    "gated-so101": {
         "provides": ["hw_bridge"],
         "origin": "agent-authored",
         "inputs": {"halt": {}},
@@ -70,9 +78,10 @@ def test_several_producers_that_hear_the_answer_pass():
     assert halt_errors(GOOD, MANIFESTS) == []
 
 
-def test_a_driver_with_the_gateway_inside_needs_no_edge_but_must_answer():
-    """HLT-3, ADR-77: `gated-g1` runs the gateway in its own process."""
-    nodes = operated("gated-g1")
+@pytest.mark.parametrize("driver", ["gated-g1", "gated-so101"])
+def test_a_driver_with_the_gateway_inside_needs_no_edge_but_must_answer(driver):
+    """HLT-3, ADR-77: it runs the gateway in its own process."""
+    nodes = operated(driver)
     assert codes(nodes) == []
     nodes[0]["outputs"] = []
     assert codes(nodes) == ["HALT_UNWIRED"]
@@ -221,3 +230,19 @@ def test_a_hardware_graph_without_an_operator_is_refused():
     """HLT-7: a gateway of its own does not replace one."""
     alone = [{"id": "gated-g1", "outputs": ["halt_done", "bridge_info"]}]
     assert codes(alone) == ["OPERATOR_UNWIRED"]
+
+
+@pytest.mark.parametrize(
+    "driver, errors", [("gated-so101", set()), ("so101-driver", {"HALT_UNWIRED"})]
+)
+def test_the_validator_accepts_an_so101_graph_only_with_the_gateway(tmp_path, driver, errors):
+    """HLT-3, VAL-2: the registered nodes, wired as graphs/g1_calibration.yaml does."""
+    text = (REPO_ROOT / "graphs" / "g1_calibration.yaml").read_text()
+    text = text.replace("gated-g1", driver).replace("gated_g1", driver.replace("-", "_"))
+    nodes = [n for n in yaml.safe_load(text)["nodes"] if n["id"] in ("operator-stop", driver)]
+    del nodes[1]["inputs"]["joint_cmd"]  # the calibration motion is for the G1
+    nodes[1].pop("path")
+    graph = tmp_path / "graph.yaml"
+    graph.write_text(yaml.safe_dump({"nodes": nodes}, sort_keys=False))
+    _, report = run_json("aisle.harness.cli", "validate", str(graph), "--embodiment", "so101")
+    assert {e["code"] for e in report["errors"]} == errors, report

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from aisle.harness import heldout_eval as he
 pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
+FULL_HASH = re.compile(r"\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b")
 
 
 def _session(tmp_path, *, intact=True, arm="typed"):
@@ -131,7 +133,8 @@ def test_success_follows_the_frozen_rule_over_oracle_verdicts(tmp_path):
         ["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True
     ).stdout.strip()
     assert evidence["controller_commit"] == head
-    assert "1001" not in json.dumps(evidence)  # CSE-9: seed values stay private
+    # CSE-9: seed values stay private. A commit id or file hash may hold the digits by chance.
+    assert "1001" not in FULL_HASH.sub("", json.dumps(evidence))
     assert evidence["exposure"] == {
         "commands": 120,
         "safety_events": 0,

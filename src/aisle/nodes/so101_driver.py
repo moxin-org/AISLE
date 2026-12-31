@@ -454,11 +454,11 @@ class SO101Driver(OperatedDriver):
         return self.tick()["halt_done"]
 
 
-def main() -> None:  # pragma: no cover — graph runtime, tests/graph/test_so101_halt_graph.py
+def main(make_driver=SO101Driver) -> None:  # pragma: no cover — graph runtime, tests/graph
     port = os.environ.get("AISLE_SO101_PORT", "")
     bus = make_bus(port, os.environ.get("AISLE_SO101_CALIBRATION_DIR") or None)
     print(f"so101-driver: bus={'loopback' if port == 'loopback' else port}", file=sys.stderr)
-    driver = SO101Driver(
+    driver = make_driver(
         bus,
         state_timeout_s=float(os.environ.get("AISLE_SO101_STATE_TIMEOUT_S", "0.3")),
         halt_timeout_s=float(os.environ.get("AISLE_SO101_HALT_TIMEOUT_S", "2.0")),

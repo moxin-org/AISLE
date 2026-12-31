@@ -46,7 +46,7 @@ stayed outside it).
 | Surface | Count |
 |---|---:|
 | Graphs | 32 |
-| Capability manifests | 53 |
+| Capability manifests | 54 |
 | CLI command entries | 39 |
 | ADR files | 114 |
 
@@ -138,6 +138,7 @@ stayed outside it).
 | [registry/manifests/g1-sysid.yaml](../../registry/manifests/g1-sysid.yaml) | arm_calibration_motion | g1_right | motion | agent-authored | `src/aisle/hardware/sysid_node.py` |
 | [registry/manifests/gated-g1.yaml](../../registry/manifests/gated-g1.yaml) | hw_bridge | g1_right | motion | agent-authored | `src/aisle/nodes/gated_g1.py` |
 | [registry/manifests/gated-genesis.yaml](../../registry/manifests/gated-genesis.yaml) | sim_bridge, rgb_stream, depth_stream, arm_actuation, gripper_actuation | franka, so101, g1_right | motion | agent-authored | `src/aisle/nodes/gated_genesis.py` |
+| [registry/manifests/gated-so101.yaml](../../registry/manifests/gated-so101.yaml) | hw_bridge | so101 | motion | agent-authored | `src/aisle/nodes/gated_so101.py` |
 | [registry/manifests/goal-adversary.yaml](../../registry/manifests/goal-adversary.yaml) | goal_adversary | franka, so101 | decision | agent-authored | `src/aisle/nodes/goal_adversary.py` |
 | [registry/manifests/grasp-planner-topdown.yaml](../../registry/manifests/grasp-planner-topdown.yaml) | grasp_planning | franka, so101, g1_right | decision | hub | `src/aisle/nodes/grasp_topdown.py` |
 | [registry/manifests/gripper-driver-sim.yaml](../../registry/manifests/gripper-driver-sim.yaml) | gripper_actuation | franka, so101, g1_right | motion | hub | `src/aisle/nodes/dora_genesis.py` |

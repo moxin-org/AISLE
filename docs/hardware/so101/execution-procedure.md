@@ -33,6 +33,11 @@ other key halts. It is no replacement for the physical stop.
 
 After `arm` the arm goes to where the commands point, at up to 5 rad/s: keep clear of it.
 
+A hardware graph uses `gated-so101`, the driver with the actuation gateway inside; the
+validator refuses the plain one. It switches the motors on only while every arm joint is
+within 0.05 rad of home (all joints at zero, the arm stretched out). So before `arm`, bring
+the arm there by hand and keep it there until it holds itself.
+
 To check on the station before the first motion: that the gripper reads 0.0 when open and
 1.0 when closed, that each joint reads zero at the middle of its range, and how far the arm
 drops when it is let go. Also what a motor does when it is overloaded: the driver sees one that

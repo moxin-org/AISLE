@@ -11,7 +11,7 @@ from aisle.nodes.l2_pose import max_picture_age_ns, too_old
 pytestmark = pytest.mark.unit
 
 GRAPHS = Path(__file__).resolve().parents[2] / "graphs"
-HARDWARE_DRIVERS = {"g1_driver.py", "gated_g1.py", "so101_driver.py"}
+HARDWARE_DRIVERS = {"g1_driver.py", "gated_g1.py", "so101_driver.py", "gated_so101.py"}
 
 
 def test_simulated_graphs_have_no_limit():

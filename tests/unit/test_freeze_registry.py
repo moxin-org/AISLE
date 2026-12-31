@@ -197,6 +197,13 @@ OPERATOR_ARM_SUCCESSORS = {
 # The halt of the SO-101 driver (issue #562) moved the registry, which only BND binds
 SO101_HALT_SUCCESSORS = {"bnd-task-band-calibration-v31": "bnd-task-band-calibration-v32"}
 
+# The gated SO-101 driver (issue #562, HLT-3) moved the validator and the registry
+GATED_SO101_SUCCESSORS = {
+    "bnd-task-band-calibration-v32": "bnd-task-band-calibration-v33",
+    "cse-causal-study-v53": "cse-causal-study-v54",
+    "cse-causal-study-pilot-v39": "cse-causal-study-pilot-v40",
+}
+
 # The MON-1 treatment tables pin the runner's hash, so they move with it
 TREATMENT_TABLE_KEYS = (
     "treatment_table",
@@ -221,6 +228,7 @@ POST_DORA_1_2_STEPS = (
     OPERATOR_RESET_SUCCESSORS,
     OPERATOR_ARM_SUCCESSORS,
     SO101_HALT_SUCCESSORS,
+    GATED_SO101_SUCCESSORS,
 )
 
 
@@ -674,7 +682,7 @@ def test_committed_registrations_check_clean_with_withheld_seeds():
     registration names it in `superseded`; drift with no successor is the
     refusal the registry promises (analysis/freeze/README.md)."""
     manifests = _committed_manifests()
-    assert len(manifests) == 155
+    assert len(manifests) == 158
     superseded_ids: set[str] = set()
     for path in manifests:
         declaration = json.loads(path.with_name("declaration.json").read_text())
@@ -754,7 +762,7 @@ def test_shared_cli_successor_preserves_bnd_protocol_and_review_gates():
     assert not current["frozen"]
     # G1 support and the budget-lifecycle fix changed the shared CLI again; the latest
     # BND successor binds it
-    latest = json.loads((root / "bnd-task-band-calibration-v32/freeze-manifest.json").read_text())
+    latest = json.loads((root / "bnd-task-band-calibration-v33/freeze-manifest.json").read_text())
     assert latest["artifact_hashes"]["perception_cli"] == hash_path(
         REPO_ROOT, "src/aisle/harness/cli.py"
     )
@@ -1927,7 +1935,12 @@ def test_driver_halt_successors_move_only_the_validator_and_the_registry(previou
 @pytest.mark.parametrize(
     ("previous_id", "current_id"),
     sorted(
-        {**OPERATOR_RESET_SUCCESSORS, **OPERATOR_ARM_SUCCESSORS, **SO101_HALT_SUCCESSORS}.items()
+        {
+            **OPERATOR_RESET_SUCCESSORS,
+            **OPERATOR_ARM_SUCCESSORS,
+            **SO101_HALT_SUCCESSORS,
+            **GATED_SO101_SUCCESSORS,
+        }.items()
     ),
 )
 def test_operator_successors_move_only_validator_and_registry(previous_id, current_id):
