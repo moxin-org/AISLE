@@ -472,3 +472,10 @@ BND v32 supersedes BND v31 after the halt of the SO-101 driver (issue #562, SPEC
 manifests of `so101-driver` and `operator-stop` declare it. Only identity, predecessor
 lineage and the registry binding move. Every pending gate is unchanged and the record
 authorizes no collection. The CSE registrations do not bind the registry and stay current.
+
+BND v33, CSE v54 and pilot v40 supersede BND v32, CSE v53 and pilot v39 after the gated
+SO-101 driver (issue #562, SPEC 460, SPEC 560 HLT-3): `gated-so101` is registered as an
+agent-authored node, and the validator accepts it as a driver that runs the gateway in its
+own process. The treatment tables pin the validator's hash and move with it. Only identity,
+predecessor lineage and those bindings move. Every pending gate is unchanged and the
+records authorize no collection.

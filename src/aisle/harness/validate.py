@@ -1169,7 +1169,7 @@ def _turn_plan_errors(nodes: list[dict], manifests: dict, graph_dir: Path | None
 HALT_GATEWAY_ID = "actuation-gateway"
 #: Drivers that run the gateway in their own process (ADR-75). It halts the
 #: driver by a call, so it needs no edge; the graph still has to publish the answer.
-HALT_GATED_DRIVERS = frozenset({"gated-g1"})
+HALT_GATED_DRIVERS = frozenset({"gated-g1", "gated-so101"})
 #: HLT-1's list, by manifest id. A name and not a claim in a manifest, so that no
 #: other registered node can pass a request on for an agent.
 #: The operator's keyboard (HLT-4). The operator starts it in a terminal of their

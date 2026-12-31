@@ -19,7 +19,7 @@ LIMITS = load_limits("g1_right")
 HOME = np.array(LIMITS.fallback_qpos, dtype=np.float32)
 AWAY = HOME + np.float32(0.2)
 GRAPHS = Path(__file__).resolve().parents[2] / "graphs"
-HARDWARE_DRIVERS = {"g1_driver.py", "gated_g1.py", "so101_driver.py"}
+HARDWARE_DRIVERS = {"g1_driver.py", "gated_g1.py", "so101_driver.py", "gated_so101.py"}
 
 
 class FakeNode:

@@ -301,3 +301,47 @@ which needs human review (CON-7).
 
 **Checked.** Loopback arm, with the console in a pseudo-terminal in a live dataflow, and a
 stand-in for lerobot's motor bus. `hardware_dry_run` only.
+
+## Amendment 2026-12-31 — the gateway in front of the SO-101
+
+`gated_so101.py` is `so101-driver` with the SPEC 460 gateway in the same process, as
+`gated-g1` is for the G1. What the two share moved to `hardware/gated.py`; the G1's gated
+driver behaves as before. The validator now accepts an SO-101 hardware graph with this
+driver (HLT-3); the plain `so101-driver` is refused as before.
+
+**Where the text left a choice** (CON-15)
+
+1. **The motors go on only with the arm measured within 0.05 rad of home**, for a joint or
+   a gripper command. The guard asks the same (BG-6), but not again while a producer keeps
+   sending, and this arm drops when it is let go. Without the check it would be driven from
+   where it fell to where it had been.
+2. **Every arming starts the gateway from home again.** The G1's gateway keeps its reference,
+   because that arm stays where it was left.
+3. **Without a good joint command for 0.2 s the arm stops** at the last goal its motors have
+   and is held there (THR-7). It is not let go, because it would drop. The next good command
+   moves it on.
+4. **The gateway waits for the arm.** It allows 10 rad/s and the driver 5, an arm can be
+   stuck, and a lost cable stops it for a moment. The driver goes straight to the newest
+   target, so a target far ahead means a way that nobody planned or checked. While the
+   reference is more than 0.2 rad from the measured arm, a good command is recorded as
+   `held_back` and moves nothing further. The target is then at most 0.3 rad ahead, which
+   is what the G1 driver allows. A producer that goes on faster than the arm can follow
+   and then stops sending leaves the arm short of its end.
+5. **Motors that do not come on within 0.2 s, with no further command, are switched off**
+   and the driver is disarmed.
+6. **A plain reset drops no waiting command**, because it changes nothing on this driver.
+
+**What this means at the station.** The operator has to bring the arm to home by hand, all
+five joints within 0.05 rad (3 degrees), and keep it there until the first command after
+`arm`. Home is the middle of every joint, with the arm stretched out. Whether the gears hold
+it there without help is not known. And a motion that pauses for more than 0.2 s away from
+home does not go on behind the guard: BG-6 assumes that a driver has then let go, which this
+one has not. The operator then ends it with a halt and a reset, and starts again from home.
+Changing either is a change of SPEC 080 and of the frozen guard.
+
+**Not done.** No SO-101 hardware graph is committed. The speed limit of the amendment above
+is still open. The exposure ledger has no hardware rows, and HWP-22's drill needs a robot.
+
+**Checked.** Loopback arm, in unit tests and in a live dataflow with the console in a
+pseudo-terminal, behind the guard with its start check on: the gateway refused nothing the
+guard let through, and the driver took exactly what was released. `hardware_dry_run` only.
