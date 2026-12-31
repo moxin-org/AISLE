@@ -148,7 +148,7 @@ stayed outside it).
 | [registry/manifests/monolith-broker.yaml](../../registry/manifests/monolith-broker.yaml) | monolithic_control | franka, so101 | motion | agent-authored | `src/aisle/nodes/monolith_broker.py` |
 | [registry/manifests/nav-action.yaml](../../registry/manifests/nav-action.yaml) | navigation | franka | motion | hub | `src/aisle/nodes/nav_action.py` |
 | [registry/manifests/ocr-label.yaml](../../registry/manifests/ocr-label.yaml) | label_text | franka | perception | hub | `src/aisle/nodes/label_reader.py` |
-| [registry/manifests/operator-stop.yaml](../../registry/manifests/operator-stop.yaml) | operator_stop | g1_right | motion | hub | `src/aisle/nodes/operator_stop.py` |
+| [registry/manifests/operator-stop.yaml](../../registry/manifests/operator-stop.yaml) | operator_stop | g1_right, so101 | motion | hub | `src/aisle/nodes/operator_stop.py` |
 | [registry/manifests/oracle-pose.yaml](../../registry/manifests/oracle-pose.yaml) | object_pose | franka, so101, g1_right | perception | hub | `src/aisle/nodes/oracle_pose.py` |
 | [registry/manifests/order-reader.yaml](../../registry/manifests/order-reader.yaml) | order_reading | franka, so101 | perception | hub | `src/aisle/nodes/order_reader.py` |
 | [registry/manifests/p3-task-host.yaml](../../registry/manifests/p3-task-host.yaml) | task_sequencing | franka, so101 | decision | agent-authored | `src/aisle/harness/p3_dora_host.py` |

@@ -2,16 +2,24 @@
 ADR-phase6-prep; CON-12 — no hardware, no lerobot import)."""
 
 import sys
+import tomllib
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from aisle.embodiment import SO101_JOINTS
 from aisle.nodes.so101_driver import (
+    GRIP_CLOSE_RAD,
+    GRIP_OPEN_RAD,
     MAX_STEP_RAD,
     LoopbackBus,
     clamp_step,
+    from_lerobot,
+    grip_to_rad,
     make_bus,
+    rad_to_grip,
+    to_lerobot,
 )
 
 pytestmark = pytest.mark.unit
@@ -25,9 +33,43 @@ def test_clamp_step_bounds_every_joint_per_tick():
     assert stepped[2] == pytest.approx(0.01)
 
 
+def test_the_gripper_topics_are_normalized_over_the_profiles_range():
+    """TC-3, TC-4, env/CONTRACT.md: 0.0 = open, 1.0 = closed, as in simulation."""
+    physics = Path(__file__).resolve().parents[2] / "src/aisle/scenes/physics.toml"
+    profiles = [
+        v
+        for v in _tables(tomllib.loads(physics.read_text()))
+        if v.get("gripper_open_qpos") == GRIP_OPEN_RAD
+    ]
+    assert [p["gripper_close_qpos"] for p in profiles] == [GRIP_CLOSE_RAD]
+    assert (grip_to_rad(0.0), grip_to_rad(1.0)) == pytest.approx((GRIP_OPEN_RAD, GRIP_CLOSE_RAD))
+    assert rad_to_grip(grip_to_rad(0.3)) == pytest.approx(0.3)
+    assert (grip_to_rad(-1), grip_to_rad(7)) == pytest.approx((GRIP_OPEN_RAD, GRIP_CLOSE_RAD))
+
+
+def _tables(node):
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _tables(value)
+
+
+def test_lerobot_gets_degrees_for_the_arm_and_percent_open_for_the_gripper():
+    """lerobot 0.3.2 with use_degrees; its gripper is 0..100 in every mode."""
+    q = np.array([0.1, -0.2, np.pi / 2, 0.0, 1.0, GRIP_OPEN_RAD], dtype=np.float32)
+    sent = to_lerobot(q)
+    assert list(sent) == list(SO101_JOINTS)
+    assert sent["elbow_flex"] == pytest.approx(90.0, abs=1e-4)
+    assert sent["gripper"] == pytest.approx(100.0)
+    q[5] = GRIP_CLOSE_RAD
+    assert to_lerobot(q)["gripper"] == pytest.approx(0.0, abs=1e-4)
+    assert from_lerobot(to_lerobot(q)) == pytest.approx(q, abs=1e-6)
+
+
 def test_loopback_bus_tracks_commands_with_lag():
     bus = LoopbackBus()
     assert bus.read_positions().shape == (len(SO101_JOINTS),)
+    bus.take(bus.q)
     bus.write_positions(np.full(len(SO101_JOINTS), 0.3, dtype=np.float32))
     first = bus.read_positions()
     assert float(np.abs(first).max()) <= MAX_STEP_RAD + 1e-7  # one tick, one step

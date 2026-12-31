@@ -14,7 +14,7 @@ outputs:
   operator_present: {schema: json_utf8, latency_class: soft_rt}
   operator_arm: {schema: json_utf8, latency_class: best_effort}
 embodiment:
-  arm: [g1_right]
+  arm: [g1_right, so101]
   gripper: any
 safety_class: motion
 eval:

@@ -54,3 +54,14 @@ hardware from day one. A template documents every measured field.
 - No camera drivers (lerobot's camera stack exists; judged-frame
   geometry is the 5.2-recorded design question and belongs with it).
 - No entry-criteria waivers: the gates above stay as written.
+
+## Amendment 2026-12-30 — units on the lerobot side
+
+Reading lerobot 0.3.2 showed that the driver would have misread a real arm. Its joints
+are -100..100 of their range unless `use_degrees` is set, and its gripper is 0..100
+percent of its range in every mode, 100 being open. The driver treated all of them as
+degrees. It also passed `gripper_cmd` and `gripper_state` through as joint radians, while
+env/CONTRACT.md says 0.0 = open to 1.0 = closed. Both are fixed in `so101_driver.py`. The
+conversion was run once against lerobot's own code, without an arm: there and back
+within one encoder step (0.0015 rad). That 100 is open depends on how the arm was
+calibrated, so it has to be checked on the station.

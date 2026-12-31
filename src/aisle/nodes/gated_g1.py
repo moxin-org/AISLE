@@ -40,8 +40,9 @@ from typing import Any
 import numpy as np
 
 from aisle.hardware.halt import halt_id_of
+from aisle.hardware.operated import as_floats
 from aisle.harness.gateway_wire import CHANNELS, DriverVerifier, LiveGateway
-from aisle.nodes.g1_driver import G1Driver, as_floats
+from aisle.nodes.g1_driver import G1Driver
 
 
 class GatedG1Driver(G1Driver):
